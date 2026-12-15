@@ -2,7 +2,7 @@
 
 ## Spolupráce
 
-- Při změnách funkcí, ovládání, verze, požadavků, instalace nebo sestavení aktualizuj český `README.md`. Před zveřejněním na GitHubu ověř odkazy a shodu popisu s publikovanou verzí. Změny README zveřejni společně s odpovídajícími změnami projektu.
+- Při změnách funkcí, ovládání, verze, požadavků, instalace nebo sestavení aktualizuj anglický `README.md`. Před zveřejněním na GitHubu ověř odkazy a shodu popisu s publikovanou verzí. Změny README zveřejni společně s odpovídajícími změnami projektu.
 - Když chybí informace, kterou potřebuješ k rozhodnutí, zeptej se uživatele interaktivně. Popiš, na co se ptáš, proč na odpovědi záleží a jak se podle ní práce změní.
 - Máš-li více otázek, pokládej je interaktivně po jedné. Vyčkej na výslovnou odpověď, než položíš další nebo provedeš práci, která na ní závisí.
 

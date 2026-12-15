@@ -1,41 +1,41 @@
 # Kk Screenflow
 
-Kk Screenflow je plugin pro **DaVinci Resolve Studio** na tvorbu videonávodů ze záznamu obrazovky. V jednom projektu načasuješ zvýraznění kliknutí, přiblížení obrazu i mluvený komentář. Z téhož záznamu pak můžeš v Resolve vytvořit časové osy pro několik jazyků.
+Kk Screenflow is a **DaVinci Resolve Studio** plugin for turning screen recordings into video tutorials. Use it to time click highlights, zooms, and voiceovers, then build editable Resolve timelines in multiple languages from the same recording.
 
-**Verze 0.33.1** · [Stáhnout projekt jako ZIP](https://github.com/JirkaKrivanek/KkScreenflow/archive/refs/heads/main.zip) · [Podrobná specifikace](specification.md)
+**Version 0.33.1** · [Download as ZIP](https://github.com/JirkaKrivanek/KkScreenflow/archive/refs/heads/main.zip) · [Detailed specification (Czech)](specification.md)
 
-## Instalace
+## Installation
 
-1. Rozbal stažený ZIP a otevři složku [`src/`](src/). Obsahuje hotový plugin. K jeho použití stačí DaVinci Resolve Studio s vestavěným Electronem.
-2. Podle svého systému vytvoř cílovou složku z tabulky a zkopíruj do ní **obsah** `src/`. Soubor `manifest.xml` musí ležet přímo ve složce `com.kkscreenflow.resolve`.
-3. Spusť DaVinci Resolve Studio. Pokud už běží, po první instalaci ho restartuj. Plugin otevřeš přes **Workspace → Workflow Integrations → Kk Screenflow**.
+1. Extract the ZIP and open the [`src/`](src/) folder. It contains the ready-to-use plugin, which runs in the Electron runtime included with DaVinci Resolve Studio.
+2. Create the destination folder for your operating system and copy the **contents** of `src/` into it. Place `manifest.xml` directly inside `com.kkscreenflow.resolve`.
+3. Launch DaVinci Resolve Studio. If it was running during installation, restart it. Open the plugin from **Workspace → Workflow Integrations → Kk Screenflow**.
 
-| Systém | Cílová složka |
+| Operating system | Destination folder |
 | --- | --- |
 | macOS | `/Library/Application Support/Blackmagic Design/DaVinci Resolve/Workflow Integration Plugins/com.kkscreenflow.resolve` |
 | Windows | `%PROGRAMDATA%\Blackmagic Design\DaVinci Resolve\Support\Workflow Integration Plugins\com.kkscreenflow.resolve` |
 
-Pro přístup k Media Poolu potřebuje plugin soubor `WorkflowIntegration.node`. Hledá ho vedle `main.js` a ve vzorovém pluginu `Developer/Workflow Integrations/Examples/SamplePlugin/` v instalaci Resolve Studio. Použij modul odpovídající verzi Resolve a architektuře počítače.
+Media Pool access requires `WorkflowIntegration.node`. The plugin looks for it next to `main.js` and in `Developer/Workflow Integrations/Examples/SamplePlugin/` within the Resolve Studio installation. Use the module that matches your Resolve version and system architecture.
 
-## První videonávod
+## Create your first tutorial
 
-1. V Resolve otevři projekt a přidej záznam obrazovky do **Media Poolu**.
-2. V Kk Screenflow zvol **Nový projekt**, vyber nadřazenou složku a zadej název. Tlačítkem **Klip** vyber záznam z Media Poolu.
-3. V náhledu najdi příslušný snímek a přidej událost. Můžeš zvýraznit kliknutí, přiblížit část obrazu, zpomalit nebo zmrazit záběr a přidat voiceover.
-4. Pro vícejazyčný komentář nastav v projektu jazyky a hlasy. V okně **Překlady a voiceovery** zkontroluj texty, připrav překlady a vygeneruj nahrávky. Po úpravě textu můžeš přegenerovat jen změněné nahrávky.
-5. Zvol **Vytvořit časovou osu**. Vyber samostatnou osu pro každý jazyk, společný obraz s jazykovými zvukovými stopami nebo hlavní video a samostatné zvukové osy. Výsledek můžeš dál upravovat v Resolve.
+1. Open a project in Resolve and add your screen recording to the **Media Pool**.
+2. In Kk Screenflow, choose **New project**, select a parent folder, and enter a name. Use **Clip** to select your recording from the Media Pool.
+3. Find the frame you want in the preview and add an event. You can highlight a click, zoom into part of the frame, slow down or freeze the footage, or add a voiceover.
+4. For multilingual narration, set the project languages and voices. Open **Translations and voiceovers** to proofread scripts, translate them, and generate recordings. After editing a script, you can regenerate just the recordings that changed.
+5. Choose **Create timeline**. You can create one timeline per language, a shared video timeline with separate language tracks, or a main video timeline with separate audio timelines. You can continue editing the result in Resolve.
 
-Projekt se ukládá do zvolené složky. Při dalším otevření vyber složku obsahující `project.json`. Zdrojové video zůstává na původním místě.
+Kk Screenflow saves the project in the folder you choose. To reopen it, select the folder containing `project.json`. The source video stays in its original location.
 
-## Volitelné funkce AI
+## Optional AI features
 
-V **Nastavení → Poskytovatelé AI** ulož vlastní API klíč pro OpenAI, Google nebo ElevenLabs. V části **Modely AI** vyber modely a hlasy. Při použití AI se údaje potřebné pro danou operaci odesílají zvolenému poskytovateli. Ten může použití účtovat.
+Enter your own API key for OpenAI, Google, or ElevenLabs under **Settings → AI providers**. Choose your models and voices under **AI models**. When you use an AI feature, the data needed for that operation is sent to the selected provider. The provider may charge for usage.
 
-Při korektuře a překladu uvidíš název modelu i úroveň přemýšlení. Při generování hlasu se zobrazuje model právě zpracovávané nahrávky. Vlevo od lišty je procento dokončení, vpravo uplynulý čas celé dávky ve formátu `MM:SS`.
+Proofreading and translation show the active model and its reasoning effort. Voice generation shows the model processing the current recording. The completion percentage appears on the left of the progress bar and total elapsed time appears on the right in `MM:SS` format.
 
-## Vývoj
+## Development
 
-Pro sestavení potřebuješ Node.js 20 nebo novější a npm. V kořeni projektu spusť následující příkazy.
+To build the plugin, install Node.js 20 or later and npm. Run these commands from the repository root.
 
 ```sh
 npm ci
@@ -44,6 +44,6 @@ npm test
 node skills/publish-resolve-plugin/scripts/publish.cjs --dry-run
 ```
 
-Zdrojové komponenty Svelte a jazykové slovníky najdeš v [`ui/`](ui/). Sestavení zapíše výsledné soubory do [`src/`](src/). Hlavní proces Electronu je v [`src/main.js`](src/main.js) a [`src/main/`](src/main/). Poslední příkaz zkontroluje balíček a vypíše instalační cestu bez zápisu.
+The [`ui/`](ui/) directory contains the Svelte components and translations. The build writes the generated files to [`src/`](src/). The Electron main process is implemented in [`src/main.js`](src/main.js) and [`src/main/`](src/main/). The last command checks the package and prints its installation path without installing it.
 
-Další informace najdeš v [návodu k lokálnímu nasazení](specification.md#lokální-nasazení-z-projektu), [testech](tests/) a [licencích přibalených závislostí](src/THIRD_PARTY_NOTICES.txt).
+See the [local installation guide (Czech)](specification.md#lokální-nasazení-z-projektu), [tests](tests/), and [bundled dependency licenses](src/THIRD_PARTY_NOTICES.txt) for more details.
