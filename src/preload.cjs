@@ -1,0 +1,57 @@
+const { contextBridge, ipcRenderer } = require('electron');
+
+contextBridge.exposeInMainWorld('kkPreferences', {
+    setLanguage: (language) => ipcRenderer.invoke('kk:language:set', language),
+    setTheme: (theme) => ipcRenderer.invoke('kk:theme:set', theme),
+    setShowEffectsPreview: (enabled) => ipcRenderer.invoke('kk:effects-preview:set', enabled),
+    setSnapping: (enabled) => ipcRenderer.invoke('kk:timeline-snapping:set', enabled),
+    setEditorLayout: (layout) => ipcRenderer.invoke('kk:editor-layout:set', layout),
+});
+
+contextBridge.exposeInMainWorld('kkInterface', {
+    reload: () => ipcRenderer.send('kk:interface:reload'),
+    setShortcutContext: (context) => ipcRenderer.send('kk:interface:shortcut-context', context),
+    platform: process.platform,
+});
+
+contextBridge.exposeInMainWorld('kkAi', {
+    readSettings: () => ipcRenderer.invoke('kk:ai:settings-read'),
+    saveSettings: (settings) => ipcRenderer.invoke('kk:ai:settings-save', settings),
+    saveShortcuts: (shortcuts) => ipcRenderer.invoke('kk:ai:shortcuts-save', shortcuts),
+    publishVoiceInstruction: (instruction) => ipcRenderer.invoke('kk:ai:publish-voice-instruction', instruction),
+    correctText: (request) => ipcRenderer.invoke('kk:ai:correct', request),
+    translateText: (request) => ipcRenderer.invoke('kk:ai:translate', request),
+    listVoices: (request) => ipcRenderer.invoke('kk:ai:voices', request),
+    previewVoice: (request) => ipcRenderer.invoke('kk:ai:voice-preview', request),
+    synthesizeSpeech: (request) => ipcRenderer.invoke('kk:ai:synthesize', request),
+});
+
+contextBridge.exposeInMainWorld('kkProjects', {
+    getRecent: () => ipcRenderer.invoke('kk:projects:recent'),
+    forgetRecent: (directory, id) => ipcRenderer.invoke('kk:projects:forget-recent', directory, id),
+    chooseParent: (title) => ipcRenderer.invoke('kk:projects:choose-parent', title),
+    create: (parent, name, firstVersionName) => ipcRenderer.invoke('kk:projects:create', parent, name, firstVersionName),
+    chooseCloneSource: (title) => ipcRenderer.invoke('kk:projects:choose-clone-source', title),
+    prepareRecentClone: (directory, id) => ipcRenderer.invoke('kk:projects:prepare-recent-clone', directory, id),
+    clone: (request) => ipcRenderer.invoke('kk:projects:clone', request),
+    pickAndOpen: (title) => ipcRenderer.invoke('kk:projects:pick-and-open', title),
+    openRecent: (directory) => ipcRenderer.invoke('kk:projects:open-recent', directory),
+    readEditor: (projectId) => ipcRenderer.invoke('kk:projects:read-editor', projectId),
+    edit: (projectId, action, edit) => ipcRenderer.invoke('kk:projects:edit', projectId, action, edit),
+    narrationPlan: (projectId, target) => ipcRenderer.invoke('kk:projects:narration-plan', projectId, target),
+    startNarration: (projectId, mode, target) => ipcRenderer.invoke('kk:projects:narration-start', projectId, mode, target),
+    narrationProgress: (projectId, runId) => ipcRenderer.invoke('kk:projects:narration-progress', projectId, runId),
+    cancelNarration: (projectId, runId) => ipcRenderer.invoke('kk:projects:narration-cancel', projectId, runId),
+    narrationRecordings: (projectId) => ipcRenderer.invoke('kk:projects:narration-recordings', projectId),
+    narrationAudio: (projectId, eventId, language) => ipcRenderer.invoke('kk:projects:narration-audio', projectId, eventId, language),
+});
+
+contextBridge.exposeInMainWorld('kkResolve', {
+    openSourcePicker: (editorId, binsOnly) => ipcRenderer.invoke('kk:resolve:open-source-picker', editorId, binsOnly),
+    savePickerView: (token, view) => ipcRenderer.invoke('kk:resolve:save-picker-view', token, view),
+    createTimeline: (poolId, clipId, name, request) => ipcRenderer.invoke('kk:resolve:create-timeline', poolId, clipId, name, request),
+    getTimelineBuildHistory: (projectId, poolId, clipId) => ipcRenderer.invoke('kk:resolve:timeline-build-history', projectId, poolId, clipId),
+    openPreview: (poolId, clipId) => ipcRenderer.invoke('kk:resolve:preview-open', poolId, clipId),
+    indexPreview: (token) => ipcRenderer.invoke('kk:resolve:preview-index', token),
+    closePreview: (token) => ipcRenderer.send('kk:resolve:preview-close', token),
+});

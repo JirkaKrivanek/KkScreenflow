@@ -1,0 +1,83 @@
+const { AiError } = require('./ai-errors.cjs');
+const { findModel, validVoice } = require('./model-catalog.cjs');
+const { createOpenAiText } = require('./openai-text.cjs');
+const { createOpenAiSpeech } = require('./openai-speech.cjs');
+const { createGoogleProvider } = require('./google.cjs');
+const { createElevenLabsProvider } = require('./elevenlabs.cjs');
+const { voiceoverTextLimit, synthesisTextLimit, synthesisInstructionsLimit } = require('../../voiceover-text.cjs');
+const { instructionBodyLimit } = require('../../voice-instructions.cjs');
+
+// Provider adapters implement editText, listVoices and/or synthesizeSpeech.
+// Each adapter receives its own model selection and credentials from the service.
+function createOpenAiProvider(dependencies = {}) {
+    return {
+        editText: createOpenAiText(dependencies),
+        listVoices: ({ model }) => model.voices.map((id) => ({ id, label: id })),
+        synthesizeSpeech: createOpenAiSpeech(dependencies),
+    };
+}
+
+function checkedString(value, maximum, optional = false) {
+    if (value === undefined && optional) return '';
+    if (typeof value !== 'string' || value.length > maximum || (!optional && !value.trim())) {
+        throw new AiError('ai-invalid-input');
+    }
+    return value;
+}
+
+function createAiService(settings, providers = {
+    openai: createOpenAiProvider(), google: createGoogleProvider(), elevenlabs: createElevenLabsProvider(),
+}) {
+    function chooseModel(id, kind, operation) {
+        const model = findModel(id, kind);
+        const provider = model && providers[model.provider];
+        if (typeof provider?.[operation] !== 'function') throw new AiError('ai-model-unavailable');
+        return { model, provider };
+    }
+
+    async function editText(operation, request = {}) {
+        const preferences = settings.read();
+        const { model, provider } = chooseModel(request.modelId ?? preferences.textModelId, 'text', 'editText');
+        const effort = request.effort ?? preferences.reasoningByModel[model.id];
+        if (!model.efforts.includes(effort)) throw new AiError('ai-invalid-input');
+
+        const text = checkedString(request.text, voiceoverTextLimit);
+        const glossary = checkedString(request.glossary, instructionBodyLimit, true);
+        const sourceLanguage = checkedString(request.sourceLanguage, 100, operation === 'translate') || 'auto';
+        const targetLanguage = operation === 'translate' ? checkedString(request.targetLanguage, 100) : undefined;
+        return provider.editText({
+            modelId: model.id, effort, apiKey: settings.getKey(model.provider), operation, text, sourceLanguage, targetLanguage,
+            ...(glossary ? { glossary } : {}),
+        });
+    }
+
+    return {
+        correctText: (request) => editText('correct', request),
+        translateText: (request) => editText('translate', request),
+
+        async listVoices(request = {}) {
+            const preferences = settings.read();
+            const live = findModel(request.modelId, 'live');
+            if (live) return live.voices.map((id) => ({ id, label: id }));
+            const { model, provider } = chooseModel(request.modelId ?? preferences.speechModelId, 'speech', 'listVoices');
+            const apiKey = model.voices ? undefined : settings.getKey(model.provider);
+            return provider.listVoices({ model, apiKey });
+        },
+
+        async synthesizeSpeech(request = {}, signal) {
+            const preferences = settings.read();
+            const { model, provider } = chooseModel(request.modelId ?? preferences.speechModelId, 'speech', 'synthesizeSpeech');
+            const text = checkedString(request.text, synthesisTextLimit);
+            const language = checkedString(request.language, 100);
+            const instructions = checkedString(request.instructions, synthesisInstructionsLimit, true);
+            const voice = request.voice ?? preferences.speechVoicesByModel[model.id]?.id ?? model.defaultVoice;
+            if (!voice) throw new AiError('ai-voice-required');
+            if (!validVoice(model, voice)) throw new AiError('ai-invalid-input');
+            if (signal?.aborted) throw new AiError('ai-cancelled');
+            return provider.synthesizeSpeech({ modelId: model.id, apiKey: settings.getKey(model.provider), text, language, voice, instructions,
+                ...(signal ? { signal } : {}) });
+        },
+    };
+}
+
+module.exports = { createAiService, createOpenAiProvider };

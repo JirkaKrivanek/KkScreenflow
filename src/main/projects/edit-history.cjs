@@ -1,0 +1,111 @@
+const path = require('node:path');
+const { randomUUID } = require('node:crypto');
+const { ProjectError, isRecord, replaceManifest } = require('./files.cjs');
+const { readProject, manifestName, applyNameEdit } = require('./projects.cjs');
+const { readVersion } = require('./versions.cjs');
+const { readProjectLanguages } = require('../../project-languages.cjs');
+const { applyGlossaryEdit, narrationChanges } = require('./narration-text.cjs');
+const { applySourceEdit, applyEventEdit, applyVoicesEdit, applyInstructionsEdit, applyLanguagesEdit, applyMarkersEdit,
+    applyOutputBinEdit, editorData } = require('./editor.cjs');
+
+const historyLimit = 1000;
+
+function versionHistory(value) {
+    if (!Array.isArray(value?.entries) || !Number.isSafeInteger(value.cursor)
+        || value.cursor < 0 || value.cursor > value.entries.length) return { entries: [], cursor: 0 };
+    const start = Math.max(0, value.cursor - historyLimit);
+    return { entries: value.entries.slice(start, start + historyLimit), cursor: value.cursor - start };
+}
+
+function result(project, version, history, applied) {
+    const { entries, cursor } = history;
+    return { ...editorData(version), name: project.name, history: { canUndo: cursor > 0, canRedo: cursor < entries.length }, applied };
+}
+
+async function load(directory, id, versionId) {
+    const project = await readProject(directory);
+    if (project.id !== id) throw new ProjectError('invalid-project');
+    const version = await readVersion(directory, versionId);
+    const allHistory = isRecord(project.editHistory) ? { ...project.editHistory } : {};
+    const pending = project.pendingEdit;
+    if (isRecord(pending) && typeof pending.revision === 'string') {
+        const writtenVersion = pending.versionId === versionId ? version : await readVersion(directory, pending.versionId).catch((error) => {
+            if (error.code === 'invalid-version') return null;
+            throw error;
+        });
+        if (writtenVersion?.editorRevision === pending.revision) allHistory[pending.versionId] = pending.history;
+    }
+    delete project.pendingEdit;
+    return { project, version, allHistory, history: versionHistory(allHistory[versionId]) };
+}
+
+function reverseChanges(changes) {
+    return changes.map(({ id, expected, event }) => ({ id, expected: event, event: expected }));
+}
+
+function reverseEdit(edit) {
+    if (edit?.kind === 'events' && Array.isArray(edit.changes)) {
+        return { ...edit, changes: reverseChanges(edit.changes) };
+    }
+    if (edit?.kind === 'source') return { ...edit, source: edit.expected, expected: edit.source };
+    if (edit?.kind === 'name') return { ...edit, name: edit.expected, expected: edit.name };
+    if (edit?.kind === 'voices') return { ...edit, voices: edit.expected, expected: edit.voices };
+    if (edit?.kind === 'instructions') return { ...edit, instructions: edit.expected, expected: edit.instructions };
+    if (edit?.kind === 'languages') return { ...edit, languages: edit.expected, expected: edit.languages,
+        changes: edit.changes ? reverseChanges(edit.changes) : undefined };
+    if (edit?.kind === 'glossary') return { ...edit, glossary: edit.expected, expected: edit.glossary };
+    if (edit?.kind === 'markers') return { ...edit, markers: edit.expected, expected: edit.markers };
+    if (edit?.kind === 'output-bin') return { ...edit, bin: edit.expected, expected: edit.bin };
+    throw new ProjectError('project-operation-failed');
+}
+
+async function readEditor(directory, id, versionId) {
+    const { project, version, history } = await load(directory, id, versionId);
+    return result(project, version, history);
+}
+
+async function editProject(directory, id, versionId, action, edit) {
+    const { project, version, allHistory, history } = await load(directory, id, versionId);
+    const { entries, cursor } = history;
+    if (action === 'undo' && cursor > 0) edit = reverseEdit(entries[cursor - 1]);
+    else if (action === 'redo' && cursor < entries.length) edit = entries[cursor];
+    else if (action === 'undo' || action === 'redo') return result(project, version, history);
+    else if (action !== 'commit') throw new ProjectError('project-operation-failed');
+
+    let applied;
+    if (edit?.kind === 'name') applied = applyNameEdit(project, edit.expected, edit.name);
+    else if (edit?.kind === 'source') applied = applySourceEdit(version, edit);
+    else if (edit?.kind === 'events') applied = applyEventEdit(version, edit.changes);
+    else if (edit?.kind === 'voices') applied = applyVoicesEdit(version, edit);
+    else if (edit?.kind === 'instructions') applied = applyInstructionsEdit(version, edit);
+    else if (edit?.kind === 'languages') applied = applyLanguagesEdit(version, edit, action !== 'commit');
+    else if (edit?.kind === 'glossary') applied = applyGlossaryEdit(version, edit);
+    else if (edit?.kind === 'markers') applied = applyMarkersEdit(version, edit);
+    else if (edit?.kind === 'output-bin') applied = applyOutputBinEdit(version, edit);
+    else if (edit?.kind === 'narration-texts' && action === 'commit') {
+        applied = applyEventEdit(version, narrationChanges(edit, readProjectLanguages(version.data.settings?.languages)));
+    }
+    else throw new ProjectError('invalid-event');
+
+    const next = action === 'commit'
+        ? { entries: [...entries.slice(Math.max(0, cursor + 1 - historyLimit), cursor), applied], cursor: Math.min(cursor + 1, historyLimit) }
+        : { entries, cursor: cursor + (action === 'undo' ? -1 : 1) };
+    const effectiveProject = { ...project, editHistory: { ...allHistory, [versionId]: next } };
+    const file = path.join(directory, manifestName);
+    if (applied.kind === 'name') {
+        await replaceManifest(file, effectiveProject);
+    } else {
+        // Record the intended history first. A matching version revision proves the edit reached disk.
+        const revision = randomUUID();
+        await replaceManifest(file, { ...project, editHistory: allHistory, pendingEdit: { versionId, revision, history: next } });
+        await replaceManifest(path.join(directory, versionId, 'version.json'), { ...version, editorRevision: revision });
+        try {
+            await replaceManifest(file, effectiveProject);
+        } catch (error) {
+            console.warn('Editor history will be recovered from its pending record:', error.message);
+        }
+    }
+    return result(effectiveProject, version, next, applied);
+}
+
+module.exports = { historyLimit, readEditor, editProject };

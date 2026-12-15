@@ -1,0 +1,114 @@
+import projectEvents from '../../src/project-event.cjs';
+import { formatFrameDuration } from './source-time.mjs';
+const { trackOf, trackOrder, sourceSpan, hasSourceRange } = projectEvents;
+
+export function compareEvents(left, right) {
+    return left.frame - right.frame || (left.retimeOffset ?? 0) - (right.retimeOffset ?? 0) || left.id.localeCompare(right.id);
+}
+
+export function neighboringEvents(events, selected) {
+    if (!selected) return {};
+    const siblings = events.filter(({ type }) => type === selected.type).sort(compareEvents);
+    const position = siblings.findIndex(({ id }) => id === selected.id);
+    return position < 0 ? {} : { previous: siblings[position - 1], next: siblings[position + 1] };
+}
+
+export function markerBox(position, span, trackWidth) {
+    const padding = 7;
+    const width = Math.min(trackWidth, Math.max(42, span + padding * 2));
+    const left = Math.max(0, Math.min(trackWidth - width, position * trackWidth - (span ? padding : width / 2)));
+    return { left, width };
+}
+
+export function rasterSize(resolution, display) {
+    if (!display) return null;
+    const recorded = /^(\d+)\s*[x×]\s*(\d+)$/iu.exec(resolution?.trim() ?? '');
+    const width = Number(recorded?.[1]) || display.width;
+    const height = Number(recorded?.[2]) || display.height;
+    return width > 0 && height > 0 ? { width, height } : null;
+}
+
+export function fitPicture(width, height, display) {
+    if (!display?.width || !display.height || !width || !height) return null;
+    const scale = Math.min(width / display.width, height / display.height);
+    const videoWidth = display.width * scale;
+    const videoHeight = display.height * scale;
+    return { left: (width - videoWidth) / 2, top: (height - videoHeight) / 2, width: videoWidth, height: videoHeight };
+}
+
+export function videoPoint(bounds, raster, x, y) {
+    const pixel = (offset, displayed, source) => Math.max(0, Math.min(source - 1, Math.floor(offset / displayed * source)));
+    return { x: pixel(x - bounds.left, bounds.width, raster.width), y: pixel(y - bounds.top, bounds.height, raster.height) };
+}
+
+export function displayPoint(point, bounds, raster, transform) {
+    const factor = transform?.factor ?? 1;
+    return {
+        x: (point.x + .5) * bounds.width / raster.width * factor + (transform?.x ?? 0),
+        y: (point.y + .5) * bounds.height / raster.height * factor + (transform?.y ?? 0),
+    };
+}
+
+export function longestVoiceovers(recordings, languages) {
+    const enabled = new Set(languages);
+    const durations = new Map();
+    for (const [key, { duration, current }] of Object.entries(recordings)) {
+        const [id, language] = key.split('/');
+        if (current !== false && enabled.has(language) && Number.isFinite(duration) && duration > (durations.get(id) ?? 0)) {
+            durations.set(id, duration);
+        }
+    }
+    return durations;
+}
+
+export function eventDurationLabel(event, clock, fps, voiceoverDuration) {
+    if (event.type === 'freeze') return formatFrameDuration(Math.max(1, Math.round(event.durationMs * fps / 1000)) / fps, fps);
+    if (event.type === 'voiceover') return formatFrameDuration(voiceoverDuration, fps);
+    if (!clock || !hasSourceRange(event) || event.frame >= clock.count) return '';
+    if (event.type === 'zoom' && clock.picture) return formatFrameDuration(event.durationFrames / clock.fps, clock.fps);
+    const duration = clock.boundary(event.frame + sourceSpan(event)) - clock.position(event.frame);
+    return formatFrameDuration(duration, fps);
+}
+
+export function voiceoverSpan(duration, position, clock, width) {
+    return Math.max(0, Math.min(duration / clock.duration, 1 - position) * width);
+}
+
+export function eventLanes(events, clock, width, voiceoverDurations) {
+    if (!clock || !width) return { markers: [], lanes: 1 };
+    const sorted = events.filter((event) => event.frame < clock.count)
+        .sort(compareEvents);
+    const laneEnds = [];
+    const markers = sorted.map((event) => {
+        const position = (clock.eventPosition?.(event) ?? clock.position(event.frame)) / clock.duration;
+        const frames = sourceSpan(event);
+        const voiceoverDuration = event.type === 'voiceover' ? voiceoverDurations?.get(event.id) ?? 0 : 0;
+        const hasRange = hasSourceRange(event) || (event.type === 'freeze' && clock.picture);
+        const span = voiceoverDuration ? voiceoverSpan(voiceoverDuration, position, clock, width)
+            : hasRange ? Math.max(0, ((clock.eventEnd?.(event) ?? clock.boundary(event.frame + frames)) / clock.duration - position) * width)
+                : 0;
+        const box = markerBox(position, span, width);
+        let lane = laneEnds.findIndex((previous) => box.left - previous >= 3);
+        if (lane === -1) lane = laneEnds.length;
+        laneEnds[lane] = box.left + box.width;
+        return { event, position, lane, span, voiceoverDuration };
+    });
+    return { markers, lanes: Math.max(1, laneEnds.length) };
+}
+export function eventTracks(events, clock, width, voiceoverDurations) {
+    const groups = new Map();
+    for (const event of events) {
+        const track = trackOf(event);
+        if (!groups.has(track)) groups.set(track, []);
+        groups.get(track).push(event);
+    }
+    return [...new Set([...trackOrder, ...groups.keys()])]
+        .filter((track) => groups.has(track))
+        .map((track) => ({ track, ...eventLanes(groups.get(track), clock, width, voiceoverDurations) }));
+}
+
+export function eventLabel(event, text) {
+    return event.type === 'click'
+        ? text.clickVariants[event.variant]
+        : text.eventTypes[event.type] ?? event.type;
+}

@@ -1,0 +1,98 @@
+const assert = require('node:assert/strict');
+const fs = require('node:fs/promises');
+const os = require('node:os');
+const path = require('node:path');
+const { test } = require('node:test');
+const { projectFolderName } = require('../src/project-names.cjs');
+const { createSettings } = require('../src/main/settings.cjs');
+const { createProject, openProject } = require('../src/main/projects/projects.cjs');
+const { editProject } = require('../src/main/projects/edit-history.cjs');
+const { cloneVersion, createEmptyVersion, deleteVersion, readVersion } = require('../src/main/projects/versions.cjs');
+const { recentProjects, rememberProject, forgetProject } = require('../src/main/projects/recents.cjs');
+
+async function temporaryDirectory(t) {
+    const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'screenflow-project-test-'));
+    t.after(() => fs.rm(directory, { recursive: true, force: true }));
+    return directory;
+}
+
+test('folder names are portable and preserve meaningful Unicode', () => {
+    assert.equal(projectFolderName('  Příručka: úvod / část 1. '), 'Příručka- úvod - část 1');
+    assert.equal(projectFolderName('CON .txt'), '_CON .txt');
+    assert.equal(projectFolderName('LPT²'), '_LPT²');
+    assert.equal(projectFolderName('..'), '');
+    assert.equal(projectFolderName('<>/?'), '');
+    const long = projectFolderName('🎬'.repeat(100));
+    assert.equal(Buffer.byteLength(long), 240);
+    assert.equal([...long].length, 60);
+});
+
+test('creation preserves the display name, initializes v1 and leaves an existing directory alone', async (t) => {
+    const parent = await temporaryDirectory(t);
+    const project = await createProject(parent, 'Ukázka: návod', 'Výchozí verze');
+    assert.equal(project.name, 'Ukázka: návod');
+    assert.equal(path.basename(project.directory), 'Ukázka- návod');
+    assert.equal((await openProject(project.directory)).id, project.id);
+    assert.deepEqual(project.versions.map(({ id, name }) => [id, name]), [['v1', 'Výchozí verze']]);
+    await assert.rejects(() => createProject(parent, 'Ukázka: návod', 'Druhá'), { code: 'directory-exists' });
+    assert.equal((await readVersion(project.directory, 'v1')).name, 'Výchozí verze');
+    await assert.rejects(() => openProject(parent), { code: 'invalid-project' });
+});
+
+test('renaming updates only the display name and rejects whitespace and stale edits', async (t) => {
+    const parent = await temporaryDirectory(t);
+    const original = await createProject(parent, 'Původní projekt', 'První verze');
+    const versionFile = path.join(original.directory, 'v1', 'version.json');
+    const version = await fs.readFile(versionFile, 'utf8');
+    const rename = (name) => editProject(original.directory, original.id, 'v1', 'commit', { kind: 'name', expected: original.name, name });
+    await assert.rejects(rename('  \t '), { code: 'invalid-project-name' });
+    assert.equal((await rename(' Doplnění: část / A ')).name, 'Doplnění: část / A');
+    await assert.rejects(rename('Zastaralý název'), { code: 'project-name-conflict' });
+    assert.deepEqual(await openProject(original.directory), { ...original, name: 'Doplnění: část / A' });
+    assert.equal(await fs.readFile(versionFile, 'utf8'), version);
+});
+
+test('cloning includes assets, concurrent writes get distinct IDs, and trashing never reuses IDs', async (t) => {
+    const parent = await temporaryDirectory(t);
+    const { directory } = await createProject(parent, 'Project', 'Initial version');
+    await fs.mkdir(path.join(directory, 'v1', 'assets'));
+    await fs.writeFile(path.join(directory, 'v1', 'assets', 'sample.txt'), 'original');
+    const clone = await cloneVersion(directory, 'v1', 'Review');
+    assert.equal(clone.id, 'v2');
+    assert.equal(clone.clonedFrom, 'v1');
+    assert.equal(await fs.readFile(path.join(directory, 'v2', 'assets', 'sample.txt'), 'utf8'), 'original');
+    const others = await Promise.all(['One', 'Two'].map((name) => createEmptyVersion(directory, name)));
+    assert.deepEqual(others.map(({ id }) => id).sort(), ['v3', 'v4']);
+    const trash = path.join(parent, 'trash');
+    await fs.mkdir(trash);
+    await assert.rejects(() => deleteVersion(directory, '..', () => assert.fail('Unexpected deletion')), { code: 'invalid-version' });
+    await deleteVersion(directory, 'v4', (source) => fs.rename(source, path.join(trash, 'v4')));
+    assert.equal((await createEmptyVersion(directory, 'Next')).id, 'v5');
+    assert.equal((await openProject(directory)).versions.length, 4);
+});
+
+test('incomplete staging is invisible and a damaged manifest is rejected on reopen', async (t) => {
+    const root = await temporaryDirectory(t);
+    const { directory } = await createProject(root, 'Project', 'Initial');
+    await fs.mkdir(path.join(directory, '.screenflow-staging-test'));
+    assert.equal((await openProject(directory)).versions.length, 1);
+    await fs.writeFile(path.join(directory, 'v1', 'version.json'), '{broken');
+    await assert.rejects(() => openProject(directory), { code: 'invalid-version' });
+    await assert.rejects(() => openProject(path.join(root, 'gone')), { code: 'missing-directory' });
+});
+
+test('recent projects persist, update their order and keep a single entry per project', async (t) => {
+    const root = await temporaryDirectory(t);
+    const settings = createSettings(path.join(root, 'preferences'));
+    const first = await createProject(root, 'First', 'Initial');
+    const second = await createProject(root, 'Second', 'Initial');
+    rememberProject(settings, first);
+    rememberProject(settings, second);
+    rememberProject(settings, first);
+    const reopened = createSettings(path.join(root, 'preferences'));
+    assert.deepEqual(recentProjects(reopened).map(({ id }) => id), [first.id, second.id]);
+    assert.equal(forgetProject(reopened, first.directory, second.id).length, 2);
+    assert.deepEqual(forgetProject(reopened, first.directory, first.id).map(({ id }) => id), [second.id]);
+    assert.equal((await openProject(first.directory)).id, first.id);
+    assert.deepEqual(rememberProject(reopened, first).map(({ id }) => id), [first.id, second.id]);
+});

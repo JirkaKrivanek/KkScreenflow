@@ -1,0 +1,180 @@
+<script>
+    import { onDestroy } from 'svelte';
+    import { displayPoint, videoPoint } from './event-layout.mjs';
+    import { draggedValue } from './numeric-drag.mjs';
+
+    let { bounds, canvasWidth, canvasHeight, text, raster, point, label, disabled, onPoint, transform, scaleControl } = $props();
+    let draft = $state.raw(null);
+    let feedback = $state.raw(null);
+    let drag;
+    let shown = $derived(draft ?? point);
+    let inBounds = $derived(shown.x < raster.width && shown.y < raster.height);
+    let { x, y } = $derived(displayPoint(shown, bounds, raster, transform));
+    let ringDiameter = $derived(feedback ? 64 * Math.sqrt(feedback.scale / scaleControl.min) : 0);
+
+    onDestroy(() => {
+        if (drag?.scale !== undefined) scaleControl?.onPreview(null);
+    });
+
+    function cursor(event, element) {
+        const box = element.getBoundingClientRect();
+        return videoPoint({
+            left: box.left + (transform?.x ?? 0), top: box.top + (transform?.y ?? 0),
+            width: box.width * (transform?.factor ?? 1), height: box.height * (transform?.factor ?? 1),
+        }, raster, event.clientX, event.clientY);
+    }
+
+    function start(event) {
+        const scaling = scaleControl && (event.shiftKey || event.ctrlKey);
+        if (disabled || !event.isPrimary || (event.button !== 0 && !(scaling && event.ctrlKey && event.button === 2))) return;
+        const element = event.currentTarget;
+        if (scaling) {
+            const box = element.getBoundingClientRect();
+            if (!inBounds || Math.hypot(event.clientX - box.left - x, event.clientY - box.top - y) > 12) return;
+            if (scaleControl.min > scaleControl.max) return;
+            event.preventDefault();
+            drag = { id: event.pointerId, x: event.clientX, y: event.clientY, scale: scaleControl.scale };
+            showScale(event, drag.scale);
+        } else {
+            drag = { id: event.pointerId };
+            draft = cursor(event, element);
+        }
+        element.setPointerCapture(event.pointerId);
+    }
+
+    function showScale(event, scale) {
+        const box = event.currentTarget.getBoundingClientRect();
+        const mouseX = event.clientX - box.left + bounds.left;
+        const mouseY = event.clientY - box.top + bounds.top;
+        const maxLeft = Math.max(4, canvasWidth - 128);
+        const left = Math.min(maxLeft, Math.max(4, mouseX + 12));
+        const top = Math.min(Math.max(4, canvasHeight - 45), Math.max(4, mouseY + 57 < canvasHeight ? mouseY + 14 : mouseY - 49));
+        feedback = {
+            left, top, scale, change: scale - drag.scale,
+            limit: scale === scaleControl.min ? text.zoomMinimum : scale === scaleControl.max ? text.zoomMaximum : '',
+        };
+    }
+
+    function move(event) {
+        if (event.pointerId !== drag?.id) return;
+        if (drag.scale === undefined) {
+            draft = cursor(event, event.currentTarget);
+            return;
+        }
+        if (!event.shiftKey && !event.ctrlKey) {
+            showScale(event, drag.next ?? drag.scale);
+            return;
+        }
+        const dx = event.clientX - drag.x;
+        const dy = event.clientY - drag.y;
+        const distance = Math.hypot(dx, dy);
+        if (!drag.axis && distance >= 2) {
+            const sign = Math.abs(dx) >= Math.abs(dy) ? Math.sign(dx) : -Math.sign(dy);
+            drag.axis = { x: sign * dx / distance, y: sign * dy / distance };
+        }
+        if (drag.axis) {
+            const delta = (dx * drag.axis.x + dy * drag.axis.y) / 2;
+            const step = event.shiftKey ? 10 : 1;
+            const steps = Math.sign(delta) * Math.round(Math.abs(delta) / step);
+            const next = Math.min(scaleControl.max, Math.max(scaleControl.min, draggedValue(drag.scale, steps, step, event.shiftKey)));
+            if (next !== drag.next) {
+                drag.next = next;
+                scaleControl.onPreview(next);
+            }
+        }
+        showScale(event, drag.next ?? drag.scale);
+    }
+
+    function cancel(event) {
+        if (event.pointerId !== drag?.id) return;
+        if (drag.scale !== undefined) scaleControl.onPreview(null);
+        drag = undefined;
+        draft = null;
+        feedback = null;
+    }
+
+    async function finish(event) {
+        if (event.pointerId !== drag?.id) return;
+        move(event);
+        if (drag.scale !== undefined) {
+            const previous = drag.scale;
+            const nextScale = drag.next;
+            drag = undefined;
+            feedback = null;
+            try {
+                if (nextScale !== undefined && nextScale !== previous) await scaleControl.onChange(nextScale);
+            } finally {
+                scaleControl.onPreview(null);
+            }
+            return;
+        }
+        const next = draft;
+        cancel(event);
+        if (next && (next.x !== point.x || next.y !== point.y)) onPoint(next);
+    }
+</script>
+
+<button type="button" class="hud" {disabled} aria-label={label} title={label}
+    style:left={`${bounds.left}px`} style:top={`${bounds.top}px`}
+    style:width={`${bounds.width}px`} style:height={`${bounds.height}px`}
+    onpointerdown={start} onpointermove={move} onpointerup={finish}
+    oncontextmenu={(event) => { if (event.ctrlKey && scaleControl) event.preventDefault(); }}
+    onpointercancel={cancel} onlostpointercapture={cancel}>
+    {#if inBounds}
+        {#if feedback}
+            <span class="scale-ring" aria-hidden="true" style:left={`${x}px`} style:top={`${y}px`}
+                style:width={`${ringDiameter}px`}></span>
+        {/if}
+        <span class="reticle" aria-hidden="true"
+            style:left={`${x}px`} style:top={`${y}px`}></span>
+    {/if}
+</button>
+
+{#if feedback}
+    <div class="drag-value scale-feedback" aria-hidden="true" style:left={`${feedback.left}px`} style:top={`${feedback.top}px`}>
+        <strong>{feedback.scale} %</strong>
+        <span>{feedback.change ? text.zoomDelta(feedback.change) : '↑ → + · ↓ ← −'}</span>
+        {#if feedback.limit}<span class="limit">{feedback.limit}</span>{/if}
+    </div>
+{/if}
+
+<style>
+    .hud { position: absolute; padding: 0; border: 0; overflow: hidden; background: transparent; color: #eeeaff; cursor: crosshair; touch-action: none; }
+    .hud:focus-visible { outline-offset: -2px; }
+    .hud:disabled { cursor: default; }
+    .scale-ring {
+        position: absolute;
+        aspect-ratio: 1;
+        transform: translate(-50%, -50%);
+        border: 1.5px dashed currentColor;
+        border-radius: 50%;
+        box-shadow: 0 0 0 1px #161229ad, inset 0 0 0 1px #161229ad;
+        pointer-events: none;
+    }
+    .reticle {
+        position: absolute;
+        width: 23px;
+        height: 23px;
+        transform: translate(-50%, -50%);
+        border: 2px solid currentColor;
+        border-radius: 50%;
+        box-shadow: 0 0 0 1px #161229, inset 0 0 0 1px #161229;
+        pointer-events: none;
+    }
+    .reticle::before, .reticle::after { position: absolute; inset: 50% auto auto 50%; background: currentColor; box-shadow: 0 0 2px #161229; content: ''; transform: translate(-50%, -50%); }
+    .reticle::before { width: 31px; height: 1px; }
+    .reticle::after { width: 1px; height: 31px; }
+    .scale-feedback {
+        position: absolute;
+        z-index: 1;
+        display: flex;
+        flex-wrap: wrap;
+        align-items: baseline;
+        gap: 2px 6px;
+        width: min(124px, calc(100% - 8px));
+        font-size: 11px;
+    }
+    .scale-feedback strong { font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .scale-feedback span { color: var(--muted); white-space: nowrap; }
+    .scale-feedback .limit { flex-basis: 100%; color: var(--accent-text); }
+</style>

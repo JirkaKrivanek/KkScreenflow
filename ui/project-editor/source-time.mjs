@@ -1,0 +1,170 @@
+import retime from '../../src/retime.cjs';
+import zoomEvents from '../../src/zoom-event.cjs';
+
+export function sourceClock(media, index, mediaDuration) {
+    if (!media || !Number.isFinite(mediaDuration) || mediaDuration <= 0) return null;
+    const indexed = index?.starts;
+    let indexedCount = indexed?.length ?? 0;
+    while (indexedCount > 0 && indexed[indexedCount - 1] >= mediaDuration) indexedCount -= 1;
+    const starts = indexedCount ? indexed : null;
+    const fps = media.fps;
+    if (!starts && !(Number.isFinite(fps) && fps > 0)) return null;
+    const count = indexedCount || Math.max(1, Math.min(media.frames || Infinity, Math.ceil(mediaDuration * fps)));
+    const start = starts?.[0] ?? 0;
+    const end = starts ? Math.min(mediaDuration, Math.max(starts[count - 1], index.end)) : mediaDuration;
+    const duration = Math.max(end - start, Number.EPSILON);
+    const clampFrame = (frame) => Math.max(0, Math.min(count - 1, frame));
+    const timestamp = (frame) => starts?.[clampFrame(frame)] ?? clampFrame(frame) / fps;
+
+    function atTime(time) {
+        let low = 0;
+        let high = count;
+        while (low < high) {
+            const mid = Math.floor((low + high) / 2);
+            if (timestamp(mid) <= time) low = mid + 1;
+            else high = mid;
+        }
+        return clampFrame(low - 1);
+    }
+
+    function nearest(time) {
+        const previous = atTime(time);
+        const next = clampFrame(previous + 1);
+        return time - timestamp(previous) <= timestamp(next) - time ? previous : next;
+    }
+
+    return {
+        duration, count, indexed: Boolean(starts), clampFrame,
+        position: (frame) => timestamp(frame) - start,
+        mediaTime: timestamp,
+        boundary: (frame) => frame >= count ? duration : timestamp(frame) - start,
+        mediaFrame: atTime,
+        frameAt: (sourceTime) => atTime(sourceTime + start),
+        nearestFrame: (sourceTime) => nearest(sourceTime + start),
+        seekTime(frame) {
+            const from = timestamp(frame);
+            const to = frame === count - 1 ? mediaDuration : Math.min(timestamp(frame + 1), mediaDuration);
+            return Math.min(mediaDuration - 0.000001, from + Math.max(0, Math.min(0.005, (to - from) / 2)));
+        },
+    };
+}
+
+export function outputClock(source, events, rate) {
+    if (!source) return null;
+    const fps = retime.normalFrameRate(rate);
+    const changes = events.filter(({ frame, durationFrames, type }) => (type === 'freeze' || type === 'slowdown')
+        && frame < source.count && (durationFrames === undefined || frame + durationFrames <= source.count));
+    const picture = changes.length && Number.isFinite(fps) && fps > 0 ? retime.picturePlan(changes, source.count, fps) : null;
+    if (!picture || picture.error) {
+        return { ...source, retimeError: picture?.error,
+            anchorAt: (time) => ({ frame: source.frameAt(time), retimeOffset: 0 }),
+            nearestAnchor: (time) => ({ frame: source.nearestFrame(time), retimeOffset: 0 }),
+            eventPosition: (event) => source.position(event.frame),
+            eventEnd: (event) => source.boundary(event.frame + event.durationFrames),
+        };
+    }
+    const position = (frame, offset) => picture.toOutput(source.clampFrame(frame), offset) / fps;
+    const boundary = (frame) => picture.toOutput(Math.max(0, Math.min(source.count, frame))) / fps;
+    const anchorAt = (time) => picture.fromOutput(Math.floor(time * fps + 1e-8));
+    const nearestAnchor = (time) => picture.fromOutput(Math.round(time * fps));
+    return { ...source, picture, fps, duration: picture.duration / fps, position, boundary, anchorAt, nearestAnchor,
+        frameAt: (time) => anchorAt(time).frame, nearestFrame: (time) => nearestAnchor(time).frame,
+        eventPosition: (event) => (picture.ranges.get(event.id)?.start ?? picture.toOutput(event.frame, event.retimeOffset)) / fps,
+        eventEnd: (event) => (zoomEvents.isZoom(event) ? zoomEvents.zoomOutputRange(event, picture).end
+            : picture.ranges.get(event.id)?.end ?? picture.toOutput(event.frame + event.durationFrames)) / fps,
+    };
+}
+
+export function editOutputZoom(clock, events, event, time, edge) {
+    const { picture, fps } = clock;
+    const limits = zoomEvents.zoomOutputLimits(event, events, picture);
+    const anchor = Math.round(time * fps);
+    const currentEnd = Math.min(limits.end, limits.start + event.durationFrames);
+    let start = limits.start;
+    let length = event.durationFrames;
+    if (edge === 'start') {
+        start = Math.max(limits.first, Math.min(currentEnd - 1, anchor));
+        length = Math.max(1, currentEnd - start);
+    } else if (edge === 'end') {
+        length = Math.max(1, Math.min(limits.end, anchor) - start);
+    } else {
+        start = Math.max(limits.first, Math.min(limits.end - length, anchor));
+    }
+    return { ...picture.fromOutput(start), durationFrames: length };
+}
+
+export function framesForDuration(clock, start, seconds, maxDuration) {
+    let low = start + 1;
+    let high = start + maxDuration;
+    const target = clock.position(start) + seconds;
+    while (low < high) {
+        const mid = Math.floor((low + high) / 2);
+        if (clock.boundary(mid) < target) low = mid + 1;
+        else high = mid;
+    }
+    if (low > start + 1 && Math.abs(clock.boundary(low - 1) - target) < Math.abs(clock.boundary(low) - target)) low -= 1;
+    return low - start;
+}
+
+export function trimSourceRange(clock, event, edge, time, snapToSeconds, limits) {
+    const end = Math.min(clock.count, event.frame + event.durationFrames);
+    const rounding = (seconds) => snapToSeconds ? Math.max(1, Math.round(seconds)) : seconds;
+    if (edge === 'start') {
+        const endTime = clock.boundary(end);
+        const target = endTime - rounding(endTime - time);
+        const frame = Math.max(limits.first, Math.min(end - 1, clock.nearestFrame(target)));
+        return { frame, durationFrames: end - frame };
+    }
+    const duration = rounding(time - clock.position(event.frame));
+    return { frame: event.frame, durationFrames: framesForDuration(clock, event.frame, duration, limits.maxDuration) };
+}
+
+export function formatSourceTime(seconds, precision = 0) {
+    const factor = 10 ** precision;
+    const units = Math.max(0, Math.round(seconds * factor));
+    const whole = Math.floor(units / factor);
+    const pad = (part) => String(part).padStart(2, '0');
+    const time = [Math.floor(whole / 3600), Math.floor(whole / 60) % 60, whole % 60].map(pad).join(':');
+    return precision ? `${time}.${String(units % factor).padStart(precision, '0')}` : time;
+}
+
+export function rulerTicks(duration, pixels, from = 0, to = duration) {
+    if (!duration || pixels <= 0) return [];
+    const density = pixels / duration;
+    const interval = Math.max(1, 60 / density);
+    const magnitude = 10 ** Math.floor(Math.log10(interval));
+    const step = ([1, 2, 5, 10].find((number) => number * magnitude >= interval) ?? 10) * magnitude;
+    const divisions = [100, 50, 20, 10, 5, 2].find((value) => density / value >= 4) ?? 1;
+    const first = Math.max(0, Math.floor(from * divisions));
+    const last = Math.min(Math.floor(duration * divisions), Math.ceil(to * divisions));
+    return Array.from({ length: Math.max(0, last - first + 1) }, (_value, index) => {
+        const time = (first + index) / divisions;
+        const second = Number.isInteger(time);
+        return { time, second, label: second && time % step === 0 ? minuteTime(time) : '' };
+    });
+}
+
+function minuteTime(seconds) {
+    const minutes = String(Math.floor(seconds / 60)).padStart(2, '0');
+    return `${minutes}:${String(seconds % 60).padStart(2, '0')}`;
+}
+
+export function formatFrameDuration(duration, fps) {
+    if (!(Number.isFinite(duration) && duration > 0 && Number.isFinite(fps) && fps >= 1)) return '';
+    let seconds = Math.floor(duration);
+    let frames = Math.round((duration - seconds) * fps);
+    if (frames >= Math.round(fps)) {
+        seconds += 1;
+        frames = 0;
+    }
+    return `${minuteTime(seconds)}.${String(frames).padStart(3, '0')}`;
+}
+
+export function formatFrameTime(clock, frame) {
+    if (!clock) return '00:00.000';
+    const current = clock.clampFrame(frame);
+    const tolerance = 1e-8;
+    const second = Math.floor(clock.position(current) + tolerance);
+    const first = second ? clock.frameAt(second - tolerance) + 1 : 0;
+    return `${minuteTime(second)}.${String(current - first).padStart(3, '0')}`;
+}

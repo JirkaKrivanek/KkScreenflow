@@ -1,0 +1,475 @@
+import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { test } from 'node:test';
+import editor from '../src/main/projects/editor.cjs';
+import projects from '../src/main/projects/projects.cjs';
+import pickerState from '../src/main/resolve/picker-state.cjs';
+import projectEvents from '../src/project-event.cjs';
+import projectMarkers from '../src/project-markers.cjs';
+import zoomEvents from '../src/zoom-event.cjs';
+import { editOutputZoom, framesForDuration, outputClock, sourceClock, trimSourceRange } from '../ui/project-editor/source-time.mjs';
+import { zoomAtFrame, zoomTransform } from '../ui/project-editor/zoom-preview.mjs';
+import { draggedValue } from '../ui/project-editor/numeric-drag.mjs';
+import durableHistory from '../src/main/projects/edit-history.cjs';
+import { retainedBins, visibleRows, scrollAnchors } from '../ui/project-editor/media-tree.mjs';
+import { shortcutAction, shortcutLabel } from '../ui/shortcuts.mjs';
+import { eventDurationLabel, eventLanes, eventTracks, fitPicture, longestVoiceovers, rasterSize, videoPoint } from '../ui/project-editor/event-layout.mjs';
+import { voiceoverCues } from '../ui/project-editor/preview-audio.mjs';
+import { nearestBoundary, pickSnap, sourceSnapPoints } from '../ui/project-editor/timeline-snapping.mjs';
+
+test('allows an approved source change, keeps existing events, and rejects stale edits', async (t) => {
+    const parent = await mkdtemp(path.join(tmpdir(), 'screenflow-editor-'));
+    t.after(() => rm(parent, { recursive: true, force: true }));
+    const { directory } = await projects.createProject(parent, 'Example', 'First version');
+    const manifest = path.join(directory, 'v1', 'version.json');
+    const data = JSON.parse(await readFile(manifest, 'utf8'));
+    data.data.events.push({ type: 'click', frame: 15 });
+    await writeFile(manifest, JSON.stringify(data));
+
+    const source = { poolId: 'pool', id: 'clip', name: 'Capture.mov' };
+    assert.deepEqual(await editor.loadEditor(directory, 'v1'), { source: null, hasEvents: true, events: [], markers: [], languages: ['en', 'cs'] });
+    await assert.rejects(editor.saveSourceClip(directory, 'v1', { expected: null, source }), { code: 'source-has-events' });
+    await editor.saveSourceClip(directory, 'v1', { expected: null, source, allowExistingEvents: true });
+    assert.equal((await editor.loadEditor(directory, 'v1')).source.id, 'clip');
+    await assert.rejects(editor.saveSourceClip(directory, 'v1', { expected: null, source: null, allowExistingEvents: true }), { code: 'source-edit-conflict' });
+    await editor.saveSourceClip(directory, 'v1', { expected: source, source: null, allowExistingEvents: true });
+    assert.equal((await editor.loadEditor(directory, 'v1')).source, null);
+    assert.deepEqual(JSON.parse(await readFile(manifest, 'utf8')).data.events, data.data.events);
+});
+
+test('stores clicks in the selected version and rejects overwriting a changed event', async (t) => {
+    const parent = await mkdtemp(path.join(tmpdir(), 'screenflow-clicks-'));
+    t.after(() => rm(parent, { recursive: true, force: true }));
+    const { directory } = await projects.createProject(parent, 'Example', 'First version');
+    const source = { poolId: 'pool', id: 'clip', name: 'Capture.mov' };
+    const single = {
+        id: '12345678-4321-4321-4321-123456789012',
+        type: 'click', variant: 'single', frame: 9, point: { x: 42, y: 58 },
+    };
+    const next = { ...single, variant: 'double', point: { x: 3, y: 5 } };
+    const save = (expected, event) => editor.saveEvent(directory, 'v1', { id: single.id, expected, event });
+    await assert.rejects(save(null, single), { code: 'missing-event-source' });
+    await editor.saveSourceClip(directory, 'v1', { expected: null, source });
+    assert.deepEqual((await save(null, single)).events, [single]);
+    assert.deepEqual((await save(single, next)).events, [next]);
+    await assert.rejects(save(single, null), { code: 'event-edit-conflict' });
+    assert.deepEqual((await editor.loadEditor(directory, 'v1')).events, [next]);
+    await assert.rejects(save(next, { ...next, point: { x: -1, y: 5 } }), { code: 'invalid-event' });
+    await save(next, null);
+    assert.deepEqual((await editor.loadEditor(directory, 'v1')).events, []);
+});
+
+test('maps preview coordinates to source pixels and gives overlapping events separate lanes', () => {
+    const display = { width: 1920, height: 1080 };
+    const raster = rasterSize('3840 x 2160', display);
+    const fit = fitPicture(400, 400, display);
+    assert.deepEqual(fit, { left: 0, top: 87.5, width: 400, height: 225 });
+    assert.deepEqual(videoPoint(fit, raster, 200, 200), { x: 1920, y: 1080 });
+    assert.deepEqual(videoPoint(fit, raster, 430, 50), { x: 3839, y: 0 });
+    const layout = eventLanes([{ id: 'first', frame: 15 }, { id: 'second', frame: 15 }, { id: 'third', frame: 30 }],
+        { count: 60, duration: 2, position: (frame) => frame / 30 }, 400);
+    assert.equal(layout.lanes, 2);
+    assert.deepEqual(layout.markers.map(({ lane, position }) => [lane, position]), [[0, .25], [1, .25], [0, .5]]);
+});
+
+test('timeline moves stay inside the source and zoom events share a single nonempty track', () => {
+    const click = { id: 'click', type: 'click', frame: 15 };
+    const zoomIn = { id: 'zoom-in', type: 'zoom', frame: 15, durationFrames: 5 };
+    const zoomOut = { id: 'zoom-out', type: 'zoom', frame: 30, durationFrames: 5 };
+    const events = [zoomIn, zoomOut, click];
+    assert.equal(projectEvents.shiftedFrame(click, -20, 60, events), 0);
+    assert.equal(projectEvents.shiftedFrame(click, 183, 60, events), 59);
+    assert.equal(projectEvents.shiftedFrame(click, 16, 60, events), 16);
+    assert.ok(projectEvents.containsFrame(click, 15));
+    assert.ok(!projectEvents.containsFrame(click, 16));
+    const timing = { count: 60, duration: 2, position: (frame) => frame / 30, boundary: (frame) => frame / 30 };
+    const tracks = eventTracks(events, timing, 300);
+    assert.deepEqual(tracks.map(({ track, markers }) => [track, markers.map(({ event }) => event.id)]), [
+        ['clicks', ['click']], ['zooms', ['zoom-in', 'zoom-out']],
+    ]);
+    assert.deepEqual(eventTracks([], timing, 300), []);
+});
+
+test('voiceover markers and preview use current recordings in the selected languages', () => {
+    const clock = sourceClock({ fps: 10, frames: 40 }, null, 4);
+    const events = [
+        { id: 'first', type: 'voiceover', frame: 5 },
+        { id: 'second', type: 'voiceover', frame: 12 },
+        { id: 'draft', type: 'voiceover', frame: 30 },
+    ];
+    const recordings = {
+        'first/en': { duration: 1 },
+        'first/cs': { duration: 75, current: false },
+        'first/de': { duration: 3, current: true },
+        'second/en': { duration: 2.25 },
+        'second/cs': { duration: 0.9, current: true },
+    };
+    const durations = longestVoiceovers(recordings, ['en', 'cs']);
+    const [{ markers }] = eventTracks(events, clock, 400, durations);
+
+    assert.deepEqual(markers.map(({ voiceoverDuration, span, lane }) => [voiceoverDuration, span, lane]), [
+        [1, 100, 0],
+        [2.25, 225, 1],
+        [0, 0, 0],
+    ]);
+    assert.deepEqual(voiceoverCues(events, recordings, 'cs', clock).map(({ id }) => id), ['second']);
+});
+
+test('event headers format source ranges and recorded audio with a three-digit frame field', () => {
+    const clock = sourceClock({ fps: 30, frames: 180 }, null, 6);
+    assert.equal(eventDurationLabel({ type: 'zoom', frame: 120, durationFrames: 60 }, clock, 30), '00:02.000');
+    assert.equal(eventDurationLabel({ type: 'slowdown', frame: 30, durationFrames: 12, speed: 50 }, clock, 30), '00:00.012');
+    assert.equal(eventDurationLabel({ type: 'freeze', durationMs: 1250 }, clock, 24), '00:01.006');
+    assert.equal(eventDurationLabel({ type: 'voiceover' }, clock, 24, 72.25), '01:12.006');
+    assert.equal(eventDurationLabel({ type: 'voiceover' }, clock, 24), '');
+    assert.equal(eventDurationLabel({ type: 'click', variant: 'long' }, clock, 24), '');
+});
+
+test('editor output time lengthens the ruler and keeps independent click anchors in the same held frame', () => {
+    const source = sourceClock({ fps: 30, frames: 180 }, null, 6);
+    const events = [
+        { id: 'hold', type: 'freeze', frame: 30, durationMs: 2000 },
+        { id: 'slow', type: 'slowdown', frame: 90, durationFrames: 30, speed: 50 },
+        { id: 'click', type: 'click', frame: 30, retimeOffset: 45 },
+    ];
+    const clock = outputClock(source, events, 30);
+    assert.equal(clock.duration, 9);
+    assert.deepEqual(clock.anchorAt(2.5), { frame: 30, retimeOffset: 45 });
+    assert.equal(clock.seekTime(30), source.seekTime(30));
+    assert.equal(clock.eventPosition(events[2]), 2.5);
+    assert.deepEqual(sourceSnapPoints(clock, [], events, new Map()).filter(({ itemId }) => itemId === 'hold'), [
+        { time: 1, itemId: 'hold' }, { time: 3, itemId: 'hold' },
+    ]);
+    assert.equal(eventTracks(events, clock, 900).find(({ track }) => track === 'freezes').markers[0].span, 200);
+    const shortened = outputClock(source, [{ ...events[0], durationMs: 500 }], 30);
+    const clamped = shortened.eventPosition(events[2]);
+    assert.deepEqual(shortened.nearestAnchor(clamped), { frame: 30, retimeOffset: 15 });
+});
+
+test('zoom movement and edge trims stay continuous around a four-second freeze', () => {
+    const fps = 43;
+    const source = sourceClock({ fps, frames: 1292 }, null, 1292 / fps);
+    const zoom = { id: 'zoom', type: 'zoom', frame: 756, retimeOffset: 84, durationFrames: 1 };
+    const events = [{ id: 'freeze', type: 'freeze', frame: 756, durationMs: 4000 }, zoom,
+        { id: 'following', type: 'zoom', frame: 817, durationFrames: 77 }];
+    const clock = outputClock(source, events, fps);
+    assert.equal(Math.round(clock.eventEnd(zoom) * fps), 841);
+    const start = editOutputZoom(clock, events, zoom, 820 / fps, 'start');
+    assert.deepEqual(start, { frame: 756, retimeOffset: 64, durationFrames: 21 });
+    const end = editOutputZoom(clock, events, zoom, 906 / fps, 'end');
+    assert.deepEqual(end, { frame: 756, retimeOffset: 84, durationFrames: 66 });
+    const starts = Array.from({ length: 10 }, (_, index) => {
+        const edit = editOutputZoom(clock, events, zoom, (924 + index) / fps);
+        return Math.round(clock.position(edit.frame, edit.retimeOffset) * fps);
+    });
+    assert.deepEqual(starts, [924, 925, 926, 927, 928, 929, 930, 931, 932, 933]);
+});
+
+test('undo restores the exact frame inside a hold after moving a click elsewhere', async (t) => {
+    const root = await mkdtemp(path.join(tmpdir(), 'screenflow-retime-history-'));
+    t.after(() => rm(root, { recursive: true, force: true }));
+    const project = await projects.createProject(root, 'Example', 'First version');
+    const edit = (action, data) => durableHistory.editProject(project.directory, project.id, 'v1', action, data);
+    await edit('commit', { kind: 'source', expected: null, source: { id: 'clip', poolId: 'pool', name: 'Capture' } });
+    const inside = { id: randomUUID(), type: 'click', variant: 'single', frame: 30, retimeOffset: 45, point: { x: 10, y: 20 } };
+    await edit('commit', { kind: 'events', changes: [{ id: inside.id, expected: null, event: inside }] });
+    const { retimeOffset: _offset, ...outside } = { ...inside, frame: 90 };
+    const moved = await edit('commit', { kind: 'events', changes: [{ id: inside.id, expected: inside, event: outside }] });
+    assert.deepEqual(moved.events, [outside]);
+    assert.deepEqual((await edit('undo')).events, [inside]);
+    assert.deepEqual((await edit('redo')).events, [outside]);
+});
+
+test('output bin changes participate in durable undo and redo', async (t) => {
+    const root = await mkdtemp(path.join(tmpdir(), 'screenflow-bin-history-'));
+    t.after(() => rm(root, { recursive: true, force: true }));
+    const project = await projects.createProject(root, 'Example', 'First version');
+    const edit = (action, data) => durableHistory.editProject(project.directory, project.id, 'v1', action, data);
+    const bin = { id: 'bin', poolId: 'pool', name: 'Output', path: ['Master', 'Output'] };
+    assert.deepEqual((await edit('commit', { kind: 'output-bin', expected: null, bin })).outputBin, bin);
+    assert.equal((await edit('undo')).outputBin, undefined);
+    assert.deepEqual((await edit('redo')).outputBin, bin);
+});
+
+test('timeline snap points cover event boundaries, reject self targets and stay captured briefly', () => {
+    const clock = sourceClock({ fps: 10, frames: 40 }, null, 4);
+    const events = [
+        { id: 'click', type: 'click', frame: 2 },
+        { id: 'zoom', type: 'zoom', frame: 5, durationFrames: 5 },
+        { id: 'voice', type: 'voiceover', frame: 12 },
+        { id: 'freeze', type: 'freeze', frame: 25 },
+        { id: 'slow', type: 'slowdown', frame: 30, durationFrames: 10 },
+    ];
+    const points = sourceSnapPoints(clock, [projectMarkers.makeMarker('frame-27', 27)], events, new Map([['voice', 0.8]]));
+    assert.deepEqual(points.map(({ time }) => time), [0.2, 0.5, 1, 1.2, 2, 2.5, 2.7, 3, 4]);
+    assert.equal(nearestBoundary(clock, 4), 40);
+    const resolve = (_edge, target) => ({ frame: clock.nearestFrame(target) });
+    const acquire = pickSnap(points, [{ edge: 'start', time: 0.48 }, { edge: 'end', time: 1.95 }], 100, null, 'zoom', resolve);
+    assert.equal(acquire.edge, 'end');
+    assert.equal(acquire.time, 2);
+    assert.equal(pickSnap(points, [{ edge: 'end', time: 2.1 }], 100, acquire, 'zoom', resolve).time, 2);
+    assert.equal(pickSnap(points, [{ edge: 'end', time: 2.14 }], 100, acquire, 'zoom', resolve), null);
+});
+
+test('version markers persist in frame order and participate in undo and redo', async (t) => {
+    const parent = await mkdtemp(path.join(tmpdir(), 'screenflow-markers-'));
+    t.after(() => rm(parent, { recursive: true, force: true }));
+    const { directory, id } = await projects.createProject(parent, 'Example', 'First version');
+    await editor.saveSourceClip(directory, 'v1', { expected: null, source: { poolId: 'pool', id: 'clip', name: 'Capture.mov' } });
+    const markers = (action, edit) => durableHistory.editProject(directory, id, 'v1', action, edit);
+    await markers('commit', { kind: 'markers', expected: [], markers: [20] });
+    await markers('commit', { kind: 'markers', expected: [20], markers: [20, 0] });
+    const first = projectMarkers.makeMarker('frame-0', 0);
+    const second = projectMarkers.makeMarker('frame-20', 20);
+    assert.deepEqual((await durableHistory.readEditor(directory, id, 'v1')).markers, [first, second]);
+    assert.deepEqual((await markers('undo')).markers, [second]);
+    assert.deepEqual((await markers('redo')).markers, [first, second]);
+    await assert.rejects(markers('commit', { kind: 'markers', expected: [20], markers: [] }), { code: 'invalid-event' });
+    const moved = { ...second, frame: 15, note: 'New section', highlighted: true };
+    assert.deepEqual((await markers('commit', { kind: 'markers', expected: [0, 20], markers: [first, moved] })).markers, [first, moved]);
+    assert.deepEqual((await markers('undo')).markers, [first, second]);
+    assert.deepEqual((await markers('redo')).markers, [first, moved]);
+    await assert.rejects(markers('commit', { kind: 'markers', expected: [first, moved], markers: [first, { ...moved, frame: 0 }] }),
+        { code: 'invalid-event' });
+});
+
+test('marker movement skips occupied frames and stays within the source', () => {
+    const marker = projectMarkers.makeMarker('frame-6', 6);
+    const markers = [marker, projectMarkers.makeMarker('frame-7', 7), projectMarkers.makeMarker('frame-9', 9)];
+    assert.equal(projectMarkers.shiftedMarkerFrame(marker, 7, 10, markers, 1), 8);
+    assert.equal(projectMarkers.shiftedMarkerFrame(marker, 9, 10, markers, 1), 8);
+    assert.equal(projectMarkers.shiftedMarkerFrame(marker, -10, 10, markers, -1), 0);
+});
+
+test('restores surviving bins, their order-independent state and the stored scroll anchors', () => {
+    const files = new Map();
+    const settings = { read: (key) => files.get(key), write: (key, value) => files.set(key, value) };
+    const first = pickerState.createPickerState(settings);
+    const initial = first.open('editor-a', 'resolve-a');
+    first.save(initial.token, { expanded: ['deleted', 'moved', 'parent'], anchors: ['bin:deleted', 'bin:moved'], top: 100, left: 50, anchorOffset: 3 });
+    const second = pickerState.createPickerState(settings);
+    const reopened = second.open('editor-a', 'resolve-a');
+    const root = { folders: [
+        { id: 'new', folders: [], clips: [] },
+        { id: 'parent', folders: [{ id: 'moved', folders: [], clips: [] }], clips: [] },
+    ], clips: [] };
+    const bins = retainedBins(root, reopened.view.expanded);
+    const rows = visibleRows(root, bins);
+    assert.deepEqual([...bins], ['parent', 'moved']);
+    assert.deepEqual(scrollAnchors(rows, 1), ['bin:parent', 'bin:moved', 'bin:new']);
+    assert.equal(reopened.view.anchors.find((key) => rows.some((row) => row.key === key)), 'bin:moved');
+    assert.equal(reopened.view.anchorOffset, 3);
+    assert.equal(reopened.view.left, 50);
+    assert.deepEqual(second.open('editor-a', 'resolve-b').view.expanded, []);
+    second.save(reopened.token, reopened.view);
+    assert.deepEqual(second.open('editor-a', 'resolve-b').view.expanded, []);
+    assert.equal(second.open('editor-b', 'resolve-b').view.top, 0);
+});
+
+const zoomStart = {
+    id: '4cf9f63e-5269-4aea-803b-a76ef24f8c56', type: 'zoom', frame: 10,
+    point: { x: 120, y: 80 }, scale: 180, durationFrames: 5, easing: 'ease-in-out',
+};
+const zoomEnd = {
+    ...zoomStart, id: '08e54f77-90cc-4760-8997-564849e2242a', frame: 30, scale: 100, durationFrames: 7,
+};
+
+test('zoom transitions can stand alone and are limited by neighboring transitions', () => {
+    const following = { ...zoomStart, id: '68674b95-2bb8-40e0-9cb6-d0cb8637226a', frame: 50 };
+    assert.deepEqual(projectEvents.readEvent(zoomEnd), zoomEnd);
+    assert.equal(zoomEvents.validateZoomSequence([zoomEnd, zoomStart, following]), undefined);
+    assert.equal(zoomEvents.validateZoomSequence([zoomEnd]), undefined);
+    assert.equal(zoomEvents.validateZoomSequence([zoomStart, { ...zoomEnd, frame: 14 }]), 'zoom-overlap');
+    assert.equal(zoomEvents.validateZoomSequence([{ ...zoomStart, scale: 100 }, { ...zoomEnd, scale: 186 }, { ...following, scale: 100 }]), undefined);
+    assert.equal(zoomEvents.zoomLimits(following, [zoomStart, { ...zoomEnd, scale: 186 }, following], 80).from, 186);
+    assert.equal(projectEvents.readEvent({ ...zoomStart, scale: 99 }), null);
+    assert.equal(projectEvents.shiftedFrame(zoomStart, 49, 80, [zoomStart, zoomEnd]), 25);
+    assert.equal(projectEvents.shiftedFrame(zoomEnd, 0, 80, [zoomStart, zoomEnd]), 15);
+    assert.equal(projectEvents.shiftedFrame(zoomEnd, 70, 80, [zoomStart, zoomEnd, following]), 43);
+    assert.equal(zoomEvents.zoomInsertion(14, [zoomStart, zoomEnd], 80).error, 'zoom-overlap');
+    assert.equal(zoomEvents.zoomInsertion(22, [zoomStart, zoomEnd], 80).available, 8);
+    assert.equal(zoomEvents.zoomInsertion(25, [zoomStart], 80).previous.id, zoomStart.id);
+    assert.equal(projectEvents.containsFrame(zoomStart, 14), true);
+    assert.equal(projectEvents.containsFrame(zoomStart, 15), false);
+});
+
+test('legacy zooms load without a disk write and become independent when saved', async (t) => {
+    const parent = await mkdtemp(path.join(tmpdir(), 'screenflow-zoom-'));
+    t.after(() => rm(parent, { recursive: true, force: true }));
+    const { directory } = await projects.createProject(parent, 'Example', 'First version');
+    await editor.saveSourceClip(directory, 'v1', { expected: null, source: { poolId: 'pool', id: 'clip', name: 'Capture.mov' } });
+    const manifest = path.join(directory, 'v1', 'version.json');
+    const record = JSON.parse(await readFile(manifest, 'utf8'));
+    const extra = { type: 'future', text: 'keep' };
+    record.data.events = [
+        { ...zoomStart, type: 'zoom-in' }, { ...zoomEnd, type: 'zoom-out', zoomInId: zoomStart.id, note: 'keep' }, extra,
+    ];
+    const legacy = JSON.stringify(record);
+    await writeFile(manifest, legacy);
+    assert.deepEqual((await editor.loadEditor(directory, 'v1')).events, [zoomStart, zoomEnd]);
+    assert.equal(await readFile(manifest, 'utf8'), legacy);
+    const edited = { ...zoomStart, scale: 200 };
+    await assert.rejects(editor.saveEvent(directory, 'v1', { id: zoomStart.id, expected: zoomStart,
+        event: { ...zoomStart, durationFrames: 30 } }), { code: 'zoom-overlap' });
+    assert.equal(await readFile(manifest, 'utf8'), legacy);
+    assert.deepEqual((await editor.saveEvent(directory, 'v1', { id: zoomStart.id, expected: zoomStart, event: edited })).events, [edited, zoomEnd]);
+    assert.deepEqual(JSON.parse(await readFile(manifest, 'utf8')).data.events, [edited, { ...zoomEnd, note: 'keep' }, extra]);
+    assert.deepEqual((await editor.saveEvent(directory, 'v1', { id: zoomStart.id, expected: edited, event: null })).events, [zoomEnd]);
+    assert.deepEqual((await editor.saveEvent(directory, 'v1', { id: zoomStart.id, expected: null, event: edited })).events, [zoomEnd, edited]);
+});
+
+test('switching a numeric drag to its coarse grid preserves direction and aligns the value', () => {
+    assert.deepEqual([1, 2, 3].map((steps) => draggedValue(3, steps, 10, true)), [10, 20, 30]);
+    assert.deepEqual([1, 2, 3].map((steps) => draggedValue(.3, steps, 1, true)), [1, 2, 3]);
+    assert.equal(draggedValue(223, -1, 10, true), 220);
+    assert.equal(draggedValue(223, 0, 10, true), 223);
+    assert.equal(draggedValue(220, -1, 10, true), 210);
+    assert.equal(draggedValue(220, -1, 1), 219);
+    assert.equal(draggedValue(.2, 1, .1), .3);
+});
+
+test('converts zoom duration to source-frame boundaries for variable frame rates', () => {
+    const clock = sourceClock({ fps: 30, frames: 6 }, { starts: [0, .1, .2, .5, .9, 1], end: 1.35 }, 1.35);
+    assert.equal(framesForDuration(clock, 1, .42, 4), 2);
+    assert.equal(framesForDuration(clock, 4, .45, 2), 2);
+    assert.equal(framesForDuration(clock, 1, 2, 1), 1);
+    assert.equal(clock.boundary(clock.count), 1.35);
+});
+
+test('trimming either zoom edge preserves the opposite edge and respects adjacent zooms', () => {
+    const clock = sourceClock({ fps: 10, frames: 60 }, null, 6);
+    const event = { frame: 20, durationFrames: 20 };
+    const limits = { first: 5, maxDuration: 30 };
+    assert.deepEqual(trimSourceRange(clock, event, 'start', 2.66, false, limits), { frame: 27, durationFrames: 13 });
+    assert.deepEqual(trimSourceRange(clock, event, 'start', 2.66, true, limits), { frame: 30, durationFrames: 10 });
+    assert.deepEqual(trimSourceRange(clock, event, 'start', 0, false, limits), { frame: 5, durationFrames: 35 });
+    assert.deepEqual(trimSourceRange(clock, event, 'start', 5, false, limits), { frame: 39, durationFrames: 1 });
+    assert.deepEqual(trimSourceRange(clock, event, 'end', 4.7, true, limits), { frame: 20, durationFrames: 30 });
+    assert.deepEqual(trimSourceRange(clock, event, 'end', 1, false, limits), { frame: 20, durationFrames: 1 });
+});
+
+test('persists voiceover text, output hold time and slowdown source ranges as independent events', async (t) => {
+    const parent = await mkdtemp(path.join(tmpdir(), 'screenflow-narration-'));
+    t.after(() => rm(parent, { recursive: true, force: true }));
+    const { directory } = await projects.createProject(parent, 'Example', 'First version');
+    const source = { poolId: 'pool', id: 'clip', name: 'Capture.mov' };
+    await editor.saveSourceClip(directory, 'v1', { expected: null, source });
+
+    const voice = { id: randomUUID(), type: 'voiceover', frame: 18, text: '' };
+    const editedVoice = { ...voice, text: 'Nahrajeme český text.\nDruhý řádek.' };
+    const freeze = { id: randomUUID(), type: 'freeze', frame: 18, durationMs: 1250 };
+    const slow = { id: randomUUID(), type: 'slowdown', frame: 18, durationFrames: 20, speed: 50 };
+    const save = (expected, event) => editor.saveEvent(directory, 'v1', { id: (event ?? expected).id, expected, event });
+    for (const event of [voice, freeze, slow]) await save(null, event);
+    await save(voice, editedVoice);
+    await assert.rejects(save(freeze, { ...freeze, durationMs: 0 }), { code: 'invalid-event' });
+    await assert.rejects(save(slow, { ...slow, speed: 100 }), { code: 'invalid-event' });
+    const { events } = await editor.loadEditor(directory, 'v1');
+    assert.deepEqual(events, [editedVoice, freeze, slow]);
+
+    const clock = sourceClock({ fps: 10, frames: 40 }, null, 4);
+    assert.deepEqual(eventTracks(events, clock, 400).map(({ track }) => track), ['voiceovers', 'freezes', 'slowdowns']);
+    assert.equal(projectEvents.sourceSpan(freeze), 1);
+    assert.equal(projectEvents.shiftedFrame(slow, 39, 40, events), 20);
+    const limits = projectEvents.sourceRangeLimits(slow, events, clock.count);
+    assert.deepEqual(trimSourceRange(clock, slow, 'start', 3.2, false, limits), { frame: 32, durationFrames: 6 });
+    assert.deepEqual(trimSourceRange(clock, slow, 'end', 20, false, limits), { frame: 18, durationFrames: 22 });
+});
+
+test('zoom preview eases between fixed crops without a lateral excursion on the return to 100%', () => {
+    const clock = sourceClock({ fps: 10, frames: 40 }, null, 4);
+    const inEvent = { ...zoomStart, frame: 0, durationFrames: 10, scale: 200, point: { x: 0, y: 0 } };
+    const outEvent = { ...zoomEnd, frame: 20, durationFrames: 10, scale: 100, point: { x: 99, y: 99 } };
+    const events = [outEvent, inEvent];
+    const size = { width: 100, height: 100 };
+    const at = (frame, sequence = events) => zoomTransform(size, size, zoomAtFrame(sequence, clock, frame));
+    assert.equal(at(0), null);
+    assert.ok(at(2).factor < 1.2);
+    assert.deepEqual(at(5), { factor: 1.5, x: 0, y: 0 });
+    assert.deepEqual(at(17), { factor: 2, x: 0, y: 0 });
+    assert.deepEqual(at(20), at(17));
+    assert.deepEqual(at(25), at(5));
+    assert.equal(at(30), null);
+    const farCorner = { ...inEvent, point: { x: 99, y: 99 } };
+    assert.deepEqual(at(5, [farCorner]), { factor: 1.5, x: -50, y: -50 });
+    assert.deepEqual(at(10, [farCorner]), { factor: 2, x: -100, y: -100 });
+    assert.deepEqual(at(25, [farCorner, { ...outEvent, point: { x: 0, y: 0 } }]), { factor: 1.5, x: -50, y: -50 });
+    assert.deepEqual(at(25, [farCorner, { ...outEvent, scale: 150, point: { x: 0, y: 0 } }]), { factor: 1.75, x: -50, y: -50 });
+});
+
+test('zoom out reaches 100% on the final displayed frame even with a long last frame', () => {
+    const clock = sourceClock({ fps: 24, frames: 5 }, { starts: [0, .1, .2, .4, .6], end: 1.4 }, 1.4);
+    const inEvent = { ...zoomStart, frame: 0, durationFrames: 1, scale: 222 };
+    const outEvent = { ...zoomEnd, frame: 2, durationFrames: 3 };
+    const size = { width: 240, height: 160 };
+    const at = (frame, end = outEvent) => zoomTransform(size, size, zoomAtFrame([inEvent, end], clock, frame));
+    assert.equal(at(2).factor, 2.22);
+    assert.ok(Math.abs(at(3).factor - 1.61) < 1e-10);
+    assert.equal(at(4), null);
+    const finalFrameOnly = { ...outEvent, frame: 4, durationFrames: 1 };
+    assert.equal(at(3, finalFrameOnly).factor, 2.22);
+    assert.equal(at(4, finalFrameOnly), null);
+});
+
+test('project history restores both directions across reload and branches only after a successful edit', async (t) => {
+    const root = await mkdtemp(path.join(tmpdir(), 'screenflow-history-'));
+    t.after(() => rm(root, { recursive: true, force: true }));
+    const { directory, id } = await projects.createProject(root, 'Initial', 'First version');
+    const load = () => durableHistory.readEditor(directory, id, 'v1');
+    const edit = (action, change) => durableHistory.editProject(directory, id, 'v1', action, change);
+    const source = { poolId: 'pool', id: 'clip', name: 'Capture.mov' };
+    await edit('commit', { kind: 'source', expected: null, source });
+    await edit('commit', { kind: 'events', changes: [{ id: zoomStart.id, expected: null, event: zoomStart }] });
+    await edit('commit', { kind: 'name', expected: 'Initial', name: 'Changed' });
+    assert.equal((await edit('undo')).name, 'Initial');
+    assert.deepEqual((await edit('undo')).events, []);
+    assert.deepEqual((await load()).history, { canUndo: true, canRedo: true });
+    assert.deepEqual((await edit('redo')).events, [zoomStart]);
+    assert.equal((await edit('redo')).name, 'Changed');
+    await edit('undo');
+    await assert.rejects(edit('commit', { kind: 'name', expected: 'Changed', name: 'Branch' }), { code: 'project-name-conflict' });
+    assert.equal((await load()).history.canRedo, true);
+    await edit('commit', { kind: 'name', expected: 'Initial', name: 'Branch' });
+    assert.equal((await load()).history.canRedo, false);
+    await edit('undo');
+    await edit('undo');
+    assert.equal((await edit('undo')).source, null);
+    assert.equal((await load()).history.canUndo, false);
+});
+
+test('the project JSON keeps at most 1000 steps and recovers an interrupted JSON update', async (t) => {
+    const root = await mkdtemp(path.join(tmpdir(), 'screenflow-history-recovery-'));
+    t.after(() => rm(root, { recursive: true, force: true }));
+    const { directory, id } = await projects.createProject(root, 'Project', 'First version');
+    const manifest = path.join(directory, 'project.json');
+    const versionFile = path.join(directory, 'v1', 'version.json');
+    const record = JSON.parse(await readFile(manifest, 'utf8'));
+    const entries = Array.from({ length: 1000 }, (_, number) => ({
+        kind: 'name', expected: 'Name ' + number, name: 'Name ' + (number + 1),
+    }));
+    await writeFile(manifest, JSON.stringify({ ...record, name: 'Name 1000', editHistory: { v1: { entries, cursor: entries.length } } }));
+    await durableHistory.editProject(directory, id, 'v1', 'commit', { kind: 'name', expected: 'Name 1000', name: 'Newest' });
+    const saved = JSON.parse(await readFile(manifest, 'utf8'));
+    assert.equal(saved.editHistory.v1.entries.length, 1000);
+    assert.equal(saved.editHistory.v1.entries[0].expected, 'Name 1');
+    const pending = { versionId: 'v1', revision: 'simulated-interruption', history: { ...saved.editHistory.v1, cursor: 999 } };
+    await writeFile(manifest, JSON.stringify({ ...saved, pendingEdit: pending }));
+    assert.equal((await durableHistory.readEditor(directory, id, 'v1')).history.canRedo, false);
+    const version = JSON.parse(await readFile(versionFile, 'utf8'));
+    await writeFile(versionFile, JSON.stringify({ ...version, editorRevision: pending.revision }));
+    assert.deepEqual((await durableHistory.readEditor(directory, id, 'v1')).history, { canUndo: true, canRedo: true });
+});
+
+test('uses the platform modifier and leaves normal undo inside inputs alone', () => {
+    const keyboard = { key: 'z', shiftKey: false, ctrlKey: false, metaKey: false };
+    assert.equal(shortcutAction({ ...keyboard, metaKey: true }, 'darwin'), 'undo');
+    assert.equal(shortcutAction({ ...keyboard, ctrlKey: true }, 'darwin'), undefined);
+    assert.equal(shortcutAction({ ...keyboard, ctrlKey: true, shiftKey: true }, 'win32'), 'redo');
+    assert.equal(shortcutAction({ ...keyboard, key: 'Z', metaKey: true, shiftKey: true }, 'darwin'), 'redo');
+    assert.equal(shortcutAction({ ...keyboard, metaKey: true, target: { closest: () => ({}) } }, 'darwin'), undefined);
+    assert.equal(shortcutLabel('redo', 'darwin'), '⇧⌘Z');
+    assert.equal(shortcutLabel('redo', 'win32'), 'Ctrl+Shift+Z');
+});

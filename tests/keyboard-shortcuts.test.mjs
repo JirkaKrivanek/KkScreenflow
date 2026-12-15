@@ -1,0 +1,62 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import shortcuts from '../src/keyboard-shortcuts.cjs';
+import settingsModule from '../src/main/ai/ai-settings.cjs';
+import { shortcutAction, shortcutAria, shortcutLabel } from '../ui/shortcuts.mjs';
+
+const { bindingsFor, findConflict, replaceBinding, matchBinding, readOverrides } = shortcuts;
+
+test('default navigation uses Command on macOS and Control on Windows and leaves edit fields alone', () => {
+    assert.equal(shortcutAction({ key: 'ArrowLeft', metaKey: true }, 'darwin'), 'previousEvent');
+    assert.equal(shortcutAction({ key: 'ArrowRight', ctrlKey: true }, 'darwin'), undefined);
+    assert.equal(shortcutAction({ key: 'ArrowRight', ctrlKey: true }, 'win32'), 'nextEvent');
+    assert.equal(shortcutAction({ key: 'E', ctrlKey: true }, 'win32'), 'revealEvent');
+    assert.equal(shortcutAction({ key: 'e', metaKey: true, target: { closest: () => ({}) } }, 'darwin'), undefined);
+    assert.equal(shortcutLabel('revealEvent', 'darwin'), '⌘E');
+    assert.equal(shortcutAria('removeEvent', 'win32'), 'Delete Backspace');
+    assert.deepEqual(readOverrides({}), {});
+});
+
+test('reassigning a conflicting shortcut removes only that binding and does not affect a different context', () => {
+    const backspace = { key: 'backspace' };
+    assert.deepEqual(findConflict({}, backspace, 'undo'), ['removeEvent']);
+    const reassigned = replaceBinding({}, 'undo', 0, backspace);
+    assert.deepEqual(bindingsFor('removeEvent', reassigned), [{ key: 'delete' }]);
+    assert.equal(shortcutAction({ key: 'Backspace' }, 'darwin', reassigned), 'undo');
+    assert.equal(shortcutAction({ key: 'z', metaKey: true }, 'darwin', reassigned), undefined);
+    assert.deepEqual(readOverrides(reassigned), reassigned);
+    const arrow = { key: 'arrowup' };
+    assert.deepEqual(findConflict({}, arrow, 'numberDown'), ['numberUp']);
+    const number = replaceBinding({}, 'numberDown', 0, arrow);
+    assert.deepEqual(bindingsFor('numberUp', number), []);
+    assert.equal(matchBinding({ key: 'ArrowUp' }, 'darwin', number, 'number'), 'numberDown');
+    assert.equal(matchBinding({ key: 'ArrowUp' }, 'darwin', number, 'mediaTree'), 'mediaPrevious');
+    assert.equal(matchBinding({ key: 'ArrowUp' }, 'darwin', number), undefined);
+    assert.equal(readOverrides({ previousEvent: [{ key: 'z', primary: true }] }), null);
+});
+
+test('shortcut overrides persist with other settings and old clients leave them in place', () => {
+    const stored = new Map();
+    const storage = { read: key => stored.get(key), write: (key, value) => stored.set(key, value) };
+    const open = () => settingsModule.createAiSettings(storage);
+    const first = open();
+    const editorShortcuts = replaceBinding({}, 'revealEvent', 0, { key: 'i', primary: true });
+    first.save({ preferences: { ...first.read(), editorShortcuts } });
+    const second = open();
+    assert.deepEqual(second.read().editorShortcuts, editorShortcuts);
+    assert.equal(shortcutAction({ key: 'i', metaKey: true }, 'darwin', second.read().editorShortcuts), 'revealEvent');
+    assert.deepEqual(second.save({ preferences: {} }).editorShortcuts, editorShortcuts);
+    assert.throws(() => second.save({ preferences: { editorShortcuts: { undo: [{ key: 'o', primary: true }] } } }),
+        { code: 'invalid-editor-shortcuts' });
+});
+
+test('marker and snapping defaults yield to older user assignments during upgrade', () => {
+    assert.equal(shortcutAction({ key: 'm' }, 'darwin'), 'toggleMarker');
+    assert.equal(shortcutAction({ key: 's', ctrlKey: true }, 'win32'), 'toggleSnap');
+    assert.equal(shortcutAction({ key: 's', metaKey: true }, 'darwin'), 'toggleSnap');
+    assert.equal(shortcutAction({ key: 's' }, 'darwin'), 'holdSnap');
+    const previous = { undo: [{ key: 'm' }], redo: [{ key: 's', primary: true }] };
+    const upgraded = readOverrides(previous, { preservePrevious: true });
+    assert.deepEqual(upgraded, { ...previous, toggleMarker: [], toggleSnap: [] });
+    assert.deepEqual(readOverrides(upgraded), upgraded);
+});

@@ -1,0 +1,48 @@
+const { app, ipcMain } = require('electron');
+const { createResolveBridge, ResolveError } = require('./bridge.cjs');
+const { createResolveTimelines } = require('./timelines.cjs');
+const { createPickerState } = require('./picker-state.cjs');
+const { ProjectError } = require('../projects/files.cjs');
+
+function registerResolve(settings, isMainFrame, media, editorProject, ai) {
+    const bridge = createResolveBridge();
+    const timelines = createResolveTimelines(bridge.getResolve, editorProject, ai, settings);
+    const picker = createPickerState(settings);
+    const binPicker = createPickerState(settings, 'output-bin-picker');
+    let pickerRequest = 0;
+
+    function handle(channel, operation, fallback = 'media-pool-failed') {
+        ipcMain.handle(channel, async (event, ...args) => {
+            if (!isMainFrame(event)) throw new Error('Invalid Resolve request');
+            try {
+                return { value: await operation(...args) };
+            } catch (error) {
+                if (error instanceof ResolveError || error instanceof ProjectError) return { error: error.code };
+                console.warn(`${channel} failed:`, error.message);
+                return { error: fallback };
+            }
+        });
+    }
+
+    handle('kk:resolve:open-source-picker', async (editorId, binsOnly = false) => {
+        if (typeof editorId !== 'string' || editorId.length > 64 || !editorId) throw new ResolveError('media-pool-failed');
+        const request = ++pickerRequest;
+        const tree = await timelines.readSourceTree(binsOnly === true);
+        if (request !== pickerRequest) throw new ResolveError('media-pool-failed');
+        return { ...tree, ...(binsOnly === true ? binPicker : picker).open(editorId, tree.poolId) };
+    });
+    handle('kk:resolve:save-picker-view', (token, view) => {
+        picker.save(token, view);
+        binPicker.save(token, view);
+    });
+    handle('kk:resolve:create-timeline', timelines.createTimeline, 'timeline-create-failed');
+    handle('kk:resolve:timeline-build-history', timelines.getBuildHistory, 'timeline-create-failed');
+    handle('kk:resolve:preview-open', async (poolId, clipId) => media.open(await timelines.sourceProperties(poolId, clipId)), 'preview-file-unavailable');
+    handle('kk:resolve:preview-index', (token) => media.index(token), 'preview-file-unavailable');
+    ipcMain.on('kk:resolve:preview-close', (event, token) => {
+        if (isMainFrame(event)) media.close(token);
+    });
+    app.once('will-quit', () => bridge.close());
+}
+
+module.exports = { registerResolve };

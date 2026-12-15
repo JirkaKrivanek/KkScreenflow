@@ -1,0 +1,309 @@
+const assert = require('node:assert/strict');
+const fs = require('node:fs/promises');
+const { tmpdir } = require('node:os');
+const { join } = require('node:path');
+const { randomUUID } = require('node:crypto');
+const { test } = require('node:test');
+const { createProject } = require('../src/main/projects/projects.cjs');
+const { createSettings } = require('../src/main/settings.cjs');
+const { editProject } = require('../src/main/projects/edit-history.cjs');
+const { openAudioStore } = require('../src/main/projects/narration-audio-store.cjs');
+const { fingerprint, sourceFingerprint } = require('../src/main/projects/narration-text.cjs');
+const { pcmToWav, wavDuration } = require('../src/main/ai/wav-audio.cjs');
+const { createResolveTimelines } = require('../src/main/resolve/timelines.cjs');
+const { planTimelines } = require('../src/main/resolve/timeline-plan.cjs');
+const { effectSettings } = require('../src/main/resolve/timeline-effects.cjs');
+
+const video = { 'File Path': '/capture.mov', 'Video Codec': 'H.264', FPS: '30', Frames: '120', Resolution: '1920x1080', 'Audio Ch': '2' };
+const source = { poolId: 'pool', id: 'source', name: 'Capture' };
+const template = { id: randomUUID(), name: 'Teaching', body: 'Speak clearly.' };
+const modelId = 'gemini-3.8-flash-tts';
+const voiceId = 'Kore';
+const marker = { id: randomUUID(), frame: 75, note: 'Explanation', highlighted: true };
+const event = { id: randomUUID(), type: 'voiceover', frame: 95, text: 'Ready.', instructionId: template.id,
+    voice: { modelId, voiceId }, translations: { cs: { text: 'Hotovo.', source: sourceFingerprint('en', 'Ready.') } } };
+
+function fakeResolve() {
+    const timelines = [];
+    const media = [];
+    const deletedMedia = [];
+    const destinations = new Map();
+    let selected;
+    let fail = false;
+    let forceTimelineInRoot = false;
+    let importCount = 0;
+    function makeMedia(id, properties, seconds) {
+        return {
+            id, seconds,
+            GetMediaId: async () => id,
+            GetName: async () => id,
+            GetClipProperty: async (key) => key ? properties[key] : properties,
+        };
+    }
+    media.push(makeMedia(source.id, video));
+    const destination = { GetUniqueId: async () => 'output', GetName: async () => 'Generated',
+        GetClipList: async () => media.filter((clip) => destinations.get(clip) === destination), GetSubFolderList: async () => [] };
+    const root = { GetUniqueId: async () => 'root', GetName: async () => 'Master',
+        GetClipList: async () => media.filter((clip) => !destinations.has(clip)), GetSubFolderList: async () => [destination] };
+    let activeFolder = root;
+    function createTimeline(name) {
+        const id = randomUUID();
+        const mediaItem = makeMedia(`timeline:${id}`, {});
+        media.push(mediaItem);
+        if (activeFolder !== root && !forceTimelineInRoot) destinations.set(mediaItem, activeFolder);
+        const tracks = { video: ['V1'], audio: ['A1'] };
+        let rate = 24;
+        const items = [];
+        const markers = [];
+        const timeline = {
+            items, tracks, markers, id, mediaItem,
+            GetMediaPoolItem: async () => mediaItem,
+            GetName: async () => name,
+            GetUniqueId: async () => id,
+            SetName: async (next) => { name = next; return true; },
+            GetSetting: async () => rate,
+            SetSettings: async ({ timelineFrameRate }) => { rate = Number(timelineFrameRate); return true; },
+            GetStartFrame: async () => 108000,
+            GetEndFrame: async () => Math.max(108000, ...items.map(({ end }) => end)),
+            GetTrackCount: async (type) => tracks[type].length,
+            AddTrack: async (type) => Boolean(tracks[type].push('')),
+            DeleteTrack: async (type, index) => Boolean(tracks[type].splice(index - 1, 1).length),
+            SetTrackName: async (type, index, label) => { tracks[type][index - 1] = label; return true; },
+            GetItemListInTrack: async (type, index) => items.filter((item) => item.mediaType === (type === 'audio' ? 2 : 1) && item.trackIndex === index),
+            AddMarker: async (...data) => Boolean(markers.push(data)),
+        };
+        timelines.push(timeline);
+        selected = timeline;
+        return timeline;
+    }
+    const pool = {
+        GetUniqueId: async () => 'pool',
+        GetRootFolder: async () => root,
+        GetCurrentFolder: async () => activeFolder,
+        SetCurrentFolder: async (folder) => { activeFolder = folder; return true; },
+        CreateEmptyTimeline: async (name) => createTimeline(name),
+        DeleteTimelines: async (targets) => {
+            for (const target of targets) {
+                timelines.splice(timelines.indexOf(target), 1);
+                media.splice(media.indexOf(target.mediaItem), 1);
+                destinations.delete(target.mediaItem);
+            }
+            return true;
+        },
+        MoveClips: async (clips, folder) => { for (const clip of clips) destinations.set(clip, folder); return true; },
+        ImportMedia: async ([file]) => {
+            importCount += 1;
+            const item = makeMedia(randomUUID(), { 'File Path': file, Usage: 0 }, wavDuration(await fs.readFile(file)));
+            media.push(item);
+            if (activeFolder !== root) destinations.set(item, activeFolder);
+            return [item];
+        },
+        DeleteClips: async (targets) => {
+            for (const target of targets) {
+                deletedMedia.push(target.id);
+                media.splice(media.indexOf(target), 1);
+                destinations.delete(target);
+            }
+            return true;
+        },
+        AppendToTimeline: async ([info]) => {
+            if (fail) return [];
+            const row = { ...info, end: info.recordFrame + (info.mediaPoolItem.seconds ? Math.ceil(info.mediaPoolItem.seconds * 30) : info.endFrame - info.startFrame),
+                GetStart: async () => row.recordFrame, GetEnd: async () => row.end,
+                GetMediaPoolItem: async () => info.mediaPoolItem,
+                SetSpeed: async ({ Percentage }) => { row.speed = Percentage; return true; },
+                SetEnd: async (end) => { row.end = end; return true; },
+                ImportFusionComp: async (file) => { row.fusion = await fs.readFile(file, 'utf8'); return {}; },
+            };
+            selected.items.push(row);
+            return [row];
+        },
+    };
+    const project = {
+        GetName: async () => 'Demo in Resolve',
+        GetMediaPool: async () => pool,
+        GetTimelineCount: async () => timelines.length,
+        GetTimelineByIndex: async (i) => timelines[i - 1],
+        GetCurrentTimeline: async () => selected ?? {},
+        SetCurrentTimeline: async (timeline) => { selected = timeline; return true; },
+    };
+    return {
+        timelines, media, deletedMedia, createTimeline, pool, root, destination, get importCount() { return importCount; },
+        fail: () => { fail = true; },
+        disregardTimelineDestination: () => { forceTimelineInRoot = true; },
+        resolve: { GetProjectManager: async () => ({ GetCurrentProject: async () => project }) },
+    };
+}
+
+async function setup(t) {
+    const parent = await fs.mkdtemp(join(tmpdir(), 'screenflow-timeline-'));
+    t.after(() => fs.rm(parent, { recursive: true, force: true }));
+    const project = await createProject(parent, 'Example', 'First');
+    const location = { directory: project.directory, versionId: 'v1' };
+    const commit = (kind, change) => editProject(location.directory, project.id, location.versionId, 'commit', { kind, ...change });
+    await commit('source', { expected: null, source });
+    await commit('voices', { expected: [], voices: [{ modelId, voiceId, label: voiceId, modelLabel: 'Gemini Flash' }] });
+    await commit('events', { changes: [{ id: event.id, expected: null, event }] });
+    await commit('markers', { expected: [], markers: [marker] });
+    const store = await openAudioStore(location.directory, location.versionId);
+    async function record(language, fill = language === 'cs' ? 1 : 0) {
+        const text = language === 'en' ? event.text : event.translations.cs.text;
+        const samples = Buffer.alloc(48000, fill);
+        const signature = fingerprint({ text, language, modelId, voice: voiceId, instructions: template.body });
+        await store.replace({ id: event.id, language, signature }, { bytes: pcmToWav([samples], samples.length) }, new AbortController().signal);
+    }
+    await record('en');
+    await record('cs');
+    const mock = fakeResolve();
+    const adapter = createResolveTimelines(async () => mock.resolve, (id) => {
+        assert.equal(id, project.id);
+        return location;
+    }, { read: () => ({ voiceInstructions: [template] }) }, createSettings(join(parent, 'settings')));
+    const build = (mode, remove = [], name = 'Demo') => adapter.createTimeline(source.poolId, source.id, name,
+        { projectId: project.id, mode, remove, locale: 'cs' });
+    return { mock, build, record, project, commit, adapter };
+}
+
+test('three output modes share timing where needed, import WAVs once and use real language names', async (t) => {
+    const { mock, build } = await setup(t);
+    assert.deepEqual((await build('separate')).names, ['Demo – EN', 'Demo – CS']);
+    assert.deepEqual((await build('multitrack')).names, ['Demo']);
+    assert.equal(mock.importCount, 2);
+    const combined = mock.timelines.at(-1);
+    assert.deepEqual(combined.tracks.audio, ['Zvuk záznamu', 'angličtina (EN)', 'čeština (CS)']);
+    assert.deepEqual(combined.markers[0].slice(0, 4), [75, 'Yellow', 'Explanation', 'Explanation']);
+    assert.deepEqual(combined.items.filter(({ trackIndex }) => trackIndex > 1).map(({ recordFrame }) => recordFrame), [108095, 108095]);
+    assert.deepEqual((await build('audio-only', [], 'Publish')).names, ['Publish', 'Publish – CS – Audio']);
+    const [main, alternate] = mock.timelines.slice(-2);
+    assert.ok(main.items.some(({ mediaType }) => mediaType === 1));
+    assert.ok(alternate.items.every(({ mediaType }) => mediaType === 2));
+    assert.equal(await main.GetEndFrame(), await alternate.GetEndFrame());
+    assert.equal(mock.importCount, 3);
+});
+
+test('replacement only removes owned approved timelines and retires only their unreferenced WAVs', async (t) => {
+    const { mock, build, record, project, adapter } = await setup(t);
+    const manual = mock.createTimeline('Manual');
+    await build('multitrack');
+    const previous = mock.timelines.at(-1);
+    const recordings = mock.media.filter(({ seconds }) => Number.isFinite(seconds));
+    assert.deepEqual(await adapter.getBuildHistory(project.id, source.poolId, source.id), [{ id: previous.id, name: 'Demo' }]);
+    // Another timeline reuses the English asset. It must survive when the Czech asset is superseded.
+    manual.items.push({ mediaType: 2, trackIndex: 1, GetMediaPoolItem: async () => recordings[0] });
+    await record('en', 7);
+    await record('cs', 8);
+    await build('multitrack', [previous.id, manual.id]);
+    assert.deepEqual(await Promise.all(mock.timelines.map((timeline) => timeline.GetName())), ['Manual', 'Demo']);
+    assert.deepEqual(mock.deletedMedia, [recordings[1].id]);
+    assert.equal(await fs.stat(await recordings[1].GetClipProperty('File Path')).then((info) => info.isFile()), true);
+});
+
+test('a failed replacement keeps the previous timeline intact', async (t) => {
+    const { mock, build } = await setup(t);
+    await build('multitrack');
+    const previous = mock.timelines[0];
+    mock.fail();
+    await assert.rejects(build('multitrack', [previous.id]), { code: 'timeline-create-failed' });
+    assert.deepEqual(mock.timelines, [previous]);
+    assert.equal(await previous.GetName(), 'Demo');
+});
+
+test('retiming maps markers and voiceovers across a hold and slowdown, and Fusion retains editable zoom and click tools', () => {
+    const events = [
+        { type: 'freeze', frame: 10, durationMs: 200 },
+        { type: 'slowdown', frame: 20, durationFrames: 20, speed: 50 },
+        { type: 'zoom', frame: 2, durationFrames: 20, scale: 150, point: { x: 700, y: 300 } },
+        { type: 'click', frame: 2, variant: 'double', point: { x: 700, y: 300 } },
+    ];
+    const [plan] = planTimelines({ languages: ['en'], events, markers: [marker] },
+        [{ duration: 1, frame: 40, language: 'en' }], video, 'Demo', 'separate');
+    assert.deepEqual(plan.picture.segments.map(({ start, end, speed }) => [start, end, speed]),
+        [[0, 10, 100], [10, 16, 0], [16, 26, 100], [26, 66, 50], [66, 146, 100]]);
+    assert.equal(plan.picture.toOutput(75), 101);
+    assert.equal(plan.tracks[0].lanes[0][0].start, 66);
+    const settings = effectSettings(plan, plan.picture.segments[0], { width: 1920, height: 1080 });
+    assert.match(settings, /ZoomCenter = XYPath/u);
+    assert.match(settings, /Click2RingMask = EllipseMask/u);
+    assert.match(settings, /Click2RingMask = EllipseMask[^\n]*Width = Input \{ SourceOp = "Click2RingDiameter", Source = "Value" \}, Height = Input \{ SourceOp = "Click2RingDiameter", Source = "Value" \}/u);
+    assert.match(settings, /Click1EchoOpacity = BezierSpline/u);
+    assert.match(settings, /Click2Core = Merge/u);
+    assert.match(settings, /MediaSource = Input \{ Value = FuID \{ "Timeline"/u);
+    assert.match(settings, /MediaOut1 = MediaOut/u);
+});
+
+test('exported long click preserves its hold and horizontal and vertical size even in a portrait comp', () => {
+    const [plan] = planTimelines({ languages: ['en'], events: [
+        { type: 'click', frame: 2, variant: 'long', point: { x: 540, y: 960 } },
+    ], markers: [] }, [], video, 'Demo', 'separate');
+    const settings = effectSettings(plan, plan.picture.segments[0], { width: 1080, height: 1920 });
+    assert.match(settings, /Click1RingDiameter = BezierSpline[^\n]*\[2\] = \{ 0\.027,[^\n]*\[12\] = \{ 0\.027,[^\n]*\[25\] = \{ 0\.113,/u);
+    assert.match(settings, /Click1RingMask = EllipseMask[^\n]*Width = Input \{ SourceOp = "Click1RingDiameter"[^\n]*Height = Input \{ SourceOp = "Click1RingDiameter"/u);
+    assert.doesNotMatch(settings, /Click2Core = Merge/u);
+});
+
+test('removed languages never require WAVs and cached audio remains usable after the preferred voice is removed', async (t) => {
+    const { mock, build, commit } = await setup(t);
+    await commit('languages', { expected: ['en', 'cs'], languages: ['en', 'cs', 'de'] });
+    const rejected = await build('separate');
+    assert.deepEqual(rejected.voiceoverReview.issues.map(({ frame, language, code }) => [frame, language, code]),
+        [[event.frame, 'de', 'voiceover-text-missing']]);
+    assert.equal(mock.timelines.length, 0);
+    await commit('languages', { expected: ['en', 'cs', 'de'], languages: ['en', 'cs'] });
+    await commit('voices', { expected: [{ modelId, voiceId, label: voiceId, modelLabel: 'Gemini Flash' }], voices: [] });
+    assert.deepEqual((await build('separate')).names, ['Demo – EN', 'Demo – CS']);
+    assert.equal(mock.importCount, 2);
+});
+
+test('a configured output bin receives new timelines and WAVs without changing the user’s selected bin', async (t) => {
+    const { mock, build, commit, adapter } = await setup(t);
+    const bin = { id: 'output', poolId: 'pool', name: 'Generated', path: ['Master', 'Generated'] };
+    const { root } = await adapter.readSourceTree(true);
+    assert.deepEqual(root.folders.map(({ id }) => id), ['output']);
+    assert.deepEqual(root.clips, []);
+    assert.equal((await adapter.readSourceTree()).root.folders.length, 0);
+    await commit('output-bin', { expected: null, bin });
+    mock.disregardTimelineDestination();
+    assert.deepEqual((await build('multitrack')).names, ['Demo']);
+    const contents = await mock.destination.GetClipList();
+    assert.ok(contents.includes(mock.timelines[0].mediaItem));
+    assert.equal(contents.length, 3);
+    assert.equal(await mock.pool.GetCurrentFolder(), mock.root);
+    await commit('output-bin', { expected: bin, bin: { ...bin, id: 'deleted' } });
+    await assert.rejects(build('multitrack'), { code: 'timeline-output-bin-unavailable' });
+    assert.equal(mock.timelines.length, 1);
+});
+
+test('clicks and narration inside a freeze start at their saved output offset', () => {
+    const events = [
+        { id: 'hold', type: 'freeze', frame: 10, durationMs: 2000 },
+        { id: 'slow', type: 'slowdown', frame: 15, durationFrames: 10, speed: 50 },
+        { id: 'click', type: 'click', frame: 10, retimeOffset: 30, variant: 'single', point: { x: 100, y: 120 } },
+    ];
+    const [plan] = planTimelines({ languages: ['en'], events, markers: [] }, [
+        { duration: .5, frame: 10, retimeOffset: 36, language: 'en' },
+    ], video, 'Demo', 'separate');
+    assert.equal(plan.picture.duration, 190);
+    assert.deepEqual(plan.picture.fromOutput(40), { frame: 10, retimeOffset: 30 });
+    assert.equal(plan.tracks[0].lanes[0][0].start, 46);
+    const hold = plan.picture.segments.find(({ speed }) => speed === 0);
+    assert.deepEqual([hold.start, hold.end], [10, 70]);
+    const settings = effectSettings(plan, hold, { width: 1920, height: 1080 });
+    assert.match(settings, /Click1RingOpacity = BezierSpline[^\n]*\[29\] = \{ 0,[^\n]*\[30\] = \{ 0\.94/u);
+});
+
+test('a stale WAV is described per language and only skipped after the same issues are explicitly approved', async (t) => {
+    const { mock, build, commit, adapter, project } = await setup(t);
+    const next = { ...event, translations: { cs: { ...event.translations.cs, text: 'Už je hotovo.' } } };
+    await commit('events', { changes: [{ id: event.id, expected: event, event: next }] });
+    const { voiceoverReview } = await build('multitrack');
+    assert.deepEqual(voiceoverReview.issues.map(({ frame, language, code }) => [frame, language, code]),
+        [[event.frame, 'cs', 'voiceover-recording-stale']]);
+    assert.equal(mock.timelines.length, 0);
+    const request = { projectId: project.id, mode: 'multitrack', voiceoverApproval: voiceoverReview.approval };
+    const differentName = await adapter.createTimeline(source.poolId, source.id, 'Different', request);
+    assert.ok(differentName.voiceoverReview);
+    const created = await adapter.createTimeline(source.poolId, source.id, 'Demo', request);
+    assert.equal(created.skippedVoiceovers, 1);
+    assert.equal(mock.timelines.length, 1);
+    assert.equal(mock.importCount, 1);
+});

@@ -1,0 +1,371 @@
+<script>
+    import { onMount, untrack } from 'svelte';
+    import { notify } from '../components/notifications/notifications.mjs';
+    import EditorPanel from './EditorPanel.svelte';
+    import ToggleSwitch from '../components/ToggleSwitch.svelte';
+    import PointHud from './PointHud.svelte';
+    import ClickEffects from './ClickEffects.svelte';
+    import { clickPulsesAtFrame } from './click-preview.mjs';
+    import { fitPicture } from './event-layout.mjs';
+    import { formatFrameDuration, formatFrameTime } from './source-time.mjs';
+    import { zoomAtFrame, zoomTransform } from './zoom-preview.mjs';
+    import { createPreviewAudio, voiceoverCues } from './preview-audio.mjs';
+    import { shortcutTitle, shortcutAria } from '../shortcuts.mjs';
+
+    let {
+        clip, media, clock, frame, loading, unavailable, indexPending, text, onDuration, onSeek, onPlaybackFrame,
+        raster, display, selected, editing, onGeometry, onPoint, events, showEffectsPreview, onTogglePreview, scaleControl, projectName,
+        shortcuts, platform, recordings, primaryLanguage, audioSettings, loadAudio, timelineClock, retimeOffset = 0,
+    } = $props();
+    let video = $state();
+    let canvas;
+    let width = $state(0);
+    let height = $state(0);
+    let picture = $derived(fitPicture(width, height, display));
+    let playing = $state(false);
+    let playRequested = $state(false);
+    let unreadable = $state(false);
+    let wheelStep;
+    let retimed;
+    const outputPosition = $derived(timelineClock?.position(frame, retimeOffset) ?? 0);
+    let zoomView = $derived(selected && scaleControl?.preview != null && !playing
+        ? { to: { ...selected, scale: scaleControl.preview } }
+        : zoomAtFrame(events, timelineClock, frame, retimeOffset));
+    let transform = $derived(showEffectsPreview ? zoomTransform(picture, raster, zoomView) : null);
+    let clicks = $derived(events.filter((event) => event.type === 'click'));
+    let clickPulses = $derived(showEffectsPreview && playing ? clickPulsesAtFrame(clicks, timelineClock, frame, retimeOffset) : []);
+    const audio = createPreviewAudio((id, language) => loadAudio(id, language));
+    const cues = $derived(showEffectsPreview ? voiceoverCues(events, recordings, primaryLanguage, timelineClock) : []);
+
+    function failVideo() {
+        unreadable = true;
+        pause();
+        audio.clear();
+        notify(text.previewUnsupported, { type: 'error', duration: 8000 });
+    }
+
+    export function pause() {
+        if (retimed) {
+            cancelAnimationFrame(retimed.callback);
+            retimed = null;
+            playing = false;
+        }
+        video?.pause();
+        syncAudio();
+    }
+
+    onMount(() => {
+        let resizeFrame;
+        const observer = new ResizeObserver(() => {
+            cancelAnimationFrame(resizeFrame);
+            resizeFrame = requestAnimationFrame(() => {
+                width = canvas.clientWidth;
+                height = canvas.clientHeight;
+            });
+        });
+        observer.observe(canvas);
+        canvas.addEventListener('wheel', scrubWheel, { passive: false });
+        return () => {
+            pause();
+            observer.disconnect();
+            canvas.removeEventListener('wheel', scrubWheel);
+            cancelAnimationFrame(resizeFrame);
+            audio.clear();
+        };
+    });
+
+    function metadata() {
+        onDuration(video.duration);
+        measureVideo();
+    }
+
+    function syncAudio() {
+        const element = video;
+        if (!element) return;
+        if (timelineClock?.picture) {
+            audio.sync(retimed?.time ?? outputPosition, Boolean(retimed));
+            return;
+        }
+        const running = !element.paused && !element.ended && !element.seeking && element.readyState >= 3;
+        audio.sync(element.currentTime, running);
+    }
+
+    function measureVideo() {
+        if (video?.videoWidth && video.videoHeight) onGeometry({ width: video.videoWidth, height: video.videoHeight });
+    }
+
+    function scrubWheel(event) {
+        if (!clock || !media || editing || unreadable || event.ctrlKey || event.metaKey) return;
+        const horizontal = Math.abs(event.deltaX) > Math.abs(event.deltaY);
+        if (horizontal && !event.shiftKey) return;
+        const delta = horizontal ? event.deltaX : event.deltaY;
+        if (!delta) return;
+        event.preventDefault();
+        const direction = Math.sign(delta);
+        if (!wheelStep || event.timeStamp - wheelStep.last > 160 || direction !== wheelStep.direction || wheelStep.shift !== event.shiftKey) {
+            wheelStep = { direction, shift: event.shiftKey, pixels: 0, target: outputPosition };
+        }
+        wheelStep.last = event.timeStamp;
+        if (event.deltaMode === 0) {
+            wheelStep.pixels += Math.abs(delta);
+            if (wheelStep.pixels < 24) return;
+            wheelStep.pixels %= 24;
+        }
+        if (event.shiftKey) {
+            wheelStep.target = Math.max(0, Math.min(timelineClock.duration, wheelStep.target + direction));
+            const anchor = timelineClock.nearestAnchor(wheelStep.target);
+            onSeek(anchor.frame, true, anchor.retimeOffset);
+        } else {
+            seekStep(direction);
+        }
+    }
+
+    function seekStep(direction) {
+        if (!timelineClock?.picture) {
+            onSeek(clock.clampFrame(frame + direction));
+            return;
+        }
+        const anchor = timelineClock.nearestAnchor(outputPosition + direction / timelineClock.fps);
+        onSeek(anchor.frame, true, anchor.retimeOffset);
+    }
+
+    function seekVideo() {
+        if (!video || !clock || retimed || video.readyState < 1 || !video.paused || video.seeking) return;
+        const time = clock.seekTime(frame);
+        if (time >= 0 && Math.abs(video.currentTime - time) > 0.00001) video.currentTime = time;
+    }
+
+    function seeked() {
+        seekVideo();
+        syncAudio();
+    }
+
+    function stopped() {
+        if (retimed) return;
+        playing = false;
+        syncAudio();
+    }
+
+    $effect(() => {
+        audio.configure(cues, audioSettings);
+        untrack(syncAudio);
+    });
+
+    $effect(() => {
+        if (!playing || !cues.length) return;
+        let callback;
+        function synchronize() {
+            syncAudio();
+            callback = requestAnimationFrame(synchronize);
+        }
+        synchronize();
+        return () => cancelAnimationFrame(callback);
+    });
+
+    $effect(() => {
+        media?.url;
+        if (retimed) untrack(pause);
+        wheelStep = undefined;
+        unreadable = false;
+        playing = false;
+    });
+
+    $effect(() => {
+        void frame;
+        void clock;
+        void playing;
+        void video;
+        untrack(seekVideo);
+    });
+
+    $effect(() => {
+        const element = video;
+        const timing = clock;
+        if (!element || !timing || !playing || timelineClock?.picture) return;
+        let callback;
+        function presented(_now, metadata) {
+            if (element.paused) return;
+            onPlaybackFrame(timing.mediaFrame(metadata.mediaTime));
+            callback = element.requestVideoFrameCallback(presented);
+        }
+        callback = element.requestVideoFrameCallback(presented);
+        return () => element.cancelVideoFrameCallback(callback);
+    });
+
+    function playRetimed() {
+        const timing = timelineClock;
+        const { fps, picture } = timing;
+        const from = outputPosition >= (picture.duration - 1) / fps ? 0 : outputPosition;
+        const state = { time: from, origin: performance.now(), frame: -1, segment: null, startingVideo: false };
+        retimed = state;
+        playing = true;
+        function advance(now) {
+            if (retimed !== state || !video) return;
+            if (timelineClock !== timing) { pause(); return; }
+            state.time = Math.min(timing.duration, from + (now - state.origin) / 1000);
+            const outputFrame = Math.min(picture.duration - 1, Math.floor(state.time * fps + 1e-8));
+            if (state.frame !== outputFrame) {
+                const anchor = picture.fromOutput(outputFrame);
+                const segment = picture.segments.find(({ start, end }) => start <= outputFrame && outputFrame < end);
+                const playbackRate = segment.speed / 100;
+                const sourceTime = clock.seekTime(anchor.frame);
+                if (playbackRate < .0625) {
+                    if (!video.paused) video.pause();
+                    if (Math.abs(video.currentTime - sourceTime) > .00001) video.currentTime = sourceTime;
+                } else {
+                    if (video.playbackRate !== playbackRate) video.playbackRate = playbackRate;
+                    if (segment !== state.segment || Math.abs(video.currentTime - sourceTime) > .18) video.currentTime = sourceTime;
+                    if (video.paused && !state.startingVideo) {
+                        state.startingVideo = true;
+                        void video.play().catch(() => {}).finally(() => state.startingVideo = false);
+                    }
+                }
+                state.frame = outputFrame;
+                state.segment = segment;
+                onPlaybackFrame(anchor.frame, anchor.retimeOffset);
+            }
+            audio.sync(state.time, true);
+            if (state.time >= timing.duration) pause();
+            else state.callback = requestAnimationFrame(advance);
+        }
+        state.callback = requestAnimationFrame(advance);
+    }
+
+    export async function togglePlayback() {
+        if (!video || !clock || playRequested || unreadable) return;
+        if (retimed || !video.paused) {
+            pause();
+            return;
+        }
+        if (timelineClock?.picture) { playRetimed(); return; }
+        video.playbackRate = 1;
+        if (frame === clock.count - 1) {
+            onSeek(0);
+            video.currentTime = clock.seekTime(0);
+        } else if (clock.mediaFrame(video.currentTime) !== frame) {
+            video.currentTime = clock.seekTime(frame);
+        }
+        playRequested = true;
+        try {
+            await video.play();
+        } catch {
+            // A new seek or a source change can interrupt a pending play request.
+        } finally {
+            playRequested = false;
+        }
+    }
+</script>
+
+<EditorPanel title={projectName}>
+  {#snippet titleAddon()}
+    {#if clip}<span class="clip-pill" title={clip.name}>{clip.name}</span>{/if}
+  {/snippet}
+  {#snippet actions()}
+    <ToggleSwitch label={text.showEffectsPreview} checked={showEffectsPreview} onChange={onTogglePreview} />
+  {/snippet}
+  <div class="preview-layout">
+    <div class="canvas" bind:this={canvas}>
+        {#if media && !unreadable}
+            {#key media.url}
+                <div class="video-viewport" style:left={picture ? `${picture.left}px` : undefined}
+                    style:top={picture ? `${picture.top}px` : undefined}
+                    style:width={picture ? `${picture.width}px` : undefined}
+                    style:height={picture ? `${picture.height}px` : undefined}>
+                    <!-- svelte-ignore a11y_media_has_caption (A Media Pool source does not supply a separate caption track.) -->
+                    <video src={media.url} bind:this={video} preload="auto" playsinline aria-label={clip.name}
+                        style:transform={transform ? `translate(${transform.x}px, ${transform.y}px) scale(${transform.factor})` : undefined}
+                        onloadedmetadata={metadata} onresize={measureVideo} onseeked={seeked}
+                        onseeking={syncAudio} onwaiting={syncAudio} onplaying={syncAudio} ontimeupdate={syncAudio}
+                        onerror={failVideo}
+                        onplay={() => playing = true} onpause={stopped}
+                        onended={() => { if (!retimed) { stopped(); if (clock) onPlaybackFrame(clock.count - 1); } }}></video>
+                    {#if picture && raster && clickPulses.length}
+                        <ClickEffects pulses={clickPulses} bounds={picture} {raster} {transform} />
+                    {/if}
+                </div>
+            {/key}
+        {/if}
+        {#if picture && raster && selected?.point && frame === selected.frame && !playing && !unreadable}
+            {#key selected.id}
+                <PointHud bounds={picture} canvasWidth={width} canvasHeight={height} {text}
+                    {raster} point={selected.point} disabled={editing} {transform} {scaleControl}
+                    label={selected.type === 'click' ? text.setClickPoint : text.setZoomPoint} {onPoint} />
+            {/key}
+        {/if}
+        {#if !media || unreadable}
+            <div class="placeholder">
+                {#if clip}<strong>{clip.name}</strong>{/if}
+                <span>{unavailable || unreadable ? text.previewUnavailable : loading ? text.previewLoading : text.noClip}</span>
+            </div>
+        {/if}
+    </div>
+    <div class="transport">
+        <output class="timecode">{timelineClock?.picture ? formatFrameDuration(outputPosition, timelineClock.fps) || '00:00.000'
+            : formatFrameTime(clock, frame)}</output>
+        <div class="controls">
+            <button type="button" class="button secondary" disabled={!clock || outputPosition <= 0}
+                aria-label={text.previousFrame} title={text.previousFrame} onclick={() => seekStep(-1)}>◀</button>
+            <button type="button" class="button primary play" disabled={!clock || unreadable || playRequested}
+                aria-label={playing ? text.pause : text.play} title={shortcutTitle(playing ? text.pause : text.play, 'togglePlayback', platform, shortcuts)}
+                aria-keyshortcuts={shortcutAria('togglePlayback', platform, shortcuts)} onclick={togglePlayback}>
+                <span aria-hidden="true">{playing ? 'Ⅱ' : '▶'}</span>
+            </button>
+            <button type="button" class="button secondary" disabled={!clock || (timelineClock?.picture
+                ? outputPosition >= (timelineClock.picture.duration - 1) / timelineClock.fps : frame >= clock.count - 1)}
+                aria-label={text.nextFrame} title={text.nextFrame} onclick={() => seekStep(1)}>▶</button>
+        </div>
+        {#if clock}
+            <span class="frame-number">{text.frameNumber(frame + 1, clock.count)}</span>
+        {/if}
+        {#if indexPending || (clock && !clock.indexed)}
+            <span class="index-status">{indexPending ? text.indexing : text.approximateFrames}</span>
+        {/if}
+    </div>
+  </div>
+</EditorPanel>
+
+<style>
+    .clip-pill {
+        flex: 0 1 auto;
+        min-width: 0;
+        max-width: 54%;
+        border: 1px solid var(--border);
+        border-radius: 999px;
+        padding: 3px 7px;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+        color: var(--muted);
+        background: var(--canvas);
+        font-size: 11px;
+    }
+    .preview-layout { display: grid; grid-template-rows: minmax(0, 1fr) auto; height: 100%; }
+    .canvas {
+        position: relative;
+        display: grid;
+        place-items: center;
+        min-height: 0;
+        border: 1px solid var(--border);
+        border-radius: var(--radius-control);
+        background: conic-gradient(var(--preview-checker-a) 25%, var(--preview-checker-b) 0 50%,
+            var(--preview-checker-a) 0 75%, var(--preview-checker-b) 0) 0 0 / 24px 24px;
+        overflow: hidden;
+    }
+    .video-viewport { position: absolute; inset: 0; overflow: hidden; }
+    video { display: block; width: 100%; height: 100%; object-fit: contain; transform-origin: 0 0; }
+    .placeholder { display: grid; gap: 7px; padding: 14px; max-width: 100%; color: var(--muted); text-align: center; overflow-wrap: anywhere; }
+    .placeholder strong { color: var(--text); font-size: 15px; }
+    .transport { display: grid; grid-template-columns: max-content max-content minmax(0, 1fr); align-items: center; gap: 6px 12px; min-height: 44px; padding-block-start: 7px; font-size: 12px; }
+    .timecode, .frame-number { font-variant-numeric: tabular-nums; }
+    .timecode { color: var(--text); font-weight: 650; }
+    .controls { display: flex; gap: 4px; }
+    .controls .button { min-height: 29px; min-width: 31px; padding: 3px 7px; font-size: 11px; }
+    .controls .play { min-width: 44px; }
+    .frame-number, .index-status { color: var(--muted); }
+    .frame-number { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+    .index-status { grid-column: 1 / -1; }
+    @media (max-height: 520px) {
+        .transport { min-height: 30px; gap: 4px 8px; padding-block-start: 4px; }
+        .controls .button { min-height: 24px; }
+    }
+</style>

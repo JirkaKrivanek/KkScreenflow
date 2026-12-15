@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<BlackmagicDesign>
+    <Plugin>
+        <Id>com.kkscreenflow.resolve</Id>
+        <Name>Kk Screenflow</Name>
+        <Version>0.33.0</Version>
+        <Description>Kk Screenflow workflow integration</Description>
+        <FilePath>main.js</FilePath>
+    </Plugin>
+</BlackmagicDesign>

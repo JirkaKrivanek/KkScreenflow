@@ -1,0 +1,1291 @@
+<script>
+    import { onMount, setContext, tick } from 'svelte';
+    import StandardDialog from '../components/dialogs/StandardDialog.svelte';
+    import { notify, notifications } from '../components/notifications/notifications.mjs';
+    import ProgressDialog from '../components/dialogs/ProgressDialog.svelte';
+    import ActionIcon from '../components/ActionIcon.svelte';
+    import InstructionEditor from '../components/voice-instructions/InstructionEditor.svelte';
+    import EventList from './EventList.svelte';
+    import EventInspectorPanel from './EventInspectorPanel.svelte';
+    import ClickInspector from './ClickInspector.svelte';
+    import ZoomInspector from './ZoomInspector.svelte';
+    import NarrationInspector from './NarrationInspector.svelte';
+    import VoiceoverGenerationDialog from './VoiceoverGenerationDialog.svelte';
+    import VoiceoverTranslationsDialog from './VoiceoverTranslationsDialog.svelte';
+    import ProjectInspector from './ProjectInspector.svelte';
+    import ProjectLanguagePicker from './ProjectLanguagePicker.svelte';
+    import VoicePicker from '../settings/VoicePicker.svelte';
+    import HistoryIcon from './HistoryIcon.svelte';
+    import SourceClipDialog from './SourceClipDialog.svelte';
+    import SourcePreview from './SourcePreview.svelte';
+    import MarkerInspector from './MarkerInspector.svelte';
+    import SourceTimeline from './SourceTimeline.svelte';
+    import ShortcutHelpDialog from './ShortcutHelpDialog.svelte';
+    import EditorWorkspace from './EditorWorkspace.svelte';
+    import { compareEvents, eventDurationLabel, longestVoiceovers, neighboringEvents, rasterSize } from './event-layout.mjs';
+    import { sourceClock, outputClock, framesForDuration, editOutputZoom } from './source-time.mjs';
+    import { hasEditFocus, shortcutAction, shortcutTitle, shortcutAria, shortcutContextKey } from '../shortcuts.mjs';
+    import projectEvents from '../../src/project-event.cjs';
+    import projectMarkers from '../../src/project-markers.cjs';
+    import projectNames from '../../src/project-names.cjs';
+    import zoomEvents from '../../src/zoom-event.cjs';
+    import narrationEvents from '../../src/narration-events.cjs';
+    import projectVoices from '../../src/project-voices.cjs';
+    import projectLanguages from '../../src/project-languages.cjs';
+    import timelineOutput from '../../src/timeline-output.cjs';
+    import catalog from '../../src/main/ai/model-catalog.cjs';
+    import { availableProjectVoices, voiceoverWarnings } from './voice-availability.mjs';
+    import { detectScenes } from './video-worker.mjs';
+
+    let { project, backLabel, text, dialogs, resolve, projects, platform, onBack, onRenamed, showEffectsPreview, onTogglePreview,
+        editorLayout, onLayoutChange, ai, aiText, instructionText, language, shortcuts = {}, onShortcuts,
+        snapping, onToggleSnapping,
+    } = $props();
+    setContext(shortcutContextKey, () => ({ platform, shortcuts }));
+    const { sameEvent, shiftedFrame, containsFrame, canOffsetEvent } = projectEvents;
+    const { makeMarker, shiftedMarkerFrame } = projectMarkers;
+    const { zoomType, zoomEasing, minZoomScale, maxGestureScale, isZoom, zoomInsertion, zoomOutputLimits } = zoomEvents;
+    const { freezeLimits, slowdownSpeed } = narrationEvents;
+    const { readVoiceRef, voiceKey } = projectVoices;
+    const { outputModes, outputNames } = timelineOutput;
+    let history = $state.raw({ canUndo: false, canRedo: false });
+    let back;
+    let clipButton;
+    let clip = $state.raw(null);
+    let timelineName = $state('');
+    let showTimelineDialog = $state(false);
+    let timelineMode = $state(outputModes[0]);
+    let timelineHistory = $state.raw([]);
+    let timelineSelection = $state({});
+    let timelineHistoryLoading = $state(false);
+    let timelineHistoryError = $state('');
+    let timelineDialogRequest = 0;
+    let timelineReviewNotice;
+    let recordingsRequest = 0;
+    const timelineNames = $derived(outputNames(timelineName.trim(), languages, timelineMode));
+    const timelineRemovals = $derived(timelineHistory.filter(({ id, name }) => timelineSelection[id]
+        ?? timelineNames.some((proposed) => proposed.toLowerCase() === name.toLowerCase())).map(({ id }) => id));
+    let showShortcutHelp = $state(false);
+    let sceneScan = $state.raw(null);
+    let sceneProgress = $state();
+    let showTranslations = $state(false);
+    let generation = $state.raw(null);
+    let showVoicePicker = $state(false);
+    let showLanguagePicker = $state(false);
+    let instructionEditor = $state.raw(null);
+    let publishInstruction = $state.raw(null);
+    let pending = $state('');
+    let showWarning = $state(false);
+    let showPicker = $state(false);
+    let showOutputBinPicker = $state(false);
+    let dialogOpen = $derived(showWarning || showPicker || showOutputBinPicker || showTimelineDialog || showVoicePicker
+        || showLanguagePicker || instructionEditor || publishInstruction || showTranslations || generation || showShortcutHelp || sceneScan);
+    let allowExistingEvents = false;
+    let preview;
+    let timeline = $state();
+    let media = $state.raw(null);
+    let index = $state.raw(null);
+    let mediaDuration = $state(0);
+    let frame = $state(0);
+    let retimeOffset = $state(0);
+    let movePreview = $state.raw(null);
+    let keyboardPreview = $state.raw(null);
+    let previewLoading = $state(false);
+    let indexPending = $state(false);
+    let previewUnavailable = $state(false);
+    let clock = $derived(indexPending ? null : sourceClock(media, index, mediaDuration));
+    let display = $state.raw(null);
+    let raster = $derived(rasterSize(clip?.resolution, display));
+    let events = $state.raw([]);
+    const timelineClock = $derived(outputClock(clock, events, media?.fps));
+    const previewAnchor = $derived(movePreview ?? keyboardPreview ?? { frame, retimeOffset });
+    let markers = $state.raw([]);
+    let voices = $state.raw([]);
+    let projectInstructions = $state.raw([]);
+    let glossary = $state('');
+    let outputBin = $state.raw(null);
+    let sourceHashes = $state.raw({});
+    let recordings = $state.raw({});
+    const narrationEventsInOrder = $derived(events.filter(({ type }) => type === 'voiceover').sort(compareEvents));
+    const narrationErrors = $derived({ ...aiText.errors, ...text.errors });
+    let languages = $state.raw(projectLanguages.readProjectLanguages());
+    const voiceoverDurations = $derived(longestVoiceovers(recordings, languages));
+    const languageNames = $derived(new Intl.DisplayNames(language, { type: 'language' }));
+    const selectedLanguages = $derived(languages.map((id) => ({ id, name: languageNames.of(id) })));
+    const availableLanguages = $derived(projectLanguages.projectLanguageCodes.filter((id) => !languages.includes(id))
+        .map((id) => ({ id, name: languageNames.of(id) })).sort((a, b) => a.name.localeCompare(b.name, language)));
+    let aiOptions = $state.raw(null);
+    let aiReady = $state(false);
+    const appInstructions = $derived(aiOptions?.voiceInstructions ?? []);
+    const instructionIds = $derived(new Set([...projectInstructions, ...appInstructions].map(({ id }) => id)));
+    let confirmedCatalogs = $state.raw({});
+    const voiceModels = $derived(catalog.availableVoiceModels('speech', aiOptions?.hasKeyByProvider));
+    const availableVoices = $derived(availableProjectVoices(voices, aiOptions?.hasKeyByProvider, confirmedCatalogs));
+    const availableKeys = $derived(new Set(availableVoices.map(voiceKey)));
+    const warnings = $derived(new Map(events.filter(({ type }) => type === 'voiceover')
+        .map((event) => [event.id, voiceoverWarnings(event, availableKeys, instructionIds, text, instructionText)])));
+    const remoteVoiceModels = $derived(voiceModels.filter((model) => !model.voices
+        && voices.some((voice) => voice.modelId === model.id)).map((model) => model.id).join(','));
+    let selectedId = $state(null);
+    let selected = $derived(events.find((event) => event.id === selectedId));
+    let selectedMarkerId = $state(null);
+    const selectedMarker = $derived(markers.find(({ id }) => id === selectedMarkerId));
+    const inspection = $derived(selectedMarker ?? selected);
+    const neighbors = $derived(neighboringEvents(events, selected));
+    const markerNeighbors = $derived(neighboringEvents(markers, selectedMarker));
+    const canReveal = $derived(Boolean(inspection && timelineClock && inspection.frame < timelineClock.count
+        && timelineClock.position(frame, retimeOffset) !== timelineClock.eventPosition(inspection)));
+    let scaleDraft = $state.raw(null);
+    let scaleControl = $derived(makeScaleControl(selected));
+    let pendingWrite;
+    let fieldWrites = Promise.resolve();
+    const arrowsDown = new Set();
+    const keyboardSettleMs = 100;
+    let keyboardStep;
+    let keyboardTimer;
+    let active = false;
+
+    onMount(() => {
+        active = true;
+        timelineName = project.name.slice(0, 200);
+        back.focus();
+        void readEditor(false);
+        void readAiOptions();
+        void readRecordings();
+        syncShortcutContext();
+        return () => {
+            active = false;
+            dismissTimelineReview();
+            sceneScan?.controller.abort();
+            clearTimeout(keyboardTimer);
+            window.kkInterface?.setShortcutContext?.('native');
+        };
+    });
+
+    function syncShortcutContext() {
+        const target = document.activeElement;
+        const local = target?.closest('[data-shortcut-scope]')?.dataset.shortcutScope;
+        const context = local === 'native' ? local : showPicker || showOutputBinPicker ? 'mediaTree' : dialogOpen ? 'native'
+            : local ?? (hasEditFocus({ target }) ? 'native' : 'editor');
+        if (active) window.kkInterface?.setShortcutContext?.(context);
+    }
+
+    $effect(syncShortcutContext);
+
+    $effect(() => {
+        if (timelineClock?.retimeError) reportError(timelineClock.retimeError, undefined, { type: 'warning' });
+    });
+
+    async function readAiOptions() {
+        try {
+            const result = await ai?.readSettings();
+            if (result?.value) aiOptions = result.value;
+        } catch { /* The project remains editable when AI settings are unavailable. */ }
+        finally { aiReady = true; }
+    }
+
+    async function readRecordings() {
+        const request = ++recordingsRequest;
+        try {
+            const result = await projects?.narrationRecordings?.(project.id);
+            if (active && request === recordingsRequest && result?.value) recordings = result.value;
+        } catch { /* Playback reports failures for individual recordings. */ }
+    }
+
+    function loadNarrationAudio(id, code) {
+        return projects.narrationAudio(project.id, id, code);
+    }
+
+    async function openNarrationDialog(target) {
+        await fieldWrites;
+        await pendingWrite;
+        if (pending || dialogOpen || !narrationEventsInOrder.length) return;
+        preview?.pause();
+        if (target) startNarration('single', target);
+        else showTranslations = true;
+    }
+
+    function startNarration(mode, target) {
+        if (!pending && !generation) generation = { mode, target };
+    }
+
+    async function finishNarration() {
+        await readRecordings();
+        generation = null;
+    }
+
+    function saveNarrationTexts(changes) {
+        return commitEdit({ kind: 'narration-texts', primary: languages[0], changes });
+    }
+
+    async function changeGlossary(value) {
+        await fieldWrites;
+        await pendingWrite;
+        return commitEdit({ kind: 'glossary', expected: glossary, glossary: value });
+    }
+
+    $effect(() => {
+        const ids = remoteVoiceModels;
+        const service = ai;
+        let current = true;
+        if (ids && service?.listVoices) void Promise.allSettled(ids.split(',').map(async (modelId) => {
+            const result = await service.listVoices({ modelId });
+            if (result.value) return [modelId, new Set(result.value.map(({ id }) => id))];
+            if (['ai-authentication', 'ai-missing-permission', 'ai-elevenlabs-voices-permission', 'ai-model-unavailable'].includes(result.error)) {
+                return [modelId, new Set()];
+            }
+        })).then((results) => {
+            if (current) confirmedCatalogs = { ...confirmedCatalogs,
+                ...Object.fromEntries(results.flatMap((result) => result.status === 'fulfilled' && result.value ? [result.value] : [])),
+            };
+        });
+        return () => { current = false; };
+    });
+
+    $effect(() => {
+        const poolId = clip?.poolId;
+        const clipId = clip?.id;
+        const backend = resolve;
+        let current = true;
+        let token;
+        media = null;
+        index = null;
+        display = null;
+        mediaDuration = 0;
+        frame = 0;
+        retimeOffset = 0;
+        previewUnavailable = false;
+        previewLoading = Boolean(clipId);
+        indexPending = false;
+        if (clipId) void open();
+
+        async function open() {
+            try {
+                if (!backend?.openPreview) {
+                    if (current) failPreview('plugin-restart-required');
+                    return;
+                }
+                const result = await backend.openPreview(poolId, clipId);
+                token = result.value?.token;
+                if (!current) {
+                    if (token) backend.closePreview(token);
+                    return;
+                }
+                if (result.error) {
+                    failPreview(result.error);
+                    return;
+                }
+                indexPending = true;
+                media = result.value;
+                previewLoading = false;
+                const frames = await backend.indexPreview(token);
+                if (current) index = frames.value ?? null;
+            } catch (failure) {
+                if (current && !token) failPreview(requestError(failure, 'preview-file-unavailable'));
+            } finally {
+                if (current) {
+                    previewLoading = false;
+                    indexPending = false;
+                }
+            }
+        }
+
+        return () => {
+            current = false;
+            clearTimeout(keyboardTimer);
+            arrowsDown.clear();
+            keyboardStep = undefined;
+            if (token) backend.closePreview(token);
+        };
+    });
+
+    function requestError(failure, fallback) {
+        return /No handler registered for 'kk:(?:resolve|projects):/u.test(failure?.message ?? '')
+            ? 'plugin-restart-required'
+            : fallback;
+    }
+
+    function sameSource(left, right) {
+        return left?.poolId === right?.poolId && left?.id === right?.id;
+    }
+
+    function reportError(code, fallback = 'project-operation-failed', options) {
+        return notify(text.errors[code] ?? text.errors[fallback], { type: 'error', ...options });
+    }
+
+    function failPreview(code) {
+        previewUnavailable = true;
+        reportError(code, 'preview-file-unavailable', { duration: code === 'plugin-restart-required' ? 0 : 8000 });
+    }
+
+    function dismissTimelineReview() {
+        if (timelineReviewNotice) notifications.dismiss(timelineReviewNotice);
+        timelineReviewNotice = undefined;
+    }
+
+    async function readEditor(choosing) {
+        if (pending) return;
+        pending = 'reading';
+        try {
+            const result = projects?.readEditor ? await projects.readEditor(project.id) : { error: 'plugin-restart-required' };
+            if (result.error) {
+                reportError(result.error);
+                return;
+            }
+            syncEditor(result.value);
+            if (choosing) {
+                allowExistingEvents = false;
+                if (result.value.hasEvents) showWarning = true;
+                else showPicker = true;
+            }
+        } catch (failure) {
+            reportError(requestError(failure, 'project-operation-failed'));
+        } finally {
+            pending = '';
+        }
+    }
+
+    async function confirmSourceChange({ action }) {
+        showWarning = false;
+        if (action === 'yes') {
+            allowExistingEvents = true;
+            showPicker = true;
+        } else {
+            await tick();
+            clipButton.focus();
+        }
+    }
+
+    function syncEditor(value) {
+        if (!sameSource(clip, value.source)) {
+            dismissTimelineReview();
+            clip = value.source;
+        }
+        events = value.events;
+        markers = value.markers ?? [];
+        voices = value.preferredVoices ?? [];
+        projectInstructions = value.voiceInstructions ?? [];
+        glossary = value.glossary ?? '';
+        outputBin = value.outputBin ?? null;
+        sourceHashes = value.sourceHashes ?? {};
+        languages = projectLanguages.readProjectLanguages(value.languages);
+        if (value.history) history = value.history;
+        if (value.project) {
+            if (timelineName === project.name.slice(0, 200)) timelineName = value.project.name.slice(0, 200);
+            onRenamed(value);
+        }
+    }
+
+    async function applyEdit(action, edit) {
+        const selectionAtStart = selectedId;
+        const markerAtStart = selectedMarker;
+        try {
+            const result = projects?.edit ? await projects.edit(project.id, action, edit) : { error: 'plugin-restart-required' };
+            if (result.error) {
+                reportError(result.error);
+                return false;
+            }
+            syncEditor(result.value);
+            const applied = result.value.applied;
+            if (applied?.kind === 'markers') {
+                if (markerAtStart?.id === selectedMarkerId) {
+                    if (!selectedMarker) selectedMarkerId = null;
+                    else if (selectedMarker.frame !== markerAtStart.frame) placePlayhead(selectedMarker.frame);
+                }
+            }
+            const narrationChanged = applied?.kind === 'events' && applied.changes.some(({ expected, event }) =>
+                (event?.type === 'voiceover' || expected?.type === 'voiceover')
+                && (!expected || !event || !sameEvent(expected, { ...event, frame: expected.frame, retimeOffset: expected.retimeOffset })));
+            if (narrationChanged || ['languages', 'instructions', 'glossary'].includes(applied?.kind)) {
+                void readRecordings();
+            }
+            if (applied?.kind === 'events') {
+                const { expected: previous, event: next } = applied.changes[0];
+                const moved = previous && (previous.frame !== next?.frame || previous.retimeOffset !== next?.retimeOffset);
+                if (selectedId === selectionAtStart && next && (!previous || (!selectedMarker && moved))) selectEvent(next);
+                if (applied.changes.some(({ id, event }) => id === selectedId && !event)) selectedId = null;
+            }
+            return true;
+        } catch (failure) {
+            reportError(requestError(failure, 'project-operation-failed'));
+            return false;
+        }
+    }
+
+    async function sourcePicked(source) {
+        showPicker = false;
+        if (!source || sameSource(source, clip)) {
+            await tick();
+            clipButton.focus();
+            return;
+        }
+        pending = 'editing';
+        try {
+            await applyEdit('commit', { kind: 'source', expected: clip, source, allowExistingEvents });
+        } finally {
+            pending = '';
+            await tick();
+            clipButton.focus();
+        }
+    }
+
+    async function changeOutputBin(bin) {
+        await fieldWrites;
+        await pendingWrite;
+        if (JSON.stringify(outputBin) !== JSON.stringify(bin)) await commitEdit({ kind: 'output-bin', expected: outputBin, bin });
+    }
+
+    function finishOutputBin(bin) {
+        showOutputBinPicker = false;
+        if (bin) void changeOutputBin(bin);
+    }
+
+    async function applyHistory(action) {
+        await fieldWrites;
+        if (pending || dialogOpen) return;
+        if (!(action === 'undo' ? history.canUndo : history.canRedo)) return;
+        pending = 'editing';
+        try {
+            await applyEdit(action);
+        } finally {
+            pending = '';
+        }
+    }
+
+    async function shortcut(event) {
+        if (event.target?.closest?.('.notifications')) return;
+        const action = shortcutAction(event, platform, shortcuts);
+        if (!action || dialogOpen) return;
+        if (action === 'holdSnap') {
+            event.preventDefault();
+            timeline?.holdSnap(shortcutKey(event));
+            return;
+        }
+        if (timeline?.isDraggingEvent()) return;
+        if (action === 'undo' || action === 'redo') {
+            event.preventDefault();
+            await finishKeyboardStep();
+            await applyHistory(action);
+            return;
+        }
+        if (action === 'removeEvent') {
+            if (!inspection) return;
+            event.preventDefault();
+            if (selectedMarker) await removeMarker();
+            else await removeEvent();
+            return;
+        }
+        if (action === 'previousEvent' || action === 'nextEvent' || action === 'revealEvent') {
+            if (!inspection) return;
+            event.preventDefault();
+            if (action === 'revealEvent') await revealEvent();
+            else await navigateEvent(action === 'previousEvent' ? 'previous' : 'next');
+            return;
+        }
+        if (action === 'togglePlayback') {
+            if (!clock) return;
+            event.preventDefault();
+            if (!event.repeat) {
+                await finishKeyboardStep();
+                await preview?.togglePlayback();
+            }
+            return;
+        }
+        if (!clock) return;
+        event.preventDefault();
+        const key = shortcutKey(event);
+        switch (action) {
+            case 'previousFrame': step(key, -1); break;
+            case 'nextFrame': step(key, 1); break;
+            case 'previousSecond': step(key, -1, true); break;
+            case 'nextSecond': step(key, 1, true); break;
+            default:
+                await finishKeyboardStep();
+                if (!clock) return;
+                if (action === 'firstFrame') seek(0);
+                else if (action === 'lastFrame') {
+                    const last = timelineClock.anchorAt(timelineClock.duration);
+                    seek(last.frame, true, last.retimeOffset);
+                }
+                else if (action === 'toggleMarker') await changeMarkers();
+                else if (action === 'toggleSnap') onToggleSnapping(!snapping);
+                else await timeline?.zoom(action);
+        }
+    }
+
+    function shortcutKey(event) {
+        return event.code || event.key.toLowerCase();
+    }
+
+    async function changeMarkers(all = false) {
+        await finishKeyboardStep();
+        await fieldWrites;
+        await pendingWrite;
+        if (pending || dialogOpen || (all ? !markers.length : !clock)) return;
+        const existing = markers.find((marker) => marker.frame === frame);
+        const next = all ? [] : existing ? markers.filter((marker) => marker !== existing)
+            : [...markers, makeMarker(crypto.randomUUID(), frame)];
+        await commitEdit({ kind: 'markers', expected: markers, markers: next });
+    }
+
+    async function scanSourceScenes() {
+        await finishKeyboardStep();
+        await fieldWrites;
+        await pendingWrite;
+        if (!active || pending || dialogOpen || !media || !clock || clock.count < 2) return;
+        preview?.pause();
+        const { url } = media;
+        const timing = clock;
+        const first = timing.mediaTime(0);
+        const last = timing.seekTime(timing.count - 1);
+        const controller = new AbortController();
+        const { signal } = controller;
+        sceneScan = { controller, stage: 'scan', value: 0 };
+        try {
+            const times = await detectScenes(url, { start: first, end: last }, signal, (stage, value) => {
+                sceneScan = { controller, stage, value };
+            });
+            if (!active || signal.aborted || media?.url !== url) return;
+            const frames = times.filter(Number.isFinite).map((time) => timing.nearestFrame(time - first)).filter((frame) => frame > 0);
+            const existing = new Set(markers.map(({ frame }) => frame));
+            const found = [...new Set(frames)].filter((frame) => !existing.has(frame)).map((frame) => makeMarker(crypto.randomUUID(), frame));
+            const added = found.length;
+            if (!added) {
+                notify(text.sceneScan.empty);
+                return;
+            }
+            sceneScan = { controller, stage: 'save', value: 100 };
+            if (await commitEdit({ kind: 'markers', expected: markers, markers: [...markers, ...found] })) notify(text.sceneScan.added(added), { type: 'success' });
+        } catch {
+            if (active && !signal.aborted) reportError('scene-scan-failed');
+        } finally {
+            if (active) {
+                await tick();
+                await sceneProgress?.close();
+                sceneScan = null;
+            }
+        }
+    }
+
+    function seek(target, reveal = true, offset = 0) {
+        if (!clock) return;
+        if (!containsFrame(inspection, clock.clampFrame(target))) deselect();
+        placePlayhead(target, reveal, offset);
+    }
+
+    function placePlayhead(target, reveal = true, offset = 0) {
+        if (!clock) return;
+        preview?.pause();
+        frame = clock.clampFrame(target);
+        retimeOffset = offset;
+        if (reveal) void timeline?.reveal();
+    }
+
+    function selectEvent(event, reveal = true) {
+        selectedMarkerId = null;
+        selectedId = event.id;
+        if (timelineClock && event.frame < timelineClock.count) {
+            const anchor = timelineClock.nearestAnchor(timelineClock.eventPosition(event));
+            placePlayhead(anchor.frame, reveal, anchor.retimeOffset);
+        }
+    }
+
+    function selectMarker(marker, reveal = true) {
+        selectedId = null;
+        selectedMarkerId = marker.id;
+        if (clock && marker.frame < clock.count) placePlayhead(marker.frame, reveal);
+    }
+
+    async function navigateEvent(direction) {
+        await finishKeyboardStep();
+        await fieldWrites;
+        await pendingWrite;
+        const neighbor = (selectedMarker ? markerNeighbors : neighbors)[direction];
+        if (!pending && neighbor) {
+            if (selectedMarker) selectMarker(neighbor);
+            else selectEvent(neighbor);
+        }
+    }
+
+    async function revealEvent() {
+        await finishKeyboardStep();
+        if (canReveal) {
+            const anchor = timelineClock.nearestAnchor(timelineClock.eventPosition(inspection));
+            placePlayhead(anchor.frame, true, anchor.retimeOffset);
+        }
+    }
+
+    function deselect() {
+        selectedId = null;
+        selectedMarkerId = null;
+    }
+
+    function playbackFrame(current, offset = 0) {
+        if (!containsFrame(inspection, current)) deselect();
+        frame = current;
+        retimeOffset = offset;
+        void timeline?.reveal();
+    }
+
+    function step(key, direction, seconds = false) {
+        if (pending) return;
+        clearTimeout(keyboardTimer);
+        arrowsDown.add(key);
+        if (!keyboardStep) {
+            const anchor = inspection ? timelineClock.nearestAnchor(timelineClock.eventPosition(inspection)) : { frame, retimeOffset };
+            keyboardStep = { clock, event: selected, marker: selectedMarker, ...anchor };
+            preview?.pause();
+        }
+        const origin = timelineClock.position(keyboardStep.frame, keyboardStep.retimeOffset);
+        const targetTime = origin + (seconds ? direction : direction / timelineClock.fps);
+        const { event, marker } = keyboardStep;
+        const retimedZoom = timelineClock.picture && isZoom(event);
+        const target = retimedZoom ? editOutputZoom(timelineClock, events, event, targetTime)
+            : timelineClock.picture || seconds ? timelineClock.nearestAnchor(targetTime)
+            : { frame: keyboardStep.frame + direction, retimeOffset: 0 };
+        let targetFrame = target.frame;
+        if (marker || (event && !canOffsetEvent(event))) {
+            if (!seconds && targetFrame === keyboardStep.frame) targetFrame += direction;
+        }
+        keyboardStep.frame = retimedZoom ? target.frame : event ? shiftedFrame(event, targetFrame, clock.count, events)
+            : marker ? shiftedMarkerFrame(marker, targetFrame, clock.count, markers, direction) : clock.clampFrame(targetFrame);
+        keyboardStep.retimeOffset = keyboardStep.frame === target.frame && !marker && (!event || canOffsetEvent(event)) ? target.retimeOffset : 0;
+        keyboardPreview = { frame: keyboardStep.frame, retimeOffset: keyboardStep.retimeOffset };
+        timeline?.showKeyboardPosition(keyboardStep.frame, (event ?? marker)?.id, keyboardStep.retimeOffset);
+    }
+
+    function releaseArrow(event) {
+        const key = shortcutKey(event);
+        timeline?.releaseSnap(key);
+        if (!arrowsDown.delete(key) || arrowsDown.size) return;
+        keyboardTimer = setTimeout(finishKeyboardStep, keyboardSettleMs);
+    }
+
+    async function finishKeyboardStep() {
+        if (!keyboardStep) return;
+        const final = keyboardStep;
+        keyboardStep = undefined;
+        clearTimeout(keyboardTimer);
+        arrowsDown.clear();
+        try {
+            if (clock !== final.clock) return;
+            if (final.event) await moveEvent(final.event, final.frame, final.retimeOffset);
+            else if (final.marker) await moveMarker(final.marker, final.frame);
+            else seek(final.frame, true, final.retimeOffset);
+        } finally {
+            if (!keyboardStep) {
+                keyboardPreview = null;
+                timeline?.clearKeyboardPosition();
+            }
+        }
+    }
+
+    async function moveEvent(event, target, offset = 0) {
+        if (!clock || pending) return;
+        const position = timelineClock.picture && isZoom(event)
+            ? editOutputZoom(timelineClock, events, event, timelineClock.position(target, offset))
+            : { frame: shiftedFrame(event, target, clock.count, events), retimeOffset: offset };
+        const next = { ...event, ...position, retimeOffset: position.retimeOffset || undefined };
+        if (sameEvent(event, next)) {
+            selectEvent(event, false);
+            return;
+        }
+        await commitEvent(event, next);
+    }
+
+    async function moveMarker(marker, target) {
+        await fieldWrites;
+        await pendingWrite;
+        if (!clock || pending) return;
+        const next = shiftedMarkerFrame(marker, target, clock.count, markers);
+        if (next !== marker.frame && !await editMarker(marker.id, { frame: next })) return;
+        const updated = markers.find(({ id }) => id === marker.id);
+        if (updated) selectMarker(updated, false);
+    }
+
+    function editMarker(id, values) {
+        fieldWrites = fieldWrites.then(async () => {
+            await pendingWrite;
+            const current = markers.find((marker) => marker.id === id);
+            if (!current || Object.entries(values).every(([key, value]) => current[key] === value)) return false;
+            if (values.frame !== undefined && (!clock || markers.some((marker) => marker.id !== id && marker.frame === values.frame))) return false;
+            const next = markers.map((marker) => marker === current ? { ...marker, ...values } : marker);
+            return commitEdit({ kind: 'markers', expected: markers, markers: next });
+        });
+        return fieldWrites;
+    }
+
+    async function removeMarker() {
+        const id = selectedMarkerId;
+        await finishKeyboardStep();
+        await fieldWrites;
+        await pendingWrite;
+        if (markers.some((marker) => marker.id === id)) {
+            await commitEdit({ kind: 'markers', expected: markers, markers: markers.filter((marker) => marker.id !== id) });
+        }
+    }
+
+    function commitEdit(edit) {
+        if (pending) return false;
+        pending = 'editing';
+        pendingWrite = applyEdit('commit', edit).finally(() => {
+            pending = '';
+            pendingWrite = undefined;
+        });
+        return pendingWrite;
+    }
+
+    function commitChanges(changes) {
+        if (changes.length) return commitEdit({ kind: 'events', changes });
+    }
+
+    function commitEvent(previous, next) {
+        if (sameEvent(previous, next)) return;
+        return commitChanges([{ id: (next ?? previous).id, expected: previous, event: next }]);
+    }
+
+    function editFields(id, values) {
+        fieldWrites = fieldWrites.then(async () => {
+            await pendingWrite;
+            const event = events.find((entry) => entry.id === id);
+            if (!event) return;
+            const next = { ...event, ...values };
+            if (values.frame !== undefined && values.frame !== event.frame && !Object.hasOwn(values, 'retimeOffset')) {
+                delete next.retimeOffset;
+                if (isZoom(event) && timelineClock.picture) Object.assign(next, editOutputZoom(timelineClock, events, event, timelineClock.position(values.frame)));
+            }
+            if (values.point) next.point = { ...event.point, ...values.point };
+            return commitEvent(event, next);
+        });
+        return fieldWrites;
+    }
+
+    function previewScale(id, scale) {
+        if (scale === null) {
+            if (scaleDraft?.id === id) scaleDraft = null;
+        } else {
+            scaleDraft = { id, scale };
+        }
+    }
+
+    function makeScaleControl(event) {
+        if (!isZoom(event)) return null;
+        return {
+            scale: event.scale, min: minZoomScale, max: maxGestureScale,
+            preview: scaleDraft?.id === event.id ? scaleDraft.scale : null,
+            onPreview: (scale) => previewScale(event.id, scale),
+            onChange: (scale) => editFields(event.id, { scale }),
+        };
+    }
+
+    async function resizeEvent(event, trim) {
+        await editFields(event.id, trim);
+        const updated = events.find((entry) => entry.id === event.id);
+        if (updated) selectEvent(updated);
+    }
+
+    async function removeEvent() {
+        const id = selected?.id;
+        await finishKeyboardStep();
+        await fieldWrites;
+        await pendingWrite;
+        const event = events.find((item) => item.id === id);
+        if (event) return commitEvent(event, null);
+    }
+
+    function addEvent(type) {
+        if (!clock || !raster || pending) return;
+        preview?.pause();
+        const id = crypto.randomUUID();
+        const anchor = timelineClock.nearestAnchor(timelineClock.position(frame, retimeOffset));
+        const base = { id, type, frame, ...(canOffsetEvent({ type }) && anchor.retimeOffset ? { retimeOffset: anchor.retimeOffset } : {}) };
+        const narrationDefaults = {
+            voiceover: () => ({
+                text: '',
+                voice: readVoiceRef(availableVoices[0]) ?? undefined,
+                instructionId: (projectInstructions[0] ?? appInstructions[0])?.id,
+            }),
+            freeze: () => ({ durationMs: freezeLimits.initial }),
+            slowdown: () => ({
+                durationFrames: framesForDuration(clock, frame, 2, clock.count - frame),
+                speed: slowdownSpeed.initial,
+            }),
+        };
+        if (Object.hasOwn(narrationDefaults, type)) {
+            void commitEvent(null, { ...base, ...narrationDefaults[type]() });
+            return;
+        }
+        const center = { x: Math.floor(raster.width / 2), y: Math.floor(raster.height / 2) };
+        if (type === 'click') {
+            void commitEvent(null, { ...base, variant: 'single', point: center });
+            return;
+        }
+        if (type !== zoomType) return;
+        const outputLimits = timelineClock.picture && zoomOutputLimits(base, events, timelineClock.picture);
+        const insertion = outputLimits ? {
+            previous: outputLimits.previous,
+            available: outputLimits.end - outputLimits.start,
+            error: outputLimits.first > outputLimits.start || outputLimits.end <= outputLimits.start ? 'zoom-overlap' : undefined,
+        } : zoomInsertion(frame, events, clock.count);
+        if (insertion.error) {
+            reportError(insertion.error, undefined, { type: 'warning' });
+            return;
+        }
+        const { previous, available } = insertion;
+        const durationFrames = outputLimits ? Math.max(1, Math.min(available, Math.round(timelineClock.fps * .6)))
+            : framesForDuration(clock, frame, 0.6, available);
+        const returning = previous && previous.scale > minZoomScale;
+        const scale = returning ? minZoomScale : 180;
+        const point = returning ? previous.point : center;
+        void commitEvent(null, { ...base, point, scale, durationFrames, easing: zoomEasing });
+    }
+
+    async function openTimelineDialog() {
+        await fieldWrites;
+        await pendingWrite;
+        if (!active || !clip || pending || dialogOpen) return;
+        dismissTimelineReview();
+        preview?.pause();
+        const request = ++timelineDialogRequest;
+        showTimelineDialog = true;
+        timelineSelection = {};
+        timelineHistory = [];
+        timelineHistoryError = '';
+        timelineHistoryLoading = true;
+        try {
+            const result = await resolve?.getTimelineBuildHistory?.(project.id, clip.poolId, clip.id);
+            if (request !== timelineDialogRequest) return;
+            timelineHistory = result?.value ?? [];
+            timelineHistoryError = result?.error ?? (result ? '' : 'plugin-restart-required');
+        } catch (failure) {
+            if (request === timelineDialogRequest) timelineHistoryError = requestError(failure, 'timeline-create-failed');
+        } finally {
+            if (request === timelineDialogRequest) {
+                timelineHistoryLoading = false;
+                if (timelineHistoryError) reportError(timelineHistoryError, 'timeline-create-failed');
+            }
+        }
+    }
+
+    function finishTimelineDialog({ action, value }) {
+        showTimelineDialog = false;
+        timelineDialogRequest += 1;
+        if (action === 'confirm') void createTimeline(clip, value.trim(), {
+            projectId: project.id, mode: timelineMode, locale: language, remove: [...timelineRemovals],
+        });
+    }
+
+    function renameProject(value) {
+        const name = projectNames.displayName(value);
+        return name && name !== project.name ? commitEdit({ kind: 'name', expected: project.name, name }) : false;
+    }
+
+    function saveVoices(next) {
+        return commitEdit({ kind: 'voices', expected: voices, voices: next });
+    }
+
+    function addPreferredVoice(selection) {
+        showVoicePicker = false;
+        if (!selection) return;
+        const model = voiceModels.find(({ id }) => id === selection.modelId);
+        if (!model) return;
+        const voice = { modelId: model.id, voiceId: selection.voice.id, label: selection.voice.label, modelLabel: model.label };
+        if (voices.some((item) => voiceKey(item) === voiceKey(voice))) return;
+        if (confirmedCatalogs[model.id]) {
+            confirmedCatalogs = { ...confirmedCatalogs, [model.id]: new Set([...confirmedCatalogs[model.id], voice.voiceId]) };
+        }
+        return saveVoices([...voices, voice]);
+    }
+
+    function removePreferredVoice(voice) {
+        return saveVoices(voices.filter((item) => voiceKey(item) !== voiceKey(voice)));
+    }
+
+    function assignAllVoices(voice) {
+        if (!availableKeys.has(voiceKey(voice))) return;
+        const next = readVoiceRef(voice);
+        return commitChanges(events.filter((event) => event.type === 'voiceover' && voiceKey(event.voice) !== voiceKey(voice))
+            .map((event) => ({ id: event.id, expected: event, event: { ...event, voice: next } })));
+    }
+
+    function saveInstructions(instructions) {
+        return commitEdit({ kind: 'instructions', expected: projectInstructions, instructions });
+    }
+
+    function finishLanguagePicker(code) {
+        showLanguagePicker = false;
+        if (code && availableLanguages.some(({ id }) => id === code)) {
+            return commitEdit({ kind: 'languages', expected: languages, languages: [...languages, code] });
+        }
+    }
+
+    function removeLanguage({ id }) {
+        if (languages.length > 1 && languages.includes(id)) {
+            return commitEdit({ kind: 'languages', expected: languages, languages: languages.filter((code) => code !== id) });
+        }
+    }
+
+    function makePrimary({ id }) {
+        if (languages.includes(id) && id !== languages[0]) {
+            return commitEdit({ kind: 'languages', expected: languages, languages: [id, ...languages.filter((code) => code !== id)] });
+        }
+    }
+
+    function finishInstructionEditor(entry) {
+        const previous = instructionEditor.entry;
+        instructionEditor = null;
+        if (!entry || (previous?.name === entry.name && previous.body === entry.body)) return;
+        return saveInstructions(previous
+            ? projectInstructions.map((item) => item.id === entry.id ? entry : item)
+            : [...projectInstructions, entry]);
+    }
+
+    function assignAllInstructions(entry) {
+        return commitChanges(events.filter((event) => event.type === 'voiceover' && event.instructionId !== entry.id)
+            .map((event) => ({ id: event.id, expected: event, event: { ...event, instructionId: entry.id } })));
+    }
+
+    async function finishPublish({ action }) {
+        const entry = publishInstruction;
+        publishInstruction = null;
+        if (action !== 'yes') return;
+        pending = 'publishing';
+        try {
+            const result = await ai?.publishVoiceInstruction(entry);
+            if (result?.value) {
+                aiOptions = result.value;
+                void readRecordings();
+                notify(instructionText.published, { type: 'success' });
+            } else {
+                notify(instructionText.publishFailed, { type: 'error' });
+            }
+        } catch {
+            notify(instructionText.publishFailed, { type: 'error' });
+        } finally {
+            pending = '';
+        }
+    }
+
+    const instructionActions = {
+        onAdd: () => instructionEditor = { entry: null },
+        onEdit: (entry) => instructionEditor = { entry },
+        onRemove: (entry) => saveInstructions(projectInstructions.filter(({ id }) => id !== entry.id)),
+        onApply: assignAllInstructions,
+        onPublish: (entry) => { publishInstruction = entry; },
+    };
+
+    async function createTimeline(source, name, request) {
+        await fieldWrites;
+        await pendingWrite;
+        if (!active || pending || dialogOpen || !sameSource(source, clip) || !name) return;
+        dismissTimelineReview();
+        pending = 'creating';
+        try {
+            const result = resolve?.createTimeline
+                ? await resolve.createTimeline(source.poolId, source.id, name, request)
+                : { error: 'plugin-restart-required' };
+            if (result.error) {
+                reportError(result.error, 'timeline-create-failed');
+            } else if (result.value?.voiceoverReview) {
+                const { issues, approval } = result.value.voiceoverReview;
+                const detail = issues.slice(0, 30).map(({ frame, language: code, code: reason }) =>
+                    `${text.eventFrame(frame + 1)} · ${languageNames.of(code)} · ${narrationErrors[reason] ?? narrationErrors['project-operation-failed']}`);
+                if (issues.length > detail.length) detail.push(text.buildMoreIssues(issues.length - detail.length));
+                timelineReviewNotice = notify(text.buildVoiceoverReview(issues.length), {
+                    title: text.build, type: 'warning', duration: 0, details: detail,
+                    actions: [{ label: dialogs.cancel }, { label: text.buildSkipVoiceovers, primary: true,
+                        run: () => void createTimeline(source, name, { ...request, voiceoverApproval: approval }) }],
+                });
+            } else if (!result.value?.names?.length) {
+                reportError('plugin-restart-required');
+            } else {
+                const { names, cleanupWarning, skippedVoiceovers } = result.value;
+                if (cleanupWarning || skippedVoiceovers) {
+                    notify(text.created(names.join(', ')), { type: 'warning', duration: 0, details: [
+                        ...(skippedVoiceovers ? [text.buildSkippedVoiceovers(skippedVoiceovers)] : []),
+                        ...(cleanupWarning ? [text.buildCleanupWarning] : []),
+                    ] });
+                } else notify(text.created(names.join(', ')), { type: 'success' });
+            }
+        } catch (failure) {
+            reportError(requestError(failure, 'timeline-create-failed'));
+        } finally {
+            pending = '';
+        }
+    }
+
+</script>
+
+<svelte:window onkeydown={shortcut} onkeyup={releaseArrow} onblur={finishKeyboardStep}
+    onpointerdowncapture={finishKeyboardStep} />
+<svelte:document onfocusin={syncShortcutContext} onfocusout={() => queueMicrotask(syncShortcutContext)} />
+
+<main class="editor">
+    <header class="editor-header">
+        <div class="project-heading">
+            <button bind:this={back} class="button secondary back" type="button" disabled={Boolean(pending)}
+                onclick={onBack} aria-label={backLabel} title={backLabel}>
+                <span aria-hidden="true">←</span> <span class="back-text">{text.projects}</span>
+            </button>
+        </div>
+        <div class="clip-controls">
+            <button bind:this={clipButton} class="button secondary clip-button" disabled={Boolean(pending)} type="button" onclick={() => readEditor(true)}
+                title={clip?.name ?? text.chooseClip}>{text.clip}</button>
+            <div class="history">
+                <button class="button secondary" type="button" disabled={!history.canUndo || Boolean(pending)}
+                    aria-label={text.undo} title={shortcutTitle(text.undo, 'undo', platform, shortcuts)}
+                    aria-keyshortcuts={shortcutAria('undo', platform, shortcuts)} onclick={() => applyHistory('undo')}><HistoryIcon /></button>
+                <button class="button secondary" type="button" disabled={!history.canRedo || Boolean(pending)}
+                    aria-label={text.redo} title={shortcutTitle(text.redo, 'redo', platform, shortcuts)}
+                    aria-keyshortcuts={shortcutAria('redo', platform, shortcuts)} onclick={() => applyHistory('redo')}><HistoryIcon redo /></button>
+            </div>
+            <div class="history">
+                <button class="button secondary" type="button" aria-label={aiText.shortcuts.title} title={aiText.shortcuts.title}
+                    aria-haspopup="dialog" onclick={() => { preview?.pause(); showShortcutHelp = true; }}>
+                    <ActionIcon type="keyboard" />
+                </button>
+            </div>
+        </div>
+        <div class="output-actions">
+            <button class="button secondary" type="button" disabled={!narrationEventsInOrder.length || Boolean(pending)}
+                onclick={() => openNarrationDialog()}>{text.narration.translation.title}</button>
+            <button class="button primary build-timeline" disabled={!clip || Boolean(pending)} type="button"
+                onclick={openTimelineDialog}>
+                {pending === 'creating' ? text.creating : text.build}
+            </button>
+        </div>
+    </header>
+
+    {#snippet eventsPane()}
+        <EventList {events} {selected} {clock} {text} {warnings} canAdd={Boolean(clock && raster && !pending)} {aiReady}
+            onAdd={addEvent} onSelect={selectEvent} onDeselect={deselect} />
+    {/snippet}
+    {#snippet previewPane()}
+        <SourcePreview bind:this={preview} projectName={project.name} {clip} {media} {clock} {timelineClock}
+            frame={previewAnchor.frame} retimeOffset={previewAnchor.retimeOffset} {text} {indexPending}
+            {display} {raster} {platform} {shortcuts} selected={!movePreview && !keyboardPreview ? selected : null}
+            {events} {showEffectsPreview} {onTogglePreview} {scaleControl} editing={Boolean(pending)}
+            {recordings} primaryLanguage={languages[0]} audioSettings={aiOptions?.audio} loadAudio={loadNarrationAudio}
+            loading={previewLoading} unavailable={previewUnavailable}
+            onDuration={(duration) => mediaDuration = duration} onSeek={seek}
+            onGeometry={(size) => display = size} onPoint={(point) => editFields(selected.id, { point })}
+            onPlaybackFrame={playbackFrame} />
+    {/snippet}
+    {#snippet inspectorPane()}
+        {#if selectedMarker}
+            {@const inspecting = selectedMarker}
+            <EventInspectorPanel event={inspecting} title={text.markerTitle} removeLabel={text.removeSelectedMarker}
+                previousLabel={text.previousMarker} nextLabel={text.nextMarker} neighbors={markerNeighbors}
+                {text} {platform} {shortcuts} {canReveal} busy={Boolean(pending)}
+                onNavigate={navigateEvent} onReveal={revealEvent} onRemove={removeMarker}>
+                {#key inspecting.id}
+                    <MarkerInspector marker={inspecting} {clock} {text}
+                        onEdit={(values) => editMarker(inspecting.id, values)}
+                        onMove={(target) => moveMarker(inspecting, target)} />
+                {/key}
+            </EventInspectorPanel>
+        {:else if selected}
+            {@const inspecting = selected}
+            <EventInspectorPanel event={inspecting} {neighbors} {text} {platform} {shortcuts} {canReveal} busy={Boolean(pending)}
+                duration={eventDurationLabel(inspecting, isZoom(inspecting) ? timelineClock : clock, media?.fps, voiceoverDurations.get(inspecting.id))}
+                onNavigate={navigateEvent} onReveal={revealEvent} onRemove={removeEvent}>
+                {#key inspecting.id}
+                    {#if isZoom(inspecting)}
+                        <ZoomInspector event={inspecting} {events} clock={timelineClock} {raster} {text}
+                            onEdit={(values) => editFields(inspecting.id, values)}
+                            onScalePreview={(scale) => previewScale(inspecting.id, scale)} />
+                    {:else if inspecting.type === 'click'}
+                        <ClickInspector event={inspecting} {clock} {raster} {text}
+                            onEdit={(values) => editFields(inspecting.id, values)} />
+                    {:else}
+                        <NarrationInspector event={inspecting} {clock} {text} {voices} {availableKeys} busy={Boolean(pending)}
+                            {projectInstructions} {appInstructions} {instructionText}
+                            languages={selectedLanguages} {recordings} audioSettings={aiOptions?.audio} narrationText={text.narration.generation}
+                            loadAudio={loadNarrationAudio}
+                            onRegenerate={(id, code) => openNarrationDialog({ id, language: code })}
+                            onEdit={(values) => editFields(inspecting.id, values)} />
+                    {/if}
+                {/key}
+            </EventInspectorPanel>
+        {:else}
+            <ProjectInspector name={project.name} {text} {voices} {availableKeys} busy={Boolean(pending)}
+                onRename={renameProject} onAdd={() => showVoicePicker = true}
+                {outputBin} onChooseBin={() => showOutputBinPicker = true} onClearBin={() => changeOutputBin(null)}
+                onApply={assignAllVoices} onRemove={removePreferredVoice}
+                instructions={projectInstructions} {instructionText} {instructionActions}
+                {glossary} onGlossary={changeGlossary} onPrimary={makePrimary}
+                languages={selectedLanguages} canAddLanguage={availableLanguages.length > 0}
+                onAddLanguage={() => showLanguagePicker = true} onRemoveLanguage={removeLanguage}
+                canApplyInstruction={events.some(({ type }) => type === 'voiceover')} />
+        {/if}
+    {/snippet}
+
+    {#snippet timelinePane()}
+        {#key media?.url}
+            <SourceTimeline bind:this={timeline} {clip} {media} {display} clock={timelineClock} {frame} {retimeOffset} {text} {platform} {shortcuts}
+                {events} {markers} {snapping} {selected} {selectedMarker} {warnings} {voiceoverDurations} busy={Boolean(pending)}
+                onToggleMarker={() => changeMarkers()} onClearMarkers={() => changeMarkers(true)}
+                canScanScenes={Boolean(media && clock?.count > 1)} onScanScenes={scanSourceScenes}
+                {editorLayout} onTrackHeights={(changes) => onLayoutChange({ ...editorLayout, ...changes })}
+                onToggleSnap={() => onToggleSnapping(!snapping)} onDragStart={() => preview?.pause()}
+                onMovePreview={(target, offset = 0) => movePreview = target === null ? null : { frame: target, retimeOffset: offset }}
+                onSelectMarker={selectMarker} onMoveMarker={moveMarker}
+                onSeek={placePlayhead} onSelect={selectEvent} onDeselect={deselect} onMove={moveEvent} onResize={resizeEvent} />
+        {/key}
+    {/snippet}
+    <EditorWorkspace layout={editorLayout} {onLayoutChange} {text} {eventsPane} {previewPane} {inspectorPane} {timelinePane} />
+</main>
+
+{#if showShortcutHelp}
+    <ShortcutHelpDialog text={aiText.shortcuts} closeLabel={dialogs.close} {platform} {shortcuts}
+        errors={aiText.errors} saveShortcuts={ai?.saveShortcuts} onSaved={onShortcuts}
+        onDismiss={() => showShortcutHelp = false} />
+{/if}
+
+{#if sceneScan}
+    <ProgressDialog bind:this={sceneProgress} caption={text.sceneScan.title} message={text.sceneScan[sceneScan.stage]}
+        value={sceneScan.value} {language}
+        abort={sceneScan.stage === 'save' ? undefined : { label: text.sceneScan.abort, action: () => sceneScan.controller.abort() }} />
+{/if}
+
+{#if showWarning}
+    <StandardDialog kind="question" title={text.changeClip} message={text.changeClipWarning}
+        labels={dialogs} closeOnDim onResult={confirmSourceChange} />
+{:else if showPicker}
+    <SourceClipDialog editorId={project.id} {resolve} {text} closeLabel={dialogs.close}
+        {requestError} onResult={sourcePicked} />
+{:else if showOutputBinPicker}
+    <SourceClipDialog editorId={project.id} {resolve} {text} closeLabel={dialogs.close} binsOnly currentBin={outputBin}
+        {requestError} onResult={finishOutputBin} />
+{:else if showTimelineDialog}
+    <StandardDialog kind="text" title={text.build} textLabel={text.timelineName} labels={dialogs}
+        confirmLabel={timelineRemovals.length ? text.confirmBuildReplace : text.confirmBuild} maxlength={200}
+        disabled={!timelineName.trim() || timelineHistoryLoading || Boolean(timelineHistoryError)} closeOnDim
+        bind:value={timelineName} onResult={finishTimelineDialog}>
+        {#snippet fields()}
+            <label class="build-mode">
+                <span>{text.buildMode}</span>
+                <select bind:value={timelineMode}>
+                    {#each outputModes as mode (mode)}
+                        <option value={mode}>{text.buildModes[mode].title}</option>
+                    {/each}
+                </select>
+            </label>
+            <p class="build-detail">{text.buildModes[timelineMode].detail}</p>
+            {#if timelineHistory.length}
+                <fieldset class="build-previous">
+                    <legend>{text.buildPrevious}</legend>
+                    {#each timelineHistory as previous (previous.id)}
+                        <label>
+                            <input type="checkbox" checked={timelineRemovals.includes(previous.id)}
+                                onchange={(event) => timelineSelection[previous.id] = event.currentTarget.checked}>
+                            <span>{previous.name}</span>
+                        </label>
+                    {/each}
+                </fieldset>
+            {/if}
+        {/snippet}
+    </StandardDialog>
+{:else if showVoicePicker}
+    <VoicePicker api={ai} models={voiceModels} initialModelId={aiOptions?.speechModelId} {language}
+        audioSettings={aiOptions?.audio} text={aiText} closeLabel={dialogs.close} onResult={addPreferredVoice} />
+{:else if instructionEditor}
+    <InstructionEditor entry={instructionEditor.entry} text={instructionText} labels={dialogs}
+        saveLabel={aiText.save} onResult={finishInstructionEditor} />
+{:else if publishInstruction}
+    <StandardDialog kind="question" title={instructionText.publish} message={instructionText.publishQuestion(publishInstruction.name)}
+        labels={dialogs} closeOnDim onResult={finishPublish} />
+{:else if showLanguagePicker}
+    <ProjectLanguagePicker options={availableLanguages} text={text.projectLanguages} labels={dialogs} {language}
+        onResult={finishLanguagePicker} />
+{:else if showTranslations}
+    <VoiceoverTranslationsDialog api={ai} {projects} projectId={project.id} events={narrationEventsInOrder}
+        languages={selectedLanguages} {sourceHashes} {glossary} {recordings} audioSettings={aiOptions?.audio} {language}
+        text={text.narration.translation} audioText={text.narration.generation} errors={narrationErrors} labels={dialogs}
+        generating={Boolean(generation)} onGenerate={startNarration} loadAudio={loadNarrationAudio}
+        onSave={saveNarrationTexts} onDismiss={() => showTranslations = false} />
+{/if}
+
+{#if generation}
+    <VoiceoverGenerationDialog api={projects} projectId={project.id} mode={generation.mode} target={generation.target}
+        events={narrationEventsInOrder} languages={selectedLanguages} {language}
+        text={text.narration.generation} errors={narrationErrors} onDone={finishNarration} />
+{/if}
+
+<style>
+    .build-mode { display: grid; gap: 7px; color: var(--text); font-size: 13px; font-weight: 600; }
+    .build-mode select {
+        width: 100%;
+        min-height: 40px;
+        padding: 8px;
+        border: 1px solid var(--border-strong);
+        border-radius: var(--radius-control);
+        background: var(--canvas);
+        color: var(--text);
+        font: 14px system-ui, sans-serif;
+    }
+    .build-detail { margin: -5px 0 0; color: var(--muted); font-size: 13px; }
+    .build-previous {
+        display: grid;
+        min-width: 0;
+        margin: 0;
+        padding: 9px;
+        gap: 6px;
+        border: 1px solid var(--border);
+        border-radius: var(--radius-control);
+    }
+    .build-previous legend { padding: 0 4px; font-size: 13px; }
+    .build-previous label { display: flex; align-items: start; gap: 6px; cursor: pointer; }
+    .build-previous label span { min-width: 0; overflow-wrap: anywhere; }
+
+    .editor {
+        display: grid;
+        grid-template-rows: auto minmax(0, 1fr);
+        height: 100dvh;
+        overflow: hidden;
+        gap: 10px;
+        padding: 10px clamp(10px, 1.15vw, 22px) 12px;
+    }
+
+
+    .project-heading, .clip-controls {
+        display: flex;
+        align-items: center;
+        min-width: 0;
+        gap: 10px;
+    }
+
+    .editor-header {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) max-content minmax(0, 1fr);
+        align-items: center;
+        gap: 10px;
+        padding-block-end: 10px;
+        border-bottom: 1px solid var(--border);
+    }
+
+    .project-heading .button, .history { flex: none; }
+    .history { display: flex; gap: 4px; padding-inline-start: 10px; border-inline-start: 1px solid var(--border-strong); }
+    .history .button { width: 35px; padding: 0; font-size: 18px; line-height: 1; }
+    .button { min-height: 36px; padding: 5px 11px; font-size: 13px; }
+    .output-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; }
+
+    @media (max-width: 680px) {
+        .editor-header { grid-template-columns: max-content minmax(0, 1fr); }
+        .clip-controls { grid-column: 2; grid-row: 1; justify-self: end; }
+        .output-actions { grid-column: 1 / -1; grid-row: 2; }
+    }
+
+    @media (max-width: 430px) {
+        .project-heading { gap: 6px; }
+        .editor-header .back-text { display: none; }
+    }
+
+    @media (max-height: 520px) {
+        .editor { gap: 6px; padding-block: 6px; }
+        .editor-header { padding-block-end: 6px; gap: 5px 10px; }
+    }
+    @media (max-width: 430px) and (max-height: 520px) {
+        .button { min-height: 28px; }
+    }
+</style>

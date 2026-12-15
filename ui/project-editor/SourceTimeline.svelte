@@ -1,0 +1,751 @@
+<script>
+    import { onMount, tick } from 'svelte';
+    import EditorPanel from './EditorPanel.svelte';
+    import SourceThumbnails from './SourceThumbnails.svelte';
+    import { editOutputZoom, formatFrameDuration, formatFrameTime, rulerTicks, trimSourceRange } from './source-time.mjs';
+    import { eventTracks, eventLabel, markerBox, voiceoverSpan } from './event-layout.mjs';
+    import { shortcutTitle, shortcutAria } from '../shortcuts.mjs';
+    import projectEvents from '../../src/project-event.cjs';
+    import projectMarkers from '../../src/project-markers.cjs';
+    import layoutConfig from '../../src/editor-layout.cjs';
+    import narrationEvents from '../../src/narration-events.cjs';
+    import EventIcon from './EventIcon.svelte';
+    import ActionIcon from '../components/ActionIcon.svelte';
+    import { nearestBoundary, pickSnap, sourceSnapPoints } from './timeline-snapping.mjs';
+
+    const { shiftedFrame, hasSourceRange, sourceRangeLimits, canOffsetEvent } = projectEvents;
+    const { freezeLimits } = narrationEvents;
+    const { shiftedMarkerFrame } = projectMarkers;
+
+    let {
+        clip, media, display, clock, frame, text, platform, shortcuts, onSeek, events, selected, onSelect, onDeselect, onMove, onResize, busy,
+        onDragStart, onMovePreview, warnings, voiceoverDurations, markers, snapping, onToggleMarker, onClearMarkers, onToggleSnap,
+        editorLayout, onTrackHeights, canScanScenes, onScanScenes, selectedMarker, onSelectMarker, onMoveMarker, retimeOffset = 0,
+    } = $props();
+    let viewport;
+    let ruler;
+    const trackGap = 8;
+    let labels;
+    let labelsWidth = $state(0);
+    let viewportWidth = $state(0);
+    let gutter = $derived(labelsWidth + trackGap);
+    let width = $derived(Math.max(0, viewportWidth - gutter));
+    let scrollLeft = $state(0);
+    let scale = $state(1);
+    let position = $derived(clock ? clock.position(frame, retimeOffset) / clock.duration : 0);
+    let timelineWidth = $derived(width * scale);
+    const { trackHeight, trackHeights } = layoutConfig;
+    const recordingTrackHeight = $derived(trackHeight('recordingTrackHeight', editorLayout.recordingTrackHeight));
+    const eventLaneHeight = $derived(trackHeight('eventLaneHeight', editorLayout.eventLaneHeight));
+    let ticks = $derived(clock && timelineWidth ? rulerTicks(clock.duration, timelineWidth,
+        (scrollLeft - 70) / timelineWidth * clock.duration, (scrollLeft + width + 70) / timelineWidth * clock.duration) : []);
+    let secondTicks = $derived(ticks.filter((tick) => tick.second));
+    let tracks = $derived(eventTracks(events, clock, timelineWidth, voiceoverDurations));
+    const retimes = $derived(clock?.picture ? events.filter((event) => clock.picture.ranges.has(event.id)) : []);
+    const timeLabel = $derived(clock?.picture ? text.outputTime : text.sourceTime);
+    const visibleMarkers = $derived(clock ? markers.filter(({ frame }) => frame < clock.count) : []);
+    const snapPoints = $derived(sourceSnapPoints(clock, visibleMarkers, events, voiceoverDurations));
+    let snapGuide = $state(null);
+    let heldSnapKey;
+    let gesture = $state.raw(null);
+    let dragPreview = $state.raw(null);
+    let durationFeedback = $state.raw(null);
+    let keyboardPreview = $state.raw(null);
+    let positionPreview = $derived(dragPreview ?? keyboardPreview);
+    let previewFrame = $derived(positionPreview?.frame ?? frame);
+    let previewPosition = $derived(clock ? clock.position(previewFrame, positionPreview?.retimeOffset ?? (positionPreview ? 0 : retimeOffset)) / clock.duration : 0);
+    let headTime = $derived(clock?.picture ? formatFrameDuration(previewPosition * clock.duration, clock.fps) || '00:00.000'
+        : formatFrameTime(clock, previewFrame));
+    let autoscroll;
+    let wheelResize;
+
+    export function isDraggingEvent() {
+        return Boolean(gesture || dragPreview);
+    }
+
+    export function holdSnap(key) {
+        if (heldSnapKey) return;
+        heldSnapKey = key;
+        if (gesture && clock) updatePointer();
+    }
+
+    export function releaseSnap(key) {
+        if (!heldSnapKey || (key && key !== heldSnapKey)) return;
+        heldSnapKey = undefined;
+        if (gesture && clock) updatePointer();
+    }
+
+    export function showKeyboardPosition(frame, id, retimeOffset) {
+        keyboardPreview = { frame, id, retimeOffset };
+        void reveal();
+    }
+
+    export function clearKeyboardPosition() {
+        keyboardPreview = null;
+    }
+
+    function resizeTracks(event) {
+        const field = event.target.closest('[data-track-height]')?.dataset.trackHeight;
+        if (!field || event.ctrlKey || event.metaKey || Math.abs(event.deltaX) > Math.abs(event.deltaY)
+            || !event.deltaY) return;
+        event.preventDefault();
+        const direction = Math.sign(event.deltaY);
+        if (wheelResize?.field !== field || wheelResize.direction !== direction || event.timeStamp - wheelResize.last > 200) {
+            wheelResize = { field, direction, remainder: 0 };
+        }
+        wheelResize.last = event.timeStamp;
+        const multiplier = event.deltaMode === 1 ? 18 : event.deltaMode === 2 ? 72 : 1;
+        wheelResize.remainder += Math.min(96, Math.abs(event.deltaY) * multiplier);
+        const steps = Math.floor(wheelResize.remainder / 18);
+        if (!steps) return;
+        wheelResize.remainder %= 18;
+        const current = field === 'recordingTrackHeight' ? recordingTrackHeight : eventLaneHeight;
+        const next = trackHeight(field, current - direction * steps * trackHeights[field].step);
+        if (next !== current) onTrackHeights({ [field]: next });
+    }
+
+    onMount(() => {
+        let resizeFrame;
+        const observer = new ResizeObserver(() => {
+            cancelAnimationFrame(resizeFrame);
+            resizeFrame = requestAnimationFrame(() => {
+                const scrollbar = viewport.offsetWidth - viewport.clientWidth;
+                viewportWidth = viewport.getBoundingClientRect().width - scrollbar;
+                labelsWidth = labels.getBoundingClientRect().width;
+            });
+        });
+        observer.observe(viewport);
+        observer.observe(labels);
+        labels.addEventListener('wheel', resizeTracks, { passive: false });
+        return () => {
+            observer.disconnect();
+            labels.removeEventListener('wheel', resizeTracks);
+            cancelAnimationFrame(resizeFrame);
+            cancelAnimationFrame(autoscroll);
+            onMovePreview(null);
+        };
+    });
+
+    export async function zoom(action) {
+        if (!clock || !viewport) return;
+        const next = action === 'zoomFit' ? 1 : action === 'zoomIn' ? Math.min(32, scale * 2) : Math.max(1, scale / 2);
+        if (next === scale) return;
+        const total = viewport.scrollWidth - gutter;
+        if (total <= 0) return;
+        const left = viewport.scrollLeft;
+        const view = width;
+        const playheadX = position * total;
+        const anchorX = playheadX >= left && playheadX <= left + view ? playheadX - left : view / 2;
+        const anchor = (left + anchorX) / total;
+        scale = next;
+        await tick();
+        viewport.scrollLeft = scale === 1 ? 0 : anchor * (viewport.scrollWidth - gutter) - anchorX;
+    }
+
+    export async function reveal() {
+        await tick();
+        if (!viewport || !clock) return;
+        const pixel = previewPosition * timelineWidth;
+        const margin = 12;
+        if (pixel < viewport.scrollLeft + margin) viewport.scrollLeft = pixel - margin;
+        else if (pixel > viewport.scrollLeft + width - margin) {
+            viewport.scrollLeft = pixel - width + margin;
+        }
+    }
+
+    function pointerTime() {
+        const bounds = ruler.getBoundingClientRect();
+        const x = gesture.x - gesture.offset;
+        const fraction = Math.min(1, Math.max(0, (x - bounds.left) / bounds.width));
+        return fraction * clock.duration;
+    }
+
+    function snap(anchors, resolve) {
+        const active = snapping !== Boolean(heldSnapKey);
+        gesture.snap = active ? pickSnap(snapPoints, anchors, timelineWidth / clock.duration, gesture.snap, gesture.item?.id, resolve) : null;
+        snapGuide = gesture.snap?.time ?? null;
+        return gesture.snap?.value;
+    }
+
+    function snappedTrim(time) {
+        const { edge, item, limits } = gesture;
+        return snap([{ edge, time }], (side, target) => {
+            const trim = trimSourceRange(clock, item, side, target, false, limits);
+            if (side === 'start' && trim.frame === clock.nearestFrame(target)) return trim;
+            if (side === 'end' && trim.frame + trim.durationFrames === nearestBoundary(clock, target)) return trim;
+        });
+    }
+
+    function snappedMove(time) {
+        const event = gesture.item;
+        const anchors = [{ edge: 'start', time }];
+        const voiceDuration = event.type === 'voiceover' ? voiceoverDurations.get(event.id) : 0;
+        const durationFrames = hasSourceRange(event) ? event.durationFrames : 0;
+        if (durationFrames) {
+            const start = clock.nearestFrame(time);
+            const duration = clock.boundary(start + durationFrames) - clock.position(start);
+            anchors.push({ edge: 'end', time: time + duration });
+        } else if (voiceDuration) {
+            anchors.push({ edge: 'end', time: time + voiceDuration });
+        }
+        return snap(anchors, (edge, target) => {
+            const anchor = clock.nearestAnchor(edge === 'start' || durationFrames ? target : target - voiceDuration);
+            const frame = edge === 'end' && durationFrames ? nearestBoundary(clock, target) - durationFrames : anchor.frame;
+            if (edge === 'end' && voiceDuration && target < voiceDuration) return null;
+            if (moveTarget(frame) === frame) return { frame, retimeOffset: !gesture.marker && canOffsetEvent(event) ? anchor.retimeOffset : 0 };
+        });
+    }
+
+    function moveTarget(frame) {
+        return gesture.marker ? shiftedMarkerFrame(gesture.item, frame, clock.count, markers)
+            : shiftedFrame(gesture.item, frame, clock.count, events);
+    }
+
+    function updatePointer() {
+        const time = pointerTime();
+        if (gesture.item) {
+            if (!dragPreview && Math.abs(gesture.x - gesture.startX) < 3) return;
+            if (!dragPreview) onDragStart();
+            const event = gesture.item;
+            if (event.type === 'zoom' && clock.picture) {
+                const edge = gesture.edge;
+                const duration = event.durationFrames / clock.fps;
+                const anchors = edge ? [{ edge, time }] : [{ edge: 'start', time }, { edge: 'end', time: time + duration }];
+                const snapZoom = snap(anchors, (side, target) => {
+                    const edit = editOutputZoom(clock, events, event, !edge && side === 'end' ? target - duration : target, edge);
+                    const position = clock.position(edit.frame, edit.retimeOffset) + (side === 'end' ? edit.durationFrames / clock.fps : 0);
+                    return Math.abs(position - target) <= .51 / clock.fps ? edit : null;
+                });
+                let position = time;
+                if (gesture.shift) {
+                    if (edge === 'start') {
+                        const end = clock.eventEnd(event);
+                        position = end - Math.max(1, Math.round(end - time));
+                    } else if (edge === 'end') {
+                        const start = clock.eventPosition(event);
+                        position = start + Math.max(1, Math.round(time - start));
+                    } else position = Math.round(time);
+                }
+                const edit = snapZoom ?? editOutputZoom(clock, events, event, position, edge);
+                if (dragPreview?.frame !== edit.frame || dragPreview?.retimeOffset !== edit.retimeOffset
+                    || dragPreview?.durationFrames !== edit.durationFrames) {
+                    dragPreview = { id: event.id, ...edit };
+                    onMovePreview(edit.frame, edit.retimeOffset);
+                }
+                if (edge) durationFeedback = { left: Math.max(4, Math.min(window.innerWidth - 104, gesture.x + 12)),
+                    top: Math.max(4, gesture.y - 32), seconds: edit.durationFrames / clock.fps };
+                return;
+            }
+            if (gesture.edge) {
+                let trim;
+                let seconds;
+                if (event.type === 'freeze') {
+                    const start = clock.eventPosition(event);
+                    const target = snap([{ edge: 'end', time }], (_edge, target) => target > start ? target : undefined) ?? time;
+                    const length = gesture.shift ? Math.round(target - start) : Math.round((target - start) * clock.fps) / clock.fps;
+                    const durationMs = Math.max(freezeLimits.min, Math.min(freezeLimits.max, Math.round(length * 1000)));
+                    trim = { frame: event.frame, durationMs };
+                    seconds = durationMs / 1000;
+                } else {
+                    trim = snappedTrim(time) ?? trimSourceRange(clock, event, gesture.edge, time, gesture.shift, gesture.limits);
+                    seconds = clock.boundary(trim.frame + trim.durationFrames) - clock.position(trim.frame);
+                }
+                if (dragPreview?.frame !== trim.frame || dragPreview?.durationFrames !== trim.durationFrames || dragPreview?.durationMs !== trim.durationMs) {
+                    dragPreview = { id: event.id, ...trim };
+                    onMovePreview(trim.frame);
+                }
+                const left = Math.max(4, Math.min(window.innerWidth - 104, gesture.x + 12));
+                const top = Math.max(4, gesture.y - 32);
+                durationFeedback = { left, top, seconds };
+            } else {
+                const position = gesture.shift ? Math.round(time) : time;
+                const anchor = snappedMove(time) ?? clock.nearestAnchor(position);
+                const frame = moveTarget(anchor.frame);
+                const offset = frame === anchor.frame && !gesture.marker && canOffsetEvent(event) ? anchor.retimeOffset : 0;
+                if (dragPreview?.frame !== frame || dragPreview?.retimeOffset !== offset) {
+                    dragPreview = { id: event.id, frame, retimeOffset: offset };
+                    onMovePreview(frame, offset);
+                }
+            }
+        } else {
+            if (Math.abs(gesture.x - gesture.startX) >= 3) gesture.dragging = true;
+            const snapped = gesture.dragging && snap([{ edge: 'start', time }], (_edge, target) => clock.nearestAnchor(target));
+            const anchor = snapped || (gesture.shift ? clock.nearestAnchor(Math.round(time)) : clock.anchorAt(time));
+            onSeek(anchor.frame, false, anchor.retimeOffset);
+        }
+    }
+
+    function followPointer() {
+        if (!gesture || !clock) return;
+        const box = viewport.getBoundingClientRect();
+        const left = gesture.x - box.left - gutter;
+        const right = box.right - gesture.x;
+        const edge = 25;
+        const delta = left < edge ? -Math.min(18, (edge - left) / 2)
+            : right < edge ? Math.min(18, (edge - right) / 2) : 0;
+        const previous = viewport.scrollLeft;
+        if (delta && (!gesture.item || dragPreview)) viewport.scrollLeft += delta;
+        if (gesture.moved || viewport.scrollLeft !== previous) {
+            gesture.moved = false;
+            updatePointer();
+        }
+        autoscroll = requestAnimationFrame(followPointer);
+    }
+
+    function start(event) {
+        if (!clock || gesture || dragPreview || !event.isPrimary || event.button !== 0) return;
+        event.preventDefault();
+        ruler.focus({ preventScroll: true });
+        const bounds = ruler.getBoundingClientRect();
+        const offset = event.target.closest('.playhead-handle') ? event.clientX - (bounds.left + previewPosition * bounds.width) : 0;
+        gesture = { id: event.pointerId, x: event.clientX, startX: event.clientX, offset, shift: event.shiftKey };
+        viewport.setPointerCapture(gesture.id);
+        updatePointer();
+        autoscroll = requestAnimationFrame(followPointer);
+    }
+
+    function startItem(event, item, position, marker = false) {
+        if (!clock || gesture || dragPreview || !event.isPrimary || event.button !== 0) return;
+        if (busy) {
+            (marker ? onSelectMarker : onSelect)(item, false);
+            return;
+        }
+        event.preventDefault();
+        event.currentTarget.focus({ preventScroll: true });
+        const bounds = ruler.getBoundingClientRect();
+        const edge = (hasSourceRange(item) || item.type === 'freeze') ? event.target.closest('.duration-handle')?.dataset.edge : undefined;
+        const limits = edge && item.type !== 'freeze' && !(item.type === 'zoom' && clock.picture)
+            ? sourceRangeLimits(item, events, clock.count) : undefined;
+        if (limits && limits.maxDuration < 1) return;
+        const ratio = edge === 'end' ? clock.eventEnd(item) / clock.duration : position;
+        const offset = event.clientX - (bounds.left + ratio * bounds.width);
+        gesture = { id: event.pointerId, x: event.clientX, y: event.clientY, startX: event.clientX, offset,
+            item, marker, edge, limits, shift: event.shiftKey };
+        viewport.setPointerCapture(gesture.id);
+        autoscroll = requestAnimationFrame(followPointer);
+    }
+
+    function move(event) {
+        if (!clock || event.pointerId !== gesture?.id) return;
+        if (gesture.x === event.clientX && (!gesture.edge || gesture.y === event.clientY) && gesture.shift === event.shiftKey) return;
+        gesture.x = event.clientX;
+        gesture.y = event.clientY;
+        gesture.shift = event.shiftKey;
+        gesture.moved = true;
+    }
+
+    function updateShift(event) {
+        if (!gesture || event.key !== 'Shift' || gesture.shift === event.shiftKey) return;
+        gesture.shift = event.shiftKey;
+        if (clock) updatePointer();
+    }
+
+    async function stop(event, commit = false) {
+        if (event.pointerId !== gesture?.id) return;
+        event.stopPropagation();
+        const { item: original, marker } = gesture;
+        if (commit && clock) {
+            move(event);
+            updatePointer();
+        }
+        const target = dragPreview;
+        gesture = undefined;
+        snapGuide = null;
+        durationFeedback = null;
+        cancelAnimationFrame(autoscroll);
+        try {
+            if (commit && original) {
+                if (!target) (marker ? onSelectMarker : onSelect)(original, false);
+                else if (marker) await onMoveMarker(original, target.frame);
+                else if (target.durationFrames !== undefined) await onResize(original, { frame: target.frame, durationFrames: target.durationFrames,
+                    ...(target.retimeOffset !== undefined ? { retimeOffset: target.retimeOffset || undefined } : {}) });
+                else if (target.durationMs !== undefined) await onResize(original, { durationMs: target.durationMs });
+                else await onMove(original, target.frame, target.retimeOffset);
+            }
+        } finally {
+            dragPreview = null;
+            if (target?.frame !== undefined) onMovePreview(null);
+        }
+    }
+
+    function deselectFromBackground(event) {
+        if (event.button === 0 && !event.target.closest('button, .ruler')) onDeselect();
+    }
+</script>
+
+<svelte:window onkeydown={updateShift} onkeyup={updateShift} onblur={() => releaseSnap()} />
+
+<EditorPanel title={text.timeline}>
+    {#snippet actions()}
+        <div class="zoom" role="group" aria-label={text.timelineTools}>
+            <button type="button" class="button secondary mode" aria-pressed={snapping} disabled={!clock}
+                aria-label={text.snapMode} title={shortcutTitle(text.snapMode, 'toggleSnap', platform, shortcuts)}
+                aria-keyshortcuts={shortcutAria('toggleSnap', platform, shortcuts)} onclick={onToggleSnap}>
+                <ActionIcon type="magnet" />
+            </button>
+            <span class="tool-divider" aria-hidden="true"></span>
+            <button type="button" class="button secondary mode" aria-pressed={markers.some((marker) => marker.frame === frame)} disabled={!clock || busy}
+                aria-label={text.timelineMarker} title={shortcutTitle(text.timelineMarker, 'toggleMarker', platform, shortcuts)}
+                aria-keyshortcuts={shortcutAria('toggleMarker', platform, shortcuts)} onclick={onToggleMarker}>
+                <ActionIcon type="marker" />
+            </button>
+            <button type="button" class="button secondary mode" disabled={!markers.length || busy}
+                aria-label={text.clearTimelineMarkers} title={text.clearTimelineMarkers} onclick={onClearMarkers}>
+                <ActionIcon type="trash" />
+            </button>
+            <button type="button" class="button secondary mode" disabled={!canScanScenes || busy}
+                aria-label={text.sceneScan.title} title={text.sceneScan.title} onclick={onScanScenes}>
+                <ActionIcon type="scene-scan" />
+            </button>
+            <span class="tool-divider" aria-hidden="true"></span>
+            <button type="button" class="button secondary" disabled={!clock || scale <= 1}
+                aria-label={text.zoomOut} title={shortcutTitle(text.zoomOut, 'zoomOut', platform, shortcuts)}
+                aria-keyshortcuts={shortcutAria('zoomOut', platform, shortcuts)}
+                onclick={() => zoom('zoomOut')}>−</button>
+            <button type="button" class="button secondary" disabled={!clock || scale >= 32}
+                aria-label={text.zoomIn} title={shortcutTitle(text.zoomIn, 'zoomIn', platform, shortcuts)}
+                aria-keyshortcuts={shortcutAria('zoomIn', platform, shortcuts)}
+                onclick={() => zoom('zoomIn')}>+</button>
+            <button type="button" class="button secondary" disabled={!clock || scale === 1}
+                title={shortcutTitle(text.zoomFit, 'zoomFit', platform, shortcuts)}
+                aria-keyshortcuts={shortcutAria('zoomFit', platform, shortcuts)}
+                onclick={() => zoom('zoomFit')}>{text.zoomFitShort}</button>
+        </div>
+    {/snippet}
+    <div class="timeline-viewport" class:scrubbing={gesture && !gesture.item} role="group" aria-label={text.timeline}
+        bind:this={viewport} onscroll={(event) => scrollLeft = event.currentTarget.scrollLeft}
+        onpointermove={move} onpointerup={(event) => {
+            if (!gesture) deselectFromBackground(event);
+            void stop(event, true);
+        }} onpointercancel={stop} onlostpointercapture={stop}>
+        <div class="timeline" style:--recording-height={`${recordingTrackHeight}px`} style:--event-height={`${eventLaneHeight}px`}
+            style:--track-gap={`${trackGap}px`} style:width={width ? `${timelineWidth + gutter}px` : '100%'}>
+            <div class="time-strip">
+                <span class="time-label">{timeLabel}</span>
+                <div class="ruler-area">
+                  <div class="ruler" bind:this={ruler} class:interactive={clock}
+                    role="slider" tabindex={clock ? 0 : -1} aria-label={timeLabel}
+                    aria-disabled={!clock} aria-valuemin="0" aria-valuemax={clock ? (clock.picture?.duration ?? clock.count) - 1 : 0}
+                    aria-valuenow={clock?.picture ? Math.round(previewPosition * clock.picture.duration) : previewFrame} aria-valuetext={headTime}
+                    onpointerdown={start}>
+                    <div class="ruler-ticks" aria-hidden="true">
+                        {#each ticks as tick (tick.time)}
+                            <span class="tick" class:second={tick.second} class:major={tick.label}
+                                style:left={`${tick.time / clock.duration * 100}%`}>{tick.label}</span>
+                        {/each}
+                        {#if !clock}<span class="tick major">00:00</span>{/if}
+                    </div>
+                    {#if clock}
+                        <span class="playhead-handle" aria-hidden="true" style:left={`${previewPosition * 100}%`}></span>
+                    {/if}
+                  </div>
+                  {#if visibleMarkers.length}
+                    <div class="ruler-marker-layer" role="group" aria-label={text.markerTrack}>
+                      <div class="ruler-marker-track">
+                        {#each visibleMarkers as marker (marker.id)}
+                            {@const moving = positionPreview?.id === marker.id}
+                            {@const picked = moving || selectedMarker?.id === marker.id}
+                            {@const markerFrame = moving ? previewFrame : marker.frame}
+                            {@const position = clock.position(marker.frame) / clock.duration}
+                            {@const note = marker.note.trim()}
+                            {@const label = `${text.markerTitle} · ${text.eventFrame(markerFrame + 1)}${note ? ` · ${note}` : ''}`}
+                            <button type="button" class="ruler-marker" class:highlighted={marker.highlighted}
+                                aria-pressed={picked} title={label} aria-label={label}
+                                style:left={`${(moving ? previewPosition : position) * 100}%`}
+                                onpointerdown={(event) => startItem(event, marker, position, true)}
+                                onclick={(event) => { if (event.detail === 0) onSelectMarker(marker); }}>
+                                <svg viewBox="0 0 20 20" aria-hidden="true">
+                                    <path d="M5 2.5h10a1.5 1.5 0 0 1 1.5 1.5v9a1.6 1.6 0 0 1-.7 1.3l-5 3.2a1.5 1.5 0 0 1-1.6 0l-5-3.2a1.6 1.6 0 0 1-.7-1.3V4A1.5 1.5 0 0 1 5 2.5Z" />
+                                    {#if note}<path class="note-lines" d="M7.5 7h5m-5 3h3" />{/if}
+                                </svg>
+                            </button>
+                        {/each}
+                      </div>
+                    </div>
+                  {/if}
+                </div>
+            </div>
+            <div class="track-labels" bind:this={labels}>
+                <span class="track-label" data-track-height="recordingTrackHeight" title={text.resizeRecordingTrack}>{text.recording}</span>
+                {#if tracks.length}
+                    <div class="track-group-labels" data-track-height="eventLaneHeight" title={text.resizeEventTracks}>
+                        {#each tracks as group (group.track)}
+                            <span class="track-label" style:min-height={`${group.lanes * eventLaneHeight + 4}px`}>
+                                {text.eventTracks[group.track] ?? group.track}
+                            </span>
+                        {/each}
+                    </div>
+                {/if}
+            </div>
+            <div class="timeline-content">
+                <div class="track" class:has-clip={clip}>
+                    {#if media && clock && display}
+                        <SourceThumbnails url={media.url} {clock} pixels={timelineWidth} {scrollLeft} {width}
+                            rowHeight={recordingTrackHeight} {display} />
+                    {/if}
+                    {#each retimes as event (event.id)}
+                        {@const start = clock.eventPosition(event)}
+                        {@const length = clock.eventEnd(event) - start}
+                        <div class="retime-region" data-type={event.type} role="img" aria-label={text.eventTypes[event.type]}
+                            style:left={`${start / clock.duration * 100}%`} style:width={`${length / clock.duration * 100}%`}
+                            title={`${text.eventTypes[event.type]} · ${text.durationValue(length)}`}>
+                            <span><EventIcon type={event.type === 'slowdown' ? 'turtle' : 'freeze'} size={20} /></span>
+                        </div>
+                    {/each}
+                </div>
+                {#if tracks.length}
+                    <div class="track-groups">
+                        {#each tracks as group (group.track)}
+                            <div class="track marker-track" role="group" aria-label={text.eventTracks[group.track] ?? group.track}
+                                style:min-height={`${group.lanes * eventLaneHeight + 4}px`}>
+                                {#each group.markers as marker (marker.event.id)}
+                                    {@const moving = positionPreview?.id === marker.event.id}
+                                    {@const picked = positionPreview ? moving : selected?.id === marker.event.id}
+                                    {@const durationDraft = moving ? dragPreview?.durationFrames : undefined}
+                                    {@const freezeDraft = moving ? dragPreview?.durationMs : undefined}
+                                    {@const markerPosition = moving ? previewPosition : marker.position}
+                                    {@const voiceDuration = marker.voiceoverDuration}
+                                    {@const span = freezeDraft !== undefined ? voiceoverSpan(freezeDraft / 1000, markerPosition, clock, timelineWidth)
+                                        : voiceDuration && moving ? voiceoverSpan(voiceDuration, markerPosition, clock, timelineWidth)
+                                        : durationDraft === undefined ? marker.span
+                                            : moving && marker.event.type === 'zoom' && clock.picture
+                                                ? voiceoverSpan(durationDraft / clock.fps, markerPosition, clock, timelineWidth)
+                                                : (clock.boundary(previewFrame + durationDraft) / clock.duration - markerPosition) * timelineWidth}
+                                    {@const overflow = voiceDuration > 0 && markerPosition * clock.duration + voiceDuration > clock.duration + 1e-8}
+                                    {@const box = markerBox(markerPosition, span, timelineWidth)}
+                                    {@const warning = warnings.get(marker.event.id)}
+                                    {@const invalid = Boolean(warning)}
+                                    {@const details = voiceDuration ? ` · ${text.durationValue(voiceDuration)}${overflow ? ` · ${text.voiceoverPastSource}` : ''}` : ''}
+                                    {@const label = `${eventLabel(marker.event, text)} · ${text.eventFrame((moving ? previewFrame : marker.event.frame) + 1)}${details}${warning ? ` · ${warning}` : ''}`}
+                                    <button type="button" class="event-marker" data-type={marker.event.type} class:chosen={picked} class:invalid
+                                        class:interval={span > 0}
+                                        style:left={`${box.left}px`} style:width={`${box.width}px`}
+                                        style:top={`${marker.lane * eventLaneHeight + 2}px`} title={label} aria-label={label}
+                                        aria-pressed={picked}
+                                        onpointerdown={(event) => startItem(event, marker.event, marker.position)}
+                                        onclick={(event) => { if (event.detail === 0) onSelect(marker.event); }}>
+                                        {#if span > 0}
+                                            <span class="interval-line" class:voice-range={voiceDuration > 0} class:overflow aria-hidden="true"
+                                                style:inset-inline-start={voiceDuration ? `${markerPosition * timelineWidth - box.left - 1}px` : undefined}
+                                                style:width={voiceDuration ? `${span}px` : undefined}></span>
+                                        {:else if marker.event.type === 'click' || marker.event.type === 'freeze'}
+                                            <span class="event-glyph" aria-hidden="true"></span>
+                                        {:else}
+                                            <span class="marker-icon"><EventIcon type={marker.event.type} size={22} /></span>
+                                        {/if}
+                                        {#if invalid}<span class="voice-alert" aria-hidden="true">!</span>{/if}
+                                        {#if hasSourceRange(marker.event) || (marker.event.type === 'freeze' && clock.picture)}
+                                            {#if hasSourceRange(marker.event)}
+                                                <span class="duration-handle" data-edge="start" aria-hidden="true" title={text.resizeStart}></span>
+                                            {/if}
+                                            <span class="duration-handle" data-edge="end" aria-hidden="true" title={text.resizeEnd}></span>
+                                        {/if}
+                                    </button>
+                                {/each}
+                            </div>
+                        {/each}
+                    </div>
+                {/if}
+                {#if clock}
+                    {#if snapGuide !== null}
+                        <div class="snap-guide" aria-hidden="true" style:left={`${snapGuide / clock.duration * 100}%`}></div>
+                    {/if}
+                    <div class="second-lines" aria-hidden="true">
+                        {#each secondTicks as tick (tick.time)}
+                            <span style:left={`${tick.time / clock.duration * 100}%`}></span>
+                        {/each}
+                    </div>
+                    <div class="playhead" aria-hidden="true" style:left={`${position * 100}%`}
+                        style:transform={positionPreview ? `translateX(${(previewPosition - position) * width * scale}px)` : undefined}></div>
+                {/if}
+            </div>
+        </div>
+    </div>
+</EditorPanel>
+
+{#if durationFeedback}
+    <output class="drag-value duration-feedback" aria-hidden="true"
+        style:left={`${durationFeedback.left}px`} style:top={`${durationFeedback.top}px`}>
+        {text.durationValue(durationFeedback.seconds)}
+    </output>
+{/if}
+
+<style>
+    .duration-feedback { position: fixed; z-index: 3; white-space: nowrap; font-size: 12px; font-weight: 650; }
+    .zoom { display: flex; align-items: center; gap: 4px; }
+    .zoom .button { min-height: 27px; min-width: 29px; padding: 2px 7px; font-size: 12px; }
+    .zoom .mode { padding-inline: 5px; }
+    .zoom .mode[aria-pressed='true'] { color: var(--accent-text); border-color: var(--accent-text); background: var(--selection); }
+    .tool-divider { height: 23px; margin-inline: 3px; border-inline-start: 1px solid var(--border-strong); }
+    .timeline {
+        --scrub-cursor: ew-resize;
+        --ruler-height: 50px;
+        --row-gap: 6px;
+        display: grid;
+        grid-template-columns: max-content minmax(0, 1fr);
+        gap: var(--row-gap) var(--track-gap);
+        font-size: 12px;
+    }
+    .time-strip {
+        position: sticky;
+        inset-block-start: 0;
+        z-index: 5;
+        grid-column: 1 / -1;
+        display: grid;
+        grid-template-columns: subgrid;
+        min-height: var(--ruler-height);
+        background: var(--surface);
+        box-shadow: 0 var(--row-gap) var(--surface);
+    }
+    .track-labels, .timeline-content { display: grid; grid-template-rows: var(--recording-height) auto; gap: var(--row-gap); min-width: 0; }
+    .track-group-labels, .track-groups { display: grid; grid-auto-rows: max-content; gap: 4px; }
+    .track-labels, .time-label { position: sticky; inset-inline-start: 0; background: var(--surface); box-shadow: var(--track-gap) 0 var(--surface); }
+    .track-labels { z-index: 4; }
+    .track-label, .track { display: flex; align-items: center; border: 1px solid var(--border); border-radius: 6px; background: var(--canvas); }
+    .time-label, .track-label { padding-inline: 8px; }
+    .time-label { z-index: 1; display: flex; align-items: center; color: var(--muted); }
+    .timeline-viewport { height: 100%; overflow: auto; overscroll-behavior: contain; }
+    .timeline-content { position: relative; }
+    .ruler-area { position: relative; min-width: 0; }
+    .ruler {
+        position: relative;
+        min-width: 0;
+        height: 100%;
+        border-bottom: 1px solid var(--border-strong);
+        font-variant-numeric: tabular-nums;
+        touch-action: none;
+        user-select: none;
+    }
+    .ruler.interactive { cursor: crosshair; }
+    .playhead-handle, .timeline-viewport.scrubbing, .scrubbing .ruler.interactive { cursor: var(--scrub-cursor); }
+    .playhead-handle { position: absolute; inset-block: 0; width: 14px; transform: translateX(-50%); }
+    .playhead-handle::before, .playhead-handle::after { position: absolute; pointer-events: none; content: ''; }
+    .playhead-handle::before {
+        left: 50%;
+        transform: translateX(-50%);
+        bottom: 4px;
+        border: 6px solid transparent;
+        border-top: 8px solid var(--accent-text);
+        border-bottom: 0;
+    }
+    .playhead-handle::after {
+        left: 50%;
+        transform: translateX(-50%);
+        bottom: calc(-1px - var(--row-gap));
+        width: 2px;
+        height: calc(12px + var(--row-gap));
+        background: var(--accent-text);
+    }
+    .ruler:focus-visible { outline: none; border-bottom-color: var(--accent-text); }
+    .ruler-ticks { position: absolute; inset: 22px 0 0; overflow: hidden; pointer-events: none; }
+    .ruler-marker-layer {
+        position: absolute;
+        z-index: 2;
+        inset: -4px 0 auto -12px;
+        height: 30px;
+        overflow: clip;
+        pointer-events: none;
+    }
+    .ruler-marker-track { position: absolute; inset: 4px 0 4px 12px; }
+    .ruler-marker {
+        position: absolute;
+        top: 0;
+        display: grid;
+        place-items: center;
+        width: 22px;
+        height: 22px;
+        padding: 0;
+        border: 1px solid transparent;
+        border-radius: 6px;
+        transform: translateX(-50%);
+        background: transparent;
+        color: var(--accent-text);
+        cursor: var(--scrub-cursor);
+        pointer-events: auto;
+        touch-action: none;
+    }
+    .ruler-marker.highlighted { color: var(--warning-text); }
+    .ruler-marker:hover, .ruler-marker:focus-visible { z-index: 1; background: var(--selection); }
+    .ruler-marker[aria-pressed='true'] { z-index: 2; border-color: currentColor; background: var(--selection); }
+    .ruler-marker svg { width: 18px; height: 18px; fill: currentColor; }
+    .ruler-marker .note-lines { fill: none; stroke: var(--canvas); stroke-width: 1.5; stroke-linecap: round; }
+    .tick { position: absolute; inset-block: 0; padding-inline-start: 4px; white-space: nowrap; color: var(--muted); pointer-events: none; }
+    .tick::after { position: absolute; bottom: 0; left: 0; height: 4px; border-left: 1px solid var(--border-strong); content: ''; }
+    .tick.second::after { height: 7px; }
+    .tick.major::after { height: 9px; }
+    .second-lines { position: absolute; inset: 0; z-index: 2; overflow: hidden; pointer-events: none; }
+    .second-lines span { position: absolute; inset-block: 0; width: 1px; background: var(--timeline-second-line); }
+    .snap-guide { position: absolute; inset-block: 0; z-index: 3; border-inline-start: 1px dashed var(--accent-text); pointer-events: none; }
+    .track { min-width: 0; }
+    .has-clip { position: relative; overflow: hidden; border-color: var(--accent-text); background-color: var(--selection); }
+    .retime-region {
+        position: absolute; z-index: 1; inset-block: 0; min-width: 1px; overflow: hidden;
+        display: grid; place-items: center; color: var(--event-color); pointer-events: none;
+        border-inline: 1px solid color-mix(in srgb, currentColor 82%, transparent);
+        background: color-mix(in srgb, currentColor 23%, transparent);
+    }
+    .retime-region span {
+        display: grid; place-items: center; width: 28px; height: 28px; border-radius: 50%;
+        background: var(--surface); border: 1px solid currentColor;
+    }
+    .marker-track { display: block; position: relative; overflow: hidden; }
+    .event-marker {
+        position: absolute;
+        display: grid;
+        place-items: center;
+        height: calc(var(--event-height) - 4px);
+        padding: 0;
+        border: 1px solid transparent;
+        border-radius: 5px;
+        background: transparent;
+        color: var(--event-color, var(--accent-text));
+        cursor: var(--scrub-cursor);
+        touch-action: none;
+    }
+    .event-marker:hover, .event-marker:focus-visible { background: var(--selection); }
+    .event-marker.chosen { border-color: currentColor; background: var(--selection); z-index: 1; }
+    .event-marker.invalid { color: var(--error-text); }
+    .voice-alert { position: absolute; top: 3px; right: 4px; font-size: 11px; font-weight: 750; pointer-events: none; }
+    .event-marker .event-glyph { width: 20px; height: 20px; }
+    .event-marker[data-type='freeze'] .event-glyph { border-radius: 2px; background: currentColor; transform: rotate(45deg) scale(.8); }
+    .marker-icon { display: grid; place-items: center; pointer-events: none; }
+    .interval-line {
+        position: absolute;
+        inset-inline: 7px;
+        top: 50%;
+        height: 4px;
+        border-radius: 2px;
+        background: currentColor;
+        transform: translateY(-50%);
+        pointer-events: none;
+    }
+    .interval-line::before, .interval-line::after {
+        position: absolute;
+        top: 50%;
+        width: 4px;
+        height: 20px;
+        border-radius: 2px;
+        background: currentColor;
+        transform: translateY(-50%);
+        content: '';
+    }
+    .interval-line::before { left: 0; }
+    .interval-line::after { right: 0; }
+    .interval-line.voice-range { inset-inline-end: auto; }
+    .voice-range::before, .voice-range::after { width: min(4px, 100%); }
+    .voice-range.overflow::after { display: none; }
+    .duration-handle {
+        position: absolute;
+        inset-block: 0;
+        width: min(18px, 40%);
+        cursor: var(--scrub-cursor);
+    }
+    .duration-handle[data-edge='start'] { left: 0; }
+    .duration-handle[data-edge='end'] { right: 0; }
+    .event-marker:focus-visible { outline: none; }
+    .playhead { position: absolute; inset-block: 0; width: 2px; z-index: 3; translate: -50%; background: var(--accent-text); pointer-events: none; }
+    @media (max-height: 520px) {
+        .zoom .button { min-height: 23px; }
+        .timeline { --ruler-height: 23px; --row-gap: 3px; }
+    }
+</style>
