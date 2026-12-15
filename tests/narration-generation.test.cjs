@@ -105,6 +105,31 @@ test('project generation validates translations, replaces only changed recording
     assert.equal((await generation.plan({ ...location, versionId: clone.id })).changed, 0);
 });
 
+test('batch progress identifies the actual model for each voiceover and clears it on completion', async (t) => {
+    const { project, location, commit, event, translate } = await fixture(t);
+    await translate();
+    const other = { ...voice, modelId: 'gemini-3.8-flash-lite-tts', modelLabel: 'Gemini Flash-Lite' };
+    await commit('voices', { expected: [voice], voices: [voice, other] });
+    const second = { ...event, id: randomUUID(), frame: 24, voice: { ...event.voice, modelId: other.modelId } };
+    await commit('events', { changes: [{ id: second.id, expected: null, event: second }] });
+    await commit('narration-texts', { primary: 'en', changes: [{ expected: second, text: second.text,
+        translations: [{ language: 'cs', text: 'Otevři partituru.', sourceText: second.text }] }] });
+    const seen = [];
+    const generation = createNarrationGeneration({
+        read: () => ({ voiceInstructions: [template], hasKeyByProvider: { google: true } }),
+        service: { synthesizeSpeech: async (input) => {
+            await delay(0);
+            seen.push(start.progress.current.modelId);
+            return wav(input);
+        } },
+    });
+    const start = await generation.start(location, project.id, 'all');
+    const result = await finished(generation, project, start);
+    assert.equal(result.succeeded, 4);
+    assert.deepEqual(seen, [voice.modelId, voice.modelId, other.modelId, other.modelId]);
+    assert.equal(result.current, null);
+});
+
 test('abort keeps completed voiceovers and resumes only the unfinished part of the batch', async (t) => {
     const { project, location, translate } = await fixture(t);
     await translate();

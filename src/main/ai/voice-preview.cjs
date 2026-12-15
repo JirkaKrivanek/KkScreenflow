@@ -7,12 +7,16 @@ const samples = {
 };
 
 function createVoicePreview(service, cache, livePreview) {
-    return async function preview(request) {
+    return async function preview(request, onModel) {
         const { modelId, voice, language } = request ?? {};
         const model = findModel(modelId);
-        const synthesize = model?.kind === 'speech' ? service.synthesizeSpeech : model?.kind === 'live' ? livePreview : null;
-        if (!synthesize || !validVoice(model, voice) || !Object.hasOwn(samples, language)) throw new AiError('ai-invalid-input');
-        return cache.get(modelId, voice, language, () => synthesize({ modelId, voice, language, text: samples[language] }));
+        const speech = model?.kind === 'speech';
+        if (!(speech || (model?.kind === 'live' && livePreview)) || !validVoice(model, voice) || !Object.hasOwn(samples, language)) {
+            throw new AiError('ai-invalid-input');
+        }
+        const input = { modelId, voice, language, text: samples[language] };
+        return cache.get(modelId, voice, language, (report) => speech
+            ? service.synthesizeSpeech(input, undefined, report) : livePreview(input, report), onModel);
     };
 }
 

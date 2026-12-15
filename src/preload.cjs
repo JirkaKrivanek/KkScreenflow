@@ -14,16 +14,31 @@ contextBridge.exposeInMainWorld('kkInterface', {
     platform: process.platform,
 });
 
+let nextAiRequest = 0;
+async function invokeAi(channel, request, onModel) {
+    if (typeof onModel !== 'function') return ipcRenderer.invoke(channel, request);
+    const requestId = ++nextAiRequest;
+    const receive = (_event, id, model) => {
+        if (id === requestId) onModel(model);
+    };
+    ipcRenderer.on('kk:ai:model', receive);
+    try {
+        return await ipcRenderer.invoke(channel, request, requestId);
+    } finally {
+        ipcRenderer.removeListener('kk:ai:model', receive);
+    }
+}
+
 contextBridge.exposeInMainWorld('kkAi', {
     readSettings: () => ipcRenderer.invoke('kk:ai:settings-read'),
     saveSettings: (settings) => ipcRenderer.invoke('kk:ai:settings-save', settings),
     saveShortcuts: (shortcuts) => ipcRenderer.invoke('kk:ai:shortcuts-save', shortcuts),
     publishVoiceInstruction: (instruction) => ipcRenderer.invoke('kk:ai:publish-voice-instruction', instruction),
-    correctText: (request) => ipcRenderer.invoke('kk:ai:correct', request),
-    translateText: (request) => ipcRenderer.invoke('kk:ai:translate', request),
+    correctText: (request, onModel) => invokeAi('kk:ai:correct', request, onModel),
+    translateText: (request, onModel) => invokeAi('kk:ai:translate', request, onModel),
     listVoices: (request) => ipcRenderer.invoke('kk:ai:voices', request),
-    previewVoice: (request) => ipcRenderer.invoke('kk:ai:voice-preview', request),
-    synthesizeSpeech: (request) => ipcRenderer.invoke('kk:ai:synthesize', request),
+    previewVoice: (request, onModel) => invokeAi('kk:ai:voice-preview', request, onModel),
+    synthesizeSpeech: (request, onModel) => invokeAi('kk:ai:synthesize', request, onModel),
 });
 
 contextBridge.exposeInMainWorld('kkProjects', {

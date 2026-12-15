@@ -2,6 +2,7 @@
     import { onMount, onDestroy } from 'svelte';
     import { notify } from '../components/notifications/notifications.mjs';
     import DialogFrame from '../components/dialogs/DialogFrame.svelte';
+    import { aiProgressLabel } from '../ai-progress.mjs';
 
     let { api, models, initialModelId, selectedVoice, language, audioSettings, text, closeLabel, onResult } = $props();
     const groups = ['male', 'female', 'other'];
@@ -11,6 +12,7 @@
     let listError = $state('');
     let active = $state(null);
     let preparing = $state(false);
+    let previewModel = $state.raw(null);
     let audio;
     let url;
     let generation = 0;
@@ -65,6 +67,7 @@
         generation += 1;
         active = null;
         preparing = false;
+        previewModel = null;
         if (audio) {
             audio.onended = null;
             audio.onerror = null;
@@ -85,8 +88,11 @@
         active = voice.id;
         preparing = true;
         try {
-            const result = await api.previewVoice({ modelId, voice: voice.id, language });
+            const result = await api.previewVoice({ modelId, voice: voice.id, language }, (model) => {
+                if (current === generation) previewModel = model;
+            });
             if (current !== generation) return;
+            previewModel = null;
             if (result.error) {
                 failPreview(result.error);
                 stop();
@@ -153,6 +159,9 @@
                             <li class:chosen>
                                 <button class="voice-choice" type="button" aria-pressed={chosen}
                                     onclick={() => finish(voice)}>{voice.label}</button>
+                                {#if active === voice.id && previewModel}
+                                    <span class="preview-model" role="status">{aiProgressLabel(previewModel, language)}</span>
+                                {/if}
                                 <button class="button secondary audition" type="button" class:active={active === voice.id}
                                     aria-label={active === voice.id ? text.stopVoice(voice.label) : text.playVoice(voice.label)}
                                     title={active === voice.id ? text.stopVoice(voice.label) : text.playVoice(voice.label)}
@@ -194,7 +203,7 @@
     ul { display: grid; gap: 4px; padding: 0; margin: 0; list-style: none; }
     li {
         display: grid;
-        grid-template-columns: minmax(0, 1fr) auto;
+        grid-template-columns: minmax(0, 1fr) auto auto;
         align-items: center;
         gap: 6px;
         padding-inline-end: 4px;
@@ -217,7 +226,8 @@
         cursor: pointer;
     }
     .chosen .voice-choice { font-weight: 650; }
-    .audition { display: grid; place-items: center; width: 31px; min-height: 29px; padding: 0; }
+    .preview-model { max-width: 24ch; font-size: 12px; color: var(--muted); overflow-wrap: anywhere; }
+    .audition { grid-column: -2; display: grid; place-items: center; width: 31px; min-height: 29px; padding: 0; }
     .audition.active { color: var(--accent-text); }
     .audition svg { width: 20px; height: 20px; }
     .loading { width: 12px; height: 12px; border: 2px solid currentColor; border-inline-end-color: transparent; border-radius: 50%; animation: spin .8s linear infinite; }

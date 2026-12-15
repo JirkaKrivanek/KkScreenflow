@@ -1,5 +1,6 @@
 import retime from '../../src/retime.cjs';
 import zoomEvents from '../../src/zoom-event.cjs';
+import { minuteTime } from '../minute-time.mjs';
 
 export function sourceClock(media, index, mediaDuration) {
     if (!media || !Number.isFinite(mediaDuration) || mediaDuration <= 0) return null;
@@ -142,11 +143,6 @@ export function rulerTicks(duration, pixels, from = 0, to = duration) {
         const second = Number.isInteger(time);
         return { time, second, label: second && time % step === 0 ? minuteTime(time) : '' };
     });
-}
-
-function minuteTime(seconds) {
-    const minutes = String(Math.floor(seconds / 60)).padStart(2, '0');
-    return `${minutes}:${String(seconds % 60).padStart(2, '0')}`;
 }
 
 export function formatFrameDuration(duration, fps) {

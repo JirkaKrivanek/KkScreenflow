@@ -26,10 +26,13 @@ function registerAi(ipcMain, settings, safeStorage, isMainFrame, entrypoint, pre
     }
 
     function handle(channel, operation) {
-        ipcMain.handle(`kk:ai:${channel}`, async (event, request) => {
+        ipcMain.handle(`kk:ai:${channel}`, async (event, request, requestId) => {
             if (!isTrustedFrame(event)) return { error: 'ai-invalid-input' };
             try {
-                return { value: await operation(request) };
+                const onModel = Number.isSafeInteger(requestId) ? ({ modelId, effort }) => {
+                    if (isTrustedFrame(event)) event.senderFrame.send('kk:ai:model', requestId, { modelId, effort });
+                } : undefined;
+                return { value: await operation(request, onModel) };
             } catch (error) {
                 return { error: error instanceof AiError ? error.code : 'ai-operation-failed' };
             }
@@ -51,7 +54,7 @@ function registerAi(ipcMain, settings, safeStorage, isMainFrame, entrypoint, pre
     handle('correct', service.correctText);
     handle('translate', service.translateText);
     handle('voices', service.listVoices);
-    handle('synthesize', service.synthesizeSpeech);
+    handle('synthesize', (request, onModel) => service.synthesizeSpeech(request, undefined, onModel));
     if (previewDirectory) {
         const cache = createVoicePreviewCache(previewDirectory);
         const prune = () => cache.prune().catch(() => {});

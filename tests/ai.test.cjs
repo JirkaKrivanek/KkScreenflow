@@ -122,9 +122,15 @@ test('proofreading and translation use their selected model and effort with the 
         },
     }) });
 
-    assert.deepEqual(await ai.correctText({ text: 'Výsledek', sourceLanguage: 'cs' }), { text: 'Result', modelId: sol });
-    assert.deepEqual(await ai.translateText({ modelId: luna, text: 'Výsledek', sourceLanguage: 'cs', targetLanguage: 'en' }),
+    const progress = [];
+    const report = (selection) => {
+        assert.equal(progress.length, requests.length);
+        progress.push(selection);
+    };
+    assert.deepEqual(await ai.correctText({ text: 'Výsledek', sourceLanguage: 'cs' }, report), { text: 'Result', modelId: sol });
+    assert.deepEqual(await ai.translateText({ modelId: luna, text: 'Výsledek', sourceLanguage: 'cs', targetLanguage: 'en' }, report),
         { text: 'Result', modelId: luna });
+    assert.deepEqual(progress, [{ modelId: sol, effort: 'high' }, { modelId: luna, effort: 'none' }]);
     assert.equal(requests[0].url, 'https://api.openai.com/v1/responses');
     assert.equal(requests[0].options.headers.Authorization, 'Bearer fixture-shared');
     assert.equal(requests[0].body.store, false);

@@ -9,6 +9,7 @@ const { createGoogleProvider } = require('../src/main/ai/google.cjs');
 const { createElevenLabsProvider } = require('../src/main/ai/elevenlabs.cjs');
 const { createVoicePreviewCache, previewTtlMs } = require('../src/main/ai/voice-preview-cache.cjs');
 const { createVoicePreview } = require('../src/main/ai/voice-preview.cjs');
+const { createLiveVoicePreview } = require('../src/main/ai/live/voice-preview.cjs');
 const { pcmToWav, voiceWav } = require('../src/main/ai/wav-audio.cjs');
 
 const googleText = 'gemini-4-hydrogen';
@@ -139,22 +140,36 @@ test('ElevenLabs distinguishes missing voice permissions from missing synthesis 
     await assert.rejects(adapter.listVoices({ model: { id: elevenSpeech }, apiKey: 'expired' }), { code: 'ai-authentication' });
 });
 
+test('live preview reports the temporary prompt model only when the spoken prompt needs synthesis', async () => {
+    const preview = createLiveVoicePreview({ synthesizeSpeech: async () => voiceWav(wav, openaiSpeech, 'marin') },
+        { open: async () => { throw new Error('test session stopped'); } });
+    const modelId = 'gpt-live-1.1';
+    const progress = [];
+    const run = () => preview({ modelId, language: 'cs', voice: 'marin', text: 'Ahoj' }, (step) => progress.push(step));
+    await assert.rejects(run(), /test session stopped/);
+    await assert.rejects(run(), /test session stopped/);
+    assert.deepEqual(progress, [{ modelId: openaiSpeech }, { modelId }, { modelId }]);
+});
+
 test('preview files survive restart, isolate each model, voice and locale, and expire after a day', async (t) => {
     const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'screenflow-voice-preview-'));
     t.after(() => fs.rm(directory, { recursive: true, force: true }));
     const requests = [];
-    const service = { async synthesizeSpeech(request) {
+    const service = { async synthesizeSpeech(request, _signal, report) {
+        report({ modelId: request.modelId });
         requests.push(request);
         return voiceWav(wav, request.modelId, request.voice);
     } };
     const cache = createVoicePreviewCache(directory);
     const preview = createVoicePreview(service, cache);
     const input = { modelId: googleSpeech, voice: 'Kore', language: 'cs' };
-    await Promise.all([preview(input), preview(input)]);
+    const progress = [];
+    await Promise.all([preview(input, (step) => progress.push(step)), preview(input, (step) => progress.push(step))]);
+    assert.deepEqual(progress, [{ modelId: googleSpeech }, { modelId: googleSpeech }]);
     assert.equal(requests.length, 1);
     assert.match(requests[0].text, /češtině/u);
     const next = createVoicePreview(service, createVoicePreviewCache(directory));
-    await next(input);
+    await next(input, () => assert.fail('cached audio must not report a running model'));
     assert.equal(requests.length, 1);
     await next({ ...input, modelId: googleLite });
     await next({ ...input, voice: 'Charon' });

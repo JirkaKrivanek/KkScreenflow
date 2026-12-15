@@ -42,12 +42,23 @@ function createVoicePreviewCache(directory, { now = Date.now } = {}) {
     }
 
     return {
-        get(modelId, voice, language, synthesize) {
+        get(modelId, voice, language, synthesize, onModel) {
             const file = localPath(modelId, voice, language);
-            if (!pending.has(file)) {
-                pending.set(file, generate(file, modelId, voice, synthesize).finally(() => pending.delete(file)));
+            let job = pending.get(file);
+            if (!job) {
+                job = { listeners: new Set() };
+                const report = (model) => {
+                    job.model = model;
+                    for (const listener of job.listeners) listener(model);
+                };
+                job.result = generate(file, modelId, voice, () => synthesize(report)).finally(() => pending.delete(file));
+                pending.set(file, job);
             }
-            return pending.get(file);
+            if (onModel) {
+                job.listeners.add(onModel);
+                if (job.model) onModel(job.model);
+            }
+            return job.result;
         },
 
         async prune() {

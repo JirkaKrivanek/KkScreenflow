@@ -2,6 +2,7 @@
     import { onMount, tick } from 'svelte';
     import { notify } from '../components/notifications/notifications.mjs';
     import ProgressDialog from '../components/dialogs/ProgressDialog.svelte';
+    import { aiProgressLabel } from '../ai-progress.mjs';
 
     let { api, projectId, mode, target, events, languages, language, text, errors, onDone } = $props();
     let dialog;
@@ -89,4 +90,5 @@
 </script>
 
 <ProgressDialog bind:this={dialog} caption={title} {message} {value} {language}
+    detail={aiProgressLabel(progress?.current, language)}
     abort={progress?.state === 'running' ? { label: text.abort, action: abort } : undefined} />

@@ -3,6 +3,7 @@
     import { notify } from '../components/notifications/notifications.mjs';
     import DialogFrame from '../components/dialogs/DialogFrame.svelte';
     import ProgressDialog from '../components/dialogs/ProgressDialog.svelte';
+    import { aiProgressLabel } from '../ai-progress.mjs';
     import StandardDialog from '../components/dialogs/StandardDialog.svelte';
     import RecordingWaveform from './RecordingWaveform.svelte';
     import ActionIcon from '../components/ActionIcon.svelte';
@@ -157,8 +158,8 @@
         const issues = [];
         const checking = kind === 'check';
         const { caption, message } = text.progress[kind];
-        const displayProgress = (done) => {
-            progress = { caption, message: message(tasks.length > 1 ? `${done}/${tasks.length}` : '') };
+        const displayProgress = (done, model) => {
+            progress = { caption, model, message: message(tasks.length > 1 ? `${done}/${tasks.length}` : '') };
         };
         try {
             if (!await flush()) return;
@@ -169,7 +170,9 @@
                 const source = originalText(events.find(({ id }) => event.id === id) ?? event);
                 const request = { text: source, sourceLanguage: primary, glossary };
                 try {
-                    const result = checking ? await api.correctText(request) : await api.translateText({ ...request, targetLanguage: code });
+                    const onModel = (model) => { if (mounted) displayProgress(index, model); };
+                    const result = checking ? await api.correctText(request, onModel)
+                        : await api.translateText({ ...request, targetLanguage: code }, onModel);
                     if (!mounted) return;
                     if (result?.error || !scriptModel.isVoiceoverText(result?.value?.text) || !result.value.text.trim()) {
                         issues.push(result?.error ?? 'ai-operation-failed');
@@ -340,7 +343,8 @@
 </DialogFrame>
 
 {#if progress}
-    <ProgressDialog bind:this={progressDialog} caption={progress.caption} message={progress.message} />
+    <ProgressDialog bind:this={progressDialog} caption={progress.caption} message={progress.message}
+        detail={aiProgressLabel(progress.model, language)} {language} />
 {/if}
 
 {#if proposal}

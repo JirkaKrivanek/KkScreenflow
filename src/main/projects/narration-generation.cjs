@@ -91,7 +91,7 @@ function createNarrationGeneration(ai) {
         for (const task of tasks) {
             const { id, language } = task;
             if (current.signal.aborted) break;
-            current.progress.current = { id, language };
+            current.progress.current = { id, language, modelId: task.input.modelId };
             try {
                 const output = await ai.service.synthesizeSpeech(task.input, current.signal);
                 await store.replace(task, output, current.signal);

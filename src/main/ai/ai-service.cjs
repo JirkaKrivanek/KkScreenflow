@@ -35,7 +35,7 @@ function createAiService(settings, providers = {
         return { model, provider };
     }
 
-    async function editText(operation, request = {}) {
+    async function editText(operation, request = {}, onModel) {
         const preferences = settings.read();
         const { model, provider } = chooseModel(request.modelId ?? preferences.textModelId, 'text', 'editText');
         const effort = request.effort ?? preferences.reasoningByModel[model.id];
@@ -45,15 +45,17 @@ function createAiService(settings, providers = {
         const glossary = checkedString(request.glossary, instructionBodyLimit, true);
         const sourceLanguage = checkedString(request.sourceLanguage, 100, operation === 'translate') || 'auto';
         const targetLanguage = operation === 'translate' ? checkedString(request.targetLanguage, 100) : undefined;
+        const apiKey = settings.getKey(model.provider);
+        onModel?.({ modelId: model.id, effort });
         return provider.editText({
-            modelId: model.id, effort, apiKey: settings.getKey(model.provider), operation, text, sourceLanguage, targetLanguage,
+            modelId: model.id, effort, apiKey, operation, text, sourceLanguage, targetLanguage,
             ...(glossary ? { glossary } : {}),
         });
     }
 
     return {
-        correctText: (request) => editText('correct', request),
-        translateText: (request) => editText('translate', request),
+        correctText: (request, onModel) => editText('correct', request, onModel),
+        translateText: (request, onModel) => editText('translate', request, onModel),
 
         async listVoices(request = {}) {
             const preferences = settings.read();
@@ -64,7 +66,7 @@ function createAiService(settings, providers = {
             return provider.listVoices({ model, apiKey });
         },
 
-        async synthesizeSpeech(request = {}, signal) {
+        async synthesizeSpeech(request = {}, signal, onModel) {
             const preferences = settings.read();
             const { model, provider } = chooseModel(request.modelId ?? preferences.speechModelId, 'speech', 'synthesizeSpeech');
             const text = checkedString(request.text, synthesisTextLimit);
@@ -74,7 +76,9 @@ function createAiService(settings, providers = {
             if (!voice) throw new AiError('ai-voice-required');
             if (!validVoice(model, voice)) throw new AiError('ai-invalid-input');
             if (signal?.aborted) throw new AiError('ai-cancelled');
-            return provider.synthesizeSpeech({ modelId: model.id, apiKey: settings.getKey(model.provider), text, language, voice, instructions,
+            const apiKey = settings.getKey(model.provider);
+            onModel?.({ modelId: model.id });
+            return provider.synthesizeSpeech({ modelId: model.id, apiKey, text, language, voice, instructions,
                 ...(signal ? { signal } : {}) });
         },
     };

@@ -5,7 +5,7 @@
     import { notify } from '../notifications/notifications.mjs';
     import { locales } from '../../locales/index.mjs';
 
-    let { caption, message, value, language = 'en', dim = true, size = 'compact', abort } = $props();
+    let { caption, message, detail, value, language = 'en', dim = true, size = 'compact', abort } = $props();
     const title = untrack(() => caption);
     let frame;
     let abortRequested = $state(false);
@@ -36,15 +36,15 @@
 {/snippet}
 
 <DialogFrame bind:this={frame} {title} {dim} {size} actions={abort ? abortButton : undefined}>
-    {#if progress === null}
-        <div class="indeterminate">
-            <span class="spinner" role="progressbar" aria-label={title}></span>
-            <p role="status">{message}</p>
-        </div>
-    {:else}
+    {#if progress !== null}
         <ProgressMeter value={progress} label={title} {language} />
-        <p class="progress-message" role="status">{message}</p>
     {/if}
+    <div class:indeterminate={progress === null} class:progress-message={progress !== null}>
+        {#if progress === null}
+            <span class="spinner" role="progressbar" aria-label={title}></span>
+        {/if}
+        <p role="status">{message}{#if detail}<span class="detail">{detail}</span>{/if}</p>
+    </div>
 </DialogFrame>
 
 <style>
@@ -60,6 +60,7 @@
     }
 
     p { margin: 0; color: var(--muted); overflow-wrap: anywhere; }
+    .detail { display: block; margin-block-start: 5px; font-size: 13px; font-weight: 550; color: var(--text); }
     .progress-message { margin-block-start: 10px; }
     @keyframes spin { to { transform: rotate(360deg); } }
     @media (prefers-reduced-motion: reduce) { .spinner { animation: none; } }

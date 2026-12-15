@@ -7,14 +7,22 @@ const prompt = {
     en: 'Please say a short hello in English.',
 };
 const chunkBytes = sampleRate * 2 / 10;
+const promptModelId = 'gpt-realtime-2.1-mini';
 
 function createLiveVoicePreview(speech, live) {
     const prompts = new Map();
-    function promptAudio(language) {
+    function promptAudio(language, onModel) {
+        const cached = prompts.get(language);
+        if (cached instanceof Uint8Array) return cached;
+        onModel?.({ modelId: promptModelId });
         if (!prompts.has(language)) {
             const request = speech.synthesizeSpeech({
-                modelId: 'gpt-realtime-2.1-mini', voice: 'marin', text: prompt[language], language,
-            }).then(({ bytes }) => bytes.subarray(44)).catch((error) => {
+                modelId: promptModelId, voice: 'marin', text: prompt[language], language,
+            }).then(({ bytes }) => {
+                const samples = bytes.subarray(44);
+                prompts.set(language, samples);
+                return samples;
+            }).catch((error) => {
                 prompts.delete(language);
                 throw error;
             });
@@ -23,9 +31,10 @@ function createLiveVoicePreview(speech, live) {
         return prompts.get(language);
     }
 
-    return async function preview({ modelId, voice, language, text }) {
-        const samples = await promptAudio(language);
+    return async function preview({ modelId, voice, language, text }, onModel) {
+        const samples = await promptAudio(language, onModel);
         const signal = AbortSignal.timeout(20_000);
+        onModel?.({ modelId });
         const session = await live.open({ modelId, voice, signal,
             instructions: `For this voice sample, reply with only this brief line in the requested language: ${JSON.stringify(text)}`,
         });
