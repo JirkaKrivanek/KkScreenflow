@@ -2,6 +2,8 @@
 
 ## Spolupráce
 
+- Po dokončení každého úkolu v tomto projektu před závěrečnou odpovědí ověř aktuální kód a lokálně nasaď plugin do DaVinci Resolve Studio podle skillu `publish-resolve-plugin`. Ověř, že nainstalovaná kopie odpovídá ověřenému balíčku.
+- V závěrečné odpovědi vždy uveď očekávanou verzi pluginu v Resolve a konkrétní postup, jak ji aktivovat. Podle typu změny popiš opětovné načtení rozhraní, zavření a znovuotevření okna pluginu nebo restart Resolve.
 - Při změnách funkcí, ovládání, verze, požadavků, instalace nebo sestavení aktualizuj anglický `README.md`. Před zveřejněním na GitHubu ověř odkazy a shodu popisu s publikovanou verzí. Změny README zveřejni společně s odpovídajícími změnami projektu.
 - Když chybí informace, kterou potřebuješ k rozhodnutí, zeptej se uživatele interaktivně. Popiš, na co se ptáš, proč na odpovědi záleží a jak se podle ní práce změní.
 - Máš-li více otázek, pokládej je interaktivně po jedné. Vyčkej na výslovnou odpověď, než položíš další nebo provedeš práci, která na ní závisí.

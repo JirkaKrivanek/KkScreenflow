@@ -1,7 +1,7 @@
 {
   "name": "kk-screenflow",
   "productName": "Kk Screenflow",
-  "version": "0.33.1",
+  "version": "0.33.3",
   "private": true,
   "main": "main.js"
 }

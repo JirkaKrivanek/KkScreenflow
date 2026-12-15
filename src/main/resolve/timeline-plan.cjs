@@ -2,7 +2,7 @@ const { ResolveError } = require('./bridge.cjs');
 const { outputNames } = require('../../timeline-output.cjs');
 const { validateZoomSequence, outputZooms } = require('../../zoom-event.cjs');
 
-const { normalFrameRate, picturePlan } = require('../../retime.cjs');
+const { normalFrameRate, picturePlan, indexedPicturePlan } = require('../../retime.cjs');
 
 function audioLanes(recordings, language, picture, fps) {
     const lanes = [[]];
@@ -19,7 +19,7 @@ function audioLanes(recordings, language, picture, fps) {
     return lanes;
 }
 
-function planTimelines(data, recordings, properties, base, mode) {
+function planTimelines(data, recordings, properties, base, mode, starts) {
     const reported = Number.parseFloat(properties.FPS);
     const fps = normalFrameRate(reported);
     const count = Number(properties.Frames);
@@ -27,18 +27,26 @@ function planTimelines(data, recordings, properties, base, mode) {
         throw new ResolveError('source-changed');
     }
     for (const marker of data.markers) {
-        if (marker.frame >= count) throw new ResolveError('timeline-event-outside-source');
+        if (marker.frame >= (starts?.length || count)) throw new ResolveError('timeline-event-outside-source');
     }
-    const picture = picturePlan(data.events, count, fps);
+    const picture = indexedPicturePlan(data.events, count, fps, starts);
     if (picture.error) throw new ResolveError(picture.error);
-    const validation = validateZoomSequence(data.events, picture);
+    // Without retiming the editor measures zoom spans in original frames.
+    // Once retimed, durationFrames is already expressed in output frames.
+    const retimed = data.events.some(({ type }) => type === 'freeze' || type === 'slowdown');
+    const effects = data.events.filter(({ type }) => type === 'zoom' || type === 'click').map((event) => {
+        if (!starts?.length || retimed || event.type !== 'zoom') return event;
+        const end = event.frame + event.durationFrames;
+        if (end > starts.length) throw new ResolveError('timeline-event-outside-source');
+        return { ...event, durationFrames: Math.max(1, picture.toOutput(end) - picture.toOutput(event.frame)) };
+    });
+    const validation = validateZoomSequence(effects, picture);
     if (validation) throw new ResolveError(validation);
-    if (outputZooms(data.events, picture).some(({ end }) => end > picture.duration)) throw new ResolveError('timeline-event-outside-source');
+    if (outputZooms(effects, picture).some(({ end }) => end > picture.duration)) throw new ResolveError('timeline-event-outside-source');
     const names = outputNames(base, data.languages, mode);
     const languageAudio = data.languages.map((language) => ({ language, lanes: audioLanes(recordings, language, picture, fps) }));
     const languageEnd = ({ lanes }) => lanes.reduce((end, lane) => Math.max(end, lane.at(-1)?.end ?? 0), picture.duration);
     const commonEnd = languageAudio.reduce((end, track) => Math.max(end, languageEnd(track)), picture.duration);
-    const effects = data.events.filter(({ type }) => type === 'zoom' || type === 'click');
     function output(name, duration, video, tracks) {
         const segments = [...picture.segments];
         if (video && duration > picture.duration) {

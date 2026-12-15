@@ -52,12 +52,14 @@ function addClickPulse(tools, background, { event, frame, length }, segment, ras
         const diameter = linked(`${node}Diameter`, 'Value');
         // Fusion's ellipse controls both use horizontal frame units. Equal axes form a circle.
         tools.push(tool(`${node}Mask`, 'EllipseMask', {
-            UseFrameFormatSettings: value(1), Center: center, Width: diameter, Height: diameter,
+            UseFrameFormatSettings: value(0), MaskWidth: value(raster.width), MaskHeight: value(raster.height),
+            Center: center, Width: diameter, Height: diameter,
             Solid: value(layer.stroke ? 0 : 1), ...(layer.stroke ? { BorderWidth: value(fixed(layer.stroke * unit)) } : {}),
         }, x, -100));
         const [red, green, blue] = layer.color;
         tools.push(tool(`${node}Color`, 'Background', {
-            UseFrameFormatSettings: value(1), TopLeftRed: value(red), TopLeftGreen: value(green), TopLeftBlue: value(blue),
+            UseFrameFormatSettings: value(0), Width: value(raster.width), Height: value(raster.height),
+            TopLeftRed: value(red), TopLeftGreen: value(green), TopLeftBlue: value(blue),
             EffectMask: linked(`${node}Mask`, 'Mask'),
         }, x, -50));
         tools.push(tool(node, 'Merge', {

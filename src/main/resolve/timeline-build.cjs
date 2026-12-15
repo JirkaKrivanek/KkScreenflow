@@ -29,15 +29,30 @@ async function* poolItems(folder) {
     for (const child of await folder.GetSubFolderList() ?? []) yield* poolItems(child);
 }
 
-async function mediaAtPaths(pool, paths, folder) {
+async function mediaAtPaths(folder, paths) {
     const files = new Set(paths);
     const items = new Map();
-    for await (const item of folder ? await folder.GetClipList() ?? [] : poolItems(await pool.GetRootFolder())) {
+    for (const item of await folder.GetClipList() ?? []) {
         const file = await item.GetClipProperty('File Path');
         if (files.has(file)) items.set(file, item);
         if (items.size === files.size) break;
     }
     return items;
+}
+
+async function voiceoverBin(pool, parent) {
+    for (const child of await parent.GetSubFolderList() ?? []) {
+        if (await child.GetName() === 'voiceover') return child;
+    }
+    const folder = await pool.AddSubFolder(parent, 'voiceover');
+    if (!folder?.GetClipList) throw new ResolveError('timeline-import-failed');
+    return folder;
+}
+
+async function sameFolder(current, target) {
+    if (current === target) return true;
+    const id = await target.GetUniqueId?.();
+    return Boolean(id && await current?.GetUniqueId?.() === id);
 }
 
 async function containsMedia(folder, id) {
@@ -47,40 +62,37 @@ async function containsMedia(folder, id) {
     return false;
 }
 
-async function importAssets(pool, paths, index, staged, folder, focusDestination) {
-    const assets = paths.length ? await mediaAtPaths(pool, paths, folder) : new Map();
+async function importAssets(pool, folder, paths, index, staged, focusVoiceover) {
+    if (!paths.length) return new Map();
+    const assets = await mediaAtPaths(folder, paths);
     const pending = [];
-    let misplaced = false;
-    function register(item, id, file) {
-        staged.push(item);
-        index.media.push({ id, path: file });
-    }
+    const misplaced = new Set();
     try {
         for (const file of paths) {
             if (assets.has(file)) continue;
-            if (folder) await focusDestination();
+            await focusVoiceover();
             const [item] = await pool.ImportMedia([file]) ?? [];
             if (!item) throw new ResolveError('timeline-import-failed');
             const id = await item.GetMediaId();
             if (!id) throw new ResolveError('timeline-import-failed');
-            if (folder) pending.push({ item, id, file });
-            else register(item, id, file);
+            pending.push({ item, id, file });
+            misplaced.add(id);
             assets.set(file, item);
         }
     } finally {
         if (pending.length) {
-            const imported = new Set(pending.map(({ id }) => id));
             for (const clip of await folder.GetClipList() ?? []) {
-                imported.delete(await clip.GetMediaId());
-                if (!imported.size) break;
+                misplaced.delete(await clip.GetMediaId());
+                if (!misplaced.size) break;
             }
             for (const { item, id, file } of pending) {
-                if (!imported.has(id)) register(item, id, file);
+                if (misplaced.has(id)) continue;
+                staged.push(item);
+                index.media.push({ id, path: file });
             }
-            misplaced = Boolean(imported.size);
         }
     }
-    if (misplaced) throw new ResolveError('timeline-output-bin-failed');
+    if (misplaced.size) throw new ResolveError('timeline-import-failed');
     return assets;
 }
 
@@ -91,7 +103,14 @@ async function removeUnusedMedia({ project, pool }, entries, keep) {
         const tracks = await timeline.GetTrackCount('audio');
         for (let track = 1; track <= tracks; track += 1) {
             for (const item of await timeline.GetItemListInTrack('audio', track) ?? []) {
-                const clip = await item.GetMediaPoolItem();
+                let clip;
+                try {
+                    clip = await item.GetMediaPoolItem();
+                } catch (error) {
+                    // The Workflow Integration bridge rejects the call for items with no source media.
+                    if (error?.message?.includes('GetMediaPoolItem: Error response (errorStr:Item is not a media)')) continue;
+                    throw error;
+                }
                 if (clip) keep.add(await clip.GetMediaId());
             }
         }
@@ -169,7 +188,15 @@ function createTimelineBuilder({ activeMediaPool, selectedSource, editorProject,
                     skippedVoiceovers = issues.length;
                 }
             }
-            const plans = planTimelines(data, recordings, output.properties, base, request.mode);
+            let starts;
+            const filename = output.properties['File Path'];
+            if (filename && (data.events.length || data.markers.length)) {
+                try {
+                    const { readFrameIndex } = require('../../frame-index.cjs');
+                    starts = (await readFrameIndex(filename))?.starts;
+                } catch { /* Same nominal-rate fallback as the preview for unsupported media. */ }
+            }
+            const plans = planTimelines(data, recordings, output.properties, base, request.mode, starts);
             for (const plan of plans) {
                 if (!plan.video) plan.silence = await store.silence(plan.duration, plan.fps);
             }
@@ -185,17 +212,14 @@ function createTimelineBuilder({ activeMediaPool, selectedSource, editorProject,
             const previous = await output.project.GetCurrentTimeline();
             // Workflow Integration can return an empty object when no timeline is selected.
             const previousId = await previous?.GetUniqueId?.();
-            const previousFolder = destination ? await output.pool.GetCurrentFolder() : null;
-            const targetId = destination ? await destination.GetUniqueId?.() : null;
-            const inDestination = async () => {
-                const current = await output.pool.GetCurrentFolder();
-                return targetId ? await current?.GetUniqueId?.() === targetId : current === destination;
-            };
-            async function focusDestination() {
+            const previousFolder = await output.pool.GetCurrentFolder();
+            const timelineFolder = destination ?? previousFolder ?? await output.pool.GetRootFolder();
+            let focusedFolder;
+            async function focusFolder(folder, errorCode) {
                 await checkCurrent();
-                if (!await inDestination() && !await output.pool.SetCurrentFolder(destination)) {
-                    throw new ResolveError('timeline-output-bin-failed');
-                }
+                if (await sameFolder(await output.pool.GetCurrentFolder(), folder)) return;
+                if (!await output.pool.SetCurrentFolder(folder)) throw new ResolveError(errorCode);
+                focusedFolder = folder;
             }
             const language = request.locale === 'cs' ? 'cs' : 'en';
             const label = new Intl.DisplayNames(language, { type: 'language' });
@@ -214,10 +238,11 @@ function createTimelineBuilder({ activeMediaPool, selectedSource, editorProject,
             let committed = false;
             try {
                 await checkCurrent();
-                const assets = await importAssets(output.pool, paths, index, staged, destination, focusDestination);
+                const audioFolder = await voiceoverBin(output.pool, timelineFolder);
+                const assets = await importAssets(output.pool, audioFolder, paths, index, staged,
+                    () => focusFolder(audioFolder, 'timeline-import-failed'));
                 for (const plan of plans) {
-                    await checkCurrent();
-                    if (destination) await focusDestination();
+                    await focusFolder(timelineFolder, 'timeline-output-bin-failed');
                     const timeline = await output.pool.CreateEmptyTimeline(`Screenflow ${randomUUID()}`);
                     if (!timeline) throw new ResolveError('timeline-create-failed');
                     added.push(timeline);
@@ -280,9 +305,10 @@ function createTimelineBuilder({ activeMediaPool, selectedSource, editorProject,
                         console.warn('Screenflow could not roll back an incomplete build:', error.message);
                     }
                 }
-                if (previousFolder) {
+                if (previousFolder && focusedFolder) {
                     try {
-                        if ((await activeMediaPool()).poolId === poolId && await inDestination()) {
+                        const active = await activeMediaPool();
+                        if (active.poolId === poolId && await sameFolder(await output.pool.GetCurrentFolder(), focusedFolder)) {
                             await output.pool.SetCurrentFolder(previousFolder);
                         }
                     } catch (error) {

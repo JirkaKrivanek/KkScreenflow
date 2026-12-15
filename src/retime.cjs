@@ -88,4 +88,54 @@ function picturePlan(events, count, fps) {
     return { segments, ranges, duration: outputFrame, toOutput, fromOutput };
 }
 
-module.exports = { normalFrameRate, picturePlan };
+// Editor events address decoded frames. Resolve addresses a constant-rate grid,
+// even for a screen recording with irregular presentation timestamps.
+function indexedPicturePlan(events, count, fps, starts) {
+    if (!starts?.length) return picturePlan(events, count, fps);
+    const origin = starts[0];
+    const project = (frame) => frame >= starts.length ? count
+        : Math.min(count - 1, Math.round((starts[frame] - origin) * fps));
+    const freezes = new Map();
+    const changes = [];
+    for (const event of events) {
+        if (event.frame >= starts.length) return { error: 'timeline-event-outside-source' };
+        const frame = project(event.frame);
+        if (event.type === 'freeze') {
+            freezes.set(frame, event.frame);
+            changes.push({ ...event, frame });
+        } else if (event.type === 'slowdown') {
+            const end = event.frame + event.durationFrames;
+            if (end > starts.length) return { error: 'timeline-event-outside-source' };
+            changes.push({ ...event, frame, durationFrames: Math.max(1, project(end) - frame) });
+        }
+    }
+    const grid = picturePlan(changes, count, fps);
+    if (grid.error) return grid;
+    function toOutput(frame, offset = 0) {
+        const cell = project(frame);
+        const hold = freezes.get(cell);
+        // A later source sample can round to the same grid cell as a hold.
+        const start = hold !== undefined && frame > hold ? grid.toOutput(cell, Infinity) : grid.toOutput(cell);
+        if (!offset || cell >= count) return start;
+        const next = grid.toOutput(project(frame + 1));
+        const limit = hold === frame ? Math.max(next, grid.toOutput(cell + 1)) : next;
+        return start + Math.min(offset, Math.max(0, limit - start - 1));
+    }
+    function fromOutput(output) {
+        const anchor = grid.fromOutput(output);
+        const hold = freezes.get(anchor.frame);
+        if (hold !== undefined) return { ...anchor, frame: hold };
+        let low = 0;
+        let high = starts.length;
+        while (low + 1 < high) {
+            const middle = Math.floor((low + high) / 2);
+            if (project(middle) <= anchor.frame) low = middle;
+            else high = middle;
+        }
+        // Keep sub-frame offsets when a single source sample spans multiple grid cells.
+        return { frame: low, retimeOffset: Math.max(0, output - toOutput(low)) };
+    }
+    return { ...grid, toOutput, fromOutput };
+}
+
+module.exports = { normalFrameRate, picturePlan, indexedPicturePlan };

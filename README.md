@@ -2,7 +2,9 @@
 
 Kk Screenflow is a **DaVinci Resolve Studio** plugin for turning screen recordings into video tutorials. Use it to time click highlights, zooms, and voiceovers, then build editable Resolve timelines in multiple languages from the same recording.
 
-**Version 0.33.1** · [Download as ZIP](https://github.com/JirkaKrivanek/KkScreenflow/archive/refs/heads/main.zip) · [Detailed specification (Czech)](specification.md)
+**Version 0.33.3** · [Download as ZIP](https://github.com/JirkaKrivanek/KkScreenflow/archive/refs/heads/main.zip) · [Detailed specification (Czech)](specification.md)
+
+For variable-frame-rate recordings, exports use source video timestamps when available. Click highlights are rendered at the source resolution before zooming. Rebuild any existing timelines to apply these fixes.
 
 ## Installation
 
@@ -24,6 +26,10 @@ Media Pool access requires `WorkflowIntegration.node`. The plugin looks for it n
 3. Find the frame you want in the preview and add an event. You can highlight a click, zoom into part of the frame, slow down or freeze the footage, or add a voiceover.
 4. For multilingual narration, set the project languages and voices. Open **Translations and voiceovers** to proofread scripts, translate them, and generate recordings. After editing a script, you can regenerate just the recordings that changed.
 5. Choose **Create timeline**. You can create one timeline per language, a shared video timeline with separate language tracks, or a main video timeline with separate audio timelines. You can continue editing the result in Resolve.
+
+Screenflow creates or reuses a `voiceover` sub-bin inside the configured Resolve output bin, or inside the current Media Pool bin if no output bin is set. The generated timelines reference the WAVs in that sub-bin, including any silence used to match the length of audio-only timelines. Unchanged WAVs already in the sub-bin are reused.
+
+When checking which generated WAVs are still in use, Screenflow skips timeline items that Resolve reports have no source media.
 
 Kk Screenflow saves the project in the folder you choose. To reopen it, select the folder containing `project.json`. The source video stays in its original location.
 

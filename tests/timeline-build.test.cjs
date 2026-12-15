@@ -41,10 +41,20 @@ function fakeResolve() {
         };
     }
     media.push(makeMedia(source.id, video));
-    const destination = { GetUniqueId: async () => 'output', GetName: async () => 'Generated',
-        GetClipList: async () => media.filter((clip) => destinations.get(clip) === destination), GetSubFolderList: async () => [] };
-    const root = { GetUniqueId: async () => 'root', GetName: async () => 'Master',
-        GetClipList: async () => media.filter((clip) => !destinations.has(clip)), GetSubFolderList: async () => [destination] };
+    function makeFolder(id, name, parent) {
+        const children = [];
+        const folder = {
+            children,
+            GetUniqueId: async () => id,
+            GetName: async () => name,
+            GetClipList: async () => media.filter((clip) => destinations.get(clip) === (parent ? folder : undefined)),
+            GetSubFolderList: async () => children,
+        };
+        parent?.children.push(folder);
+        return folder;
+    }
+    const root = makeFolder('root', 'Master');
+    const destination = makeFolder('output', 'Generated', root);
     let activeFolder = root;
     function createTimeline(name) {
         const id = randomUUID();
@@ -81,6 +91,7 @@ function fakeResolve() {
         GetRootFolder: async () => root,
         GetCurrentFolder: async () => activeFolder,
         SetCurrentFolder: async (folder) => { activeFolder = folder; return true; },
+        AddSubFolder: async (parent, name) => makeFolder(randomUUID(), name, parent),
         CreateEmptyTimeline: async (name) => createTimeline(name),
         DeleteTimelines: async (targets) => {
             for (const target of targets) {
@@ -179,6 +190,15 @@ test('three output modes share timing where needed, import WAVs once and use rea
     assert.ok(alternate.items.every(({ mediaType }) => mediaType === 2));
     assert.equal(await main.GetEndFrame(), await alternate.GetEndFrame());
     assert.equal(mock.importCount, 3);
+    const bins = await mock.root.GetSubFolderList();
+    assert.deepEqual(await Promise.all(bins.map((folder) => folder.GetName())), ['Generated', 'voiceover']);
+    const wavs = await bins[1].GetClipList();
+    assert.equal(wavs.length, 3);
+    const referenced = mock.timelines.flatMap(({ items }) => items.map(({ mediaPoolItem }) => mediaPoolItem))
+        .filter((item) => item.id !== source.id);
+    assert.deepEqual(new Set(referenced), new Set(wavs));
+    assert.ok(wavs.every((item) => !item.id.startsWith('timeline:')));
+    assert.equal(await mock.pool.GetCurrentFolder(), mock.root);
 });
 
 test('replacement only removes owned approved timelines and retires only their unreferenced WAVs', async (t) => {
@@ -189,23 +209,31 @@ test('replacement only removes owned approved timelines and retires only their u
     const recordings = mock.media.filter(({ seconds }) => Number.isFinite(seconds));
     assert.deepEqual(await adapter.getBuildHistory(project.id, source.poolId, source.id), [{ id: previous.id, name: 'Demo' }]);
     // Another timeline reuses the English asset. It must survive when the Czech asset is superseded.
+    manual.items.push({ mediaType: 2, trackIndex: 1, GetMediaPoolItem: async () => {
+        throw new Error('GetMediaPoolItem: Error response (errorStr:Item is not a media) (errorCode:6)');
+    } });
     manual.items.push({ mediaType: 2, trackIndex: 1, GetMediaPoolItem: async () => recordings[0] });
     await record('en', 7);
     await record('cs', 8);
-    await build('multitrack', [previous.id, manual.id]);
+    assert.equal((await build('multitrack', [previous.id, manual.id])).cleanupWarning, false);
     assert.deepEqual(await Promise.all(mock.timelines.map((timeline) => timeline.GetName())), ['Manual', 'Demo']);
     assert.deepEqual(mock.deletedMedia, [recordings[1].id]);
     assert.equal(await fs.stat(await recordings[1].GetClipProperty('File Path')).then((info) => info.isFile()), true);
 });
 
 test('a failed replacement keeps the previous timeline intact', async (t) => {
-    const { mock, build } = await setup(t);
+    const { mock, build, record } = await setup(t);
     await build('multitrack');
     const previous = mock.timelines[0];
+    const voiceovers = (await mock.root.GetSubFolderList())[1];
+    const originalWavs = await voiceovers.GetClipList();
+    await record('en', 7);
     mock.fail();
     await assert.rejects(build('multitrack', [previous.id]), { code: 'timeline-create-failed' });
     assert.deepEqual(mock.timelines, [previous]);
     assert.equal(await previous.GetName(), 'Demo');
+    assert.deepEqual(await voiceovers.GetClipList(), originalWavs);
+    assert.equal(await mock.pool.GetCurrentFolder(), mock.root);
 });
 
 test('retiming maps markers and voiceovers across a hold and slowdown, and Fusion retains editable zoom and click tools', () => {
@@ -254,7 +282,7 @@ test('removed languages never require WAVs and cached audio remains usable after
     assert.equal(mock.importCount, 2);
 });
 
-test('a configured output bin receives new timelines and WAVs without changing the user’s selected bin', async (t) => {
+test('a configured output bin receives timelines and keeps WAVs in its voiceover sub-bin', async (t) => {
     const { mock, build, commit, adapter } = await setup(t);
     const bin = { id: 'output', poolId: 'pool', name: 'Generated', path: ['Master', 'Generated'] };
     const { root } = await adapter.readSourceTree(true);
@@ -265,12 +293,36 @@ test('a configured output bin receives new timelines and WAVs without changing t
     mock.disregardTimelineDestination();
     assert.deepEqual((await build('multitrack')).names, ['Demo']);
     const contents = await mock.destination.GetClipList();
-    assert.ok(contents.includes(mock.timelines[0].mediaItem));
-    assert.equal(contents.length, 3);
+    assert.deepEqual(contents, [mock.timelines[0].mediaItem]);
+    const [voiceovers] = await mock.destination.GetSubFolderList();
+    assert.equal(await voiceovers.GetName(), 'voiceover');
+    const wavs = await voiceovers.GetClipList();
+    assert.equal(wavs.length, 2);
+    assert.deepEqual(mock.timelines[0].items.map(({ mediaPoolItem }) => mediaPoolItem)
+        .filter(({ id }) => id !== source.id), wavs);
     assert.equal(await mock.pool.GetCurrentFolder(), mock.root);
     await commit('output-bin', { expected: bin, bin: { ...bin, id: 'deleted' } });
     await assert.rejects(build('multitrack'), { code: 'timeline-output-bin-unavailable' });
     assert.equal(mock.timelines.length, 1);
+});
+
+test('with no configured output, the current bin gets its own voiceover sub-bin', async (t) => {
+    const { mock, build } = await setup(t);
+    await build('multitrack');
+    const previous = mock.timelines[0];
+    const previousWavs = await (await mock.root.GetSubFolderList())[1].GetClipList();
+    await mock.pool.SetCurrentFolder(mock.destination);
+    await build('multitrack');
+    const current = mock.timelines[1];
+    const [voiceovers] = await mock.destination.GetSubFolderList();
+    assert.equal(await voiceovers.GetName(), 'voiceover');
+    assert.deepEqual(await mock.destination.GetClipList(), [current.mediaItem]);
+    const usedWavs = (timeline) => timeline.items.map(({ mediaPoolItem }) => mediaPoolItem)
+        .filter(({ id }) => id !== source.id);
+    assert.deepEqual(usedWavs(current), await voiceovers.GetClipList());
+    assert.deepEqual(usedWavs(previous), previousWavs);
+    assert.equal(mock.importCount, 4);
+    assert.equal(await mock.pool.GetCurrentFolder(), mock.destination);
 });
 
 test('clicks and narration inside a freeze start at their saved output offset', () => {
@@ -306,4 +358,44 @@ test('a stale WAV is described per language and only skipped after the same issu
     assert.equal(created.skippedVoiceovers, 1);
     assert.equal(mock.timelines.length, 1);
     assert.equal(mock.importCount, 1);
+});
+
+test('variable-rate screen capture aligns Fusion masks, clicks, holds, zooms and narration with editor time', async () => {
+    const { sourceClock, outputClock } = await import('../ui/project-editor/source-time.mjs');
+    const starts = [0, .04, .08, .10, .4, .45, .6, .9, .92, .95, .96, .97];
+    const events = [
+        { type: 'click', frame: 3, variant: 'single', point: { x: 924, y: 851 } },
+        { type: 'freeze', id: 'hold', frame: 4, durationMs: 1000 },
+        { type: 'click', frame: 4, retimeOffset: 8, variant: 'single', point: { x: 239, y: 144 } },
+        { type: 'zoom', frame: 4, retimeOffset: 4, durationFrames: 5, scale: 180, point: { x: 242, y: 150 } },
+        { type: 'click', frame: 11, variant: 'single', point: { x: 50, y: 50 } },
+    ];
+    const [plan] = planTimelines({ languages: ['cs'], events, markers: [{ frame: 11 }] },
+        [{ language: 'cs', frame: 4, retimeOffset: 8, duration: .1 }], { FPS: 10, Frames: 10 }, 'VFR', 'separate', starts);
+    const clock = outputClock(sourceClock({ fps: 10, frames: 10 }, { starts, end: 1 }, 1), events, 10);
+    assert.deepEqual(events.map(e => clock.eventPosition(e) * 10), [1, 4, 12, 8, 19]);
+    assert.equal(plan.tracks[0].lanes[0][0].start, 12);
+    for (let frame = 0; frame < 20; frame++) {
+        const anchor = clock.picture.fromOutput(frame);
+        assert.equal(plan.picture.toOutput(anchor.frame, anchor.retimeOffset), frame);
+    }
+    const [first, hold, last] = plan.picture.segments.map(s => effectSettings(plan, s, { width: 2752, height: 2064 }));
+    assert.match(first, /Click1CoreOpacity = BezierSpline[^\n]*\[1\] = \{ 1,/u);
+    assert.match(hold, /Click2CoreOpacity = BezierSpline[^\n]*\[8\] = \{ 1,/u);
+    assert.match(last, /Click1CoreOpacity = BezierSpline[^\n]*\[-2\] = \{ 1,/u);
+    assert.match(last, /Click2CoreOpacity = BezierSpline[^\n]*\[5\] = \{ 1,/u);
+    assert.match(hold, /MaskWidth = Input \{ Value = 2752 \}, MaskHeight = Input \{ Value = 2064 \}/u);
+    assert.match(hold, /Background \{ Inputs = \{ UseFrameFormatSettings = Input \{ Value = 0 \}, Width = Input \{ Value = 2752 \}, Height = Input \{ Value = 2064 \}/u);
+    assert.match(hold, /Center = Input \{ Value = \{ 0.0870276, 0.9299903 \}/u);
+});
+
+test('indexed export maps zoom boundaries and slowdown source lengths to Resolve time', () => {
+    const starts = [0, .1, .2, .5, .6, .7, .8, .9];
+    const plan = (events) => planTimelines({ languages: ['en'], events, markers: [] }, [],
+        { FPS: 10, Frames: 10 }, 'VFR', 'separate', starts)[0];
+    assert.equal(plan([{ type: 'zoom', frame: 1, durationFrames: 2 }]).effects[0].durationFrames, 4);
+    const { picture } = plan([{ type: 'slowdown', frame: 1, durationFrames: 2, speed: 50 }]);
+    assert.equal(picture.toOutput(3), 9);
+    assert.equal(picture.toOutput(4), 10);
+    assert.equal(picture.duration, 14);
 });
