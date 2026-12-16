@@ -28,9 +28,9 @@
 
     async function finish(result) {
         if (!mounted) return;
-        if (result) showIssues(result.state === 'cancelled' ? text.cancelled(result.succeeded, result.total)
+        if (result && (result.errors?.length || result.state === 'cancelled')) showIssues(result.state === 'cancelled' ? text.cancelled(result.succeeded, result.total)
             : text.finished(result.succeeded, result.total), result.errors ?? [], result.errors?.length ? 'error'
-                : result.state === 'cancelled' ? 'info' : 'success');
+                : 'info');
         await tick();
         await dialog?.close();
         onDone();

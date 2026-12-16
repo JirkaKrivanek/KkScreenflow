@@ -20,13 +20,15 @@ Kk Screenflow helps you create multilingual video tutorials from a screen record
 
 Kk Screenflow is a **DaVinci Resolve Studio** plugin for turning screen recordings into video tutorials. Use it to time click highlights, zooms, and voiceovers, then build editable Resolve timelines in multiple languages from the same recording.
 
-**Version 0.42.6** · [Download as ZIP](https://github.com/JirkaKrivanek/KkScreenflow/archive/refs/heads/main.zip) · [Detailed specification (Czech)](specification.md)
+**Version 0.42.7** · [Download as ZIP](https://github.com/JirkaKrivanek/KkScreenflow/archive/refs/heads/main.zip) · [Detailed specification (Czech)](specification.md)
 
 Use the three controls next to the timeline magnet to trim everything before the playhead, reset both boundaries, or trim everything from the playhead onward. The visible timeline starts at zero. Cuts can land at event boundaries or in gaps between events, including gaps around recorded voiceovers. The source recording, hidden events, and markers remain in the project version, and each cut or reset supports Undo and Redo. Resolve timelines use the visible range in every output mode. A right trim also caps audio at that boundary. With only a left trim, a longer voiceover can still extend the final frame.
 
 For variable-frame-rate recordings, exports use source video timestamps when available. Click highlights are rendered at the source resolution before zooming. Rebuild any existing timelines to apply these fixes.
 
 Generated Fusion backgrounds for click highlights, device frames, and output sizing use 32-bit floating-point precision to preserve gradients in SDR and HDR screen recordings. Rebuild timelines created with earlier versions, then render the new timelines from Resolve.
+
+Routine successful operations complete without a notification. Notifications primarily report errors and important warnings, including incomplete results. An interrupted voiceover generation reports how many recordings were saved, and a scene scan reports when no new transitions were found.
 
 ## Installation
 

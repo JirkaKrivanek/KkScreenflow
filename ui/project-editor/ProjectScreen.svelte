@@ -778,7 +778,7 @@
                 return;
             }
             sceneScan = { controller, stage: 'save', value: 100 };
-            if (await commitEdit({ kind: 'markers', expected: markers, markers: [...markers, ...found] })) notify(text.sceneScan.added(added), { type: 'success' });
+            await commitEdit({ kind: 'markers', expected: markers, markers: [...markers, ...found] });
         } catch {
             if (active && !signal.aborted) reportError('scene-scan-failed');
         } finally {
@@ -1234,7 +1234,6 @@
             if (result?.value) {
                 aiOptions = result.value;
                 void readRecordings();
-                notify(instructionText.published, { type: 'success' });
             } else {
                 notify(instructionText.publishFailed, { type: 'error' });
             }
@@ -1299,7 +1298,7 @@
                     ...(skippedVoiceovers ? [text.buildSkippedVoiceovers(skippedVoiceovers)] : []),
                     ...(cleanupWarning ? [text.buildCleanupWarning] : []),
                 ] });
-            } else notify(text.created(names.join(', ')), { type: 'success' });
+            }
         }
     }
 

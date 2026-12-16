@@ -190,7 +190,6 @@
                 } catch { if (mounted) issues.push('ai-operation-failed'); }
             }
             if (issues.length) notify([...new Set(issues)].map((code) => errors[code] ?? errors['ai-operation-failed']).join(' '), { type: 'error', title: caption });
-            else notify(checking ? text.checked : text.translated, { type: 'success' });
         } finally {
             if (mounted) await hideProgress();
             operation = false;

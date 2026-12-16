@@ -76,7 +76,6 @@ export default {
         apply: 'Přiřadit instrukci všem voiceoverům',
         publish: 'Zveřejnit mezi aplikačními instrukcemi',
         publishQuestion: (name) => `Chceš zveřejnit „${name}“ jako samostatnou kopii mezi aplikačními instrukcemi?`,
-        published: 'Instrukce byla zkopírována mezi aplikační instrukce.',
         publishFailed: 'Instrukci se nepodařilo zveřejnit.',
         missing: 'Přiřazená hlasová instrukce chybí.',
         unassigned: 'Voiceover nemá přiřazenou hlasovou instrukci.',
@@ -320,8 +319,6 @@ export default {
                         message: 'Překládám text',
                     },
                 },
-                checked: 'Kontrola dokončena.',
-                translated: 'Překlady jsou uložené.',
                 primary: (name) => `${name} · primární jazyk`,
             },
             generation: {
@@ -482,8 +479,6 @@ export default {
             refine: 'Zpřesňuji polohu přechodů…',
             save: 'Ukládám značky do projektu…',
             abort: 'Přerušit',
-            added: (count) => count === 1 ? 'Přidána 1 značka.' : count < 5
-                ? `Přidány ${count} značky.` : `Přidáno ${count} značek.`,
             empty: 'Nebyly nalezeny nové přechody.',
         },
         trim: {

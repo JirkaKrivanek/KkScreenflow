@@ -76,7 +76,6 @@ export default {
         apply: 'Assign instruction to all voiceovers',
         publish: 'Publish to application instructions',
         publishQuestion: (name) => `Publish “${name}” as a separate copy in the application instructions?`,
-        published: 'The instruction was copied to the application instructions.',
         publishFailed: 'Could not publish the instruction.',
         missing: 'The assigned voice instruction is missing.',
         unassigned: 'This voiceover has no assigned voice instruction.',
@@ -306,8 +305,6 @@ export default {
                         message: 'Translating text',
                     },
                 },
-                checked: 'Proofreading complete.',
-                translated: 'Translations saved.',
                 primary: (name) => `${name} · primary language`,
             },
             generation: {
@@ -468,7 +465,6 @@ export default {
             refine: 'Locating transition frames…',
             save: 'Saving markers to the project…',
             abort: 'Abort',
-            added: (count) => count === 1 ? 'Added 1 marker.' : `Added ${count} markers.`,
             empty: 'No new transitions found.',
         },
         trim: {
