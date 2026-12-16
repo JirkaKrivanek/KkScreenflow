@@ -2,6 +2,7 @@
 
 ## Spolupráce
 
+- Po dokončení a ověření změn se před závěrečnou odpovědí interaktivně zeptej, zda máš pro změny z daného úkolu vytvořit commit, pokud už uživatel o commitu nerozhodl. Neukončuj tah, dokud uživatel výslovně neodpoví. Commit vytvoř pouze s jeho výslovným souhlasem.
 - Po dokončení každého úkolu v tomto projektu před závěrečnou odpovědí ověř aktuální kód a lokálně nasaď plugin do DaVinci Resolve Studio podle skillu `publish-resolve-plugin`. Ověř, že nainstalovaná kopie odpovídá ověřenému balíčku.
 - V závěrečné odpovědi vždy uveď očekávanou verzi pluginu v Resolve a konkrétní postup, jak ji aktivovat. Podle typu změny popiš opětovné načtení rozhraní, zavření a znovuotevření okna pluginu nebo restart Resolve.
 - Při změnách funkcí, ovládání, verze, požadavků, instalace nebo sestavení aktualizuj anglický `README.md`. Před zveřejněním na GitHubu ověř odkazy a shodu popisu s publikovanou verzí. Změny README zveřejni společně s odpovídajícími změnami projektu.
