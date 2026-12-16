@@ -9,6 +9,7 @@ function registerResolve(settings, isMainFrame, media, editorProject, ai) {
     const timelines = createResolveTimelines(bridge.getResolve, editorProject, ai, settings);
     const picker = createPickerState(settings);
     const binPicker = createPickerState(settings, 'output-bin-picker');
+    const musicPicker = createPickerState(settings, 'music-picker');
     let pickerRequest = 0;
 
     function handle(channel, operation, fallback = 'media-pool-failed') {
@@ -24,16 +25,21 @@ function registerResolve(settings, isMainFrame, media, editorProject, ai) {
         });
     }
 
-    handle('kk:resolve:open-source-picker', async (editorId, binsOnly = false) => {
+    handle('kk:resolve:open-source-picker', async (editorId, mode = 'video') => {
         if (typeof editorId !== 'string' || editorId.length > 64 || !editorId) throw new ResolveError('media-pool-failed');
+        if (mode === true) mode = 'bins';
+        if (mode === false) mode = 'video';
+        if (!['video', 'audio', 'bins'].includes(mode)) throw new ResolveError('media-pool-failed');
         const request = ++pickerRequest;
-        const tree = await timelines.readSourceTree(binsOnly === true);
+        const tree = await timelines.readSourceTree(mode);
         if (request !== pickerRequest) throw new ResolveError('media-pool-failed');
-        return { ...tree, ...(binsOnly === true ? binPicker : picker).open(editorId, tree.poolId) };
+        const state = { video: picker, audio: musicPicker, bins: binPicker }[mode];
+        return { ...tree, ...state.open(editorId, tree.poolId) };
     });
     handle('kk:resolve:save-picker-view', (token, view) => {
         picker.save(token, view);
         binPicker.save(token, view);
+        musicPicker.save(token, view);
     });
     handle('kk:resolve:create-timeline', timelines.createTimeline, 'timeline-create-failed');
     handle('kk:resolve:timeline-build-history', timelines.getBuildHistory, 'timeline-create-failed');

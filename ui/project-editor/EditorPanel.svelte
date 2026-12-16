@@ -1,5 +1,5 @@
 <script>
-    let { title, children, actions, titleAddon, wrapHeader = false, scroll = false, content = $bindable(), onBlankClick } = $props();
+    let { title, children, actions, titleAddon, toolbar, wrapHeader = false, scroll = false, content = $bindable(), onBlankClick } = $props();
 </script>
 
 <section class="panel" aria-label={title}>
@@ -10,6 +10,7 @@
         </div>
         {@render actions?.()}
     </header>
+    {@render toolbar?.()}
     <div bind:this={content} class="content" class:scroll role={onBlankClick ? 'group' : undefined} onpointerup={(event) => {
         if (event.button === 0 && !event.target.closest('button')) onBlankClick?.();
     }}>{@render children()}</div>

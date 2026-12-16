@@ -5,7 +5,7 @@
     import { notify } from '../notifications/notifications.mjs';
     import { locales } from '../../locales/index.mjs';
 
-    let { caption, message, detail, value, language = 'en', dim = true, size = 'compact', abort } = $props();
+    let { caption, message, step, detail, value, language = 'en', dim = true, size = 'compact', abort } = $props();
     const title = untrack(() => caption);
     let frame;
     let abortRequested = $state(false);
@@ -35,32 +35,47 @@
     <button class="button secondary" type="button" disabled={abortRequested || closing} onclick={requestAbort}>{abort.label}</button>
 {/snippet}
 
-<DialogFrame bind:this={frame} {title} {dim} {size} actions={abort ? abortButton : undefined}>
+<DialogFrame bind:this={frame} {title} {dim} {size} dismissOnEscape={false} actions={abort ? abortButton : undefined}>
     {#if progress !== null}
         <ProgressMeter value={progress} label={title} {language} />
     {/if}
-    <div class:indeterminate={progress === null} class:progress-message={progress !== null}>
-        {#if progress === null}
-            <span class="spinner" role="progressbar" aria-label={title}></span>
-        {/if}
-        <p role="status">{message}{#if detail}<span class="detail">{detail}</span>{/if}</p>
-    </div>
+    {#if progress === null || message || detail}
+        <div class:indeterminate={progress === null} class:spinner-only={progress === null && !message && !detail}
+            class:progress-message={progress !== null}>
+            {#if progress === null}
+                <span class="spinner" role="progressbar" aria-label={title}></span>
+            {/if}
+            {#if message || detail}
+                <div class="status" role="status">
+                    {#if message}
+                        <p>{message}{#if step}<span class="step">{` · ${step}`}</span>{/if}</p>
+                    {/if}
+                    {#if detail}
+                        <p class="detail">{detail}</p>
+                    {/if}
+                </div>
+            {/if}
+        </div>
+    {/if}
 </DialogFrame>
 
 <style>
     .indeterminate { display: flex; align-items: center; gap: 14px; }
+    .spinner-only { justify-content: center; }
     .spinner {
         flex: none;
-        width: 27px;
-        height: 27px;
-        border: 3px solid var(--border);
-        border-top-color: var(--accent-text);
+        width: 28px;
+        height: 28px;
         border-radius: 50%;
+        background: conic-gradient(from 25deg, var(--border) 52%, var(--accent-text));
+        mask-image: radial-gradient(farthest-side, transparent calc(100% - 3px), black calc(100% - 2px));
         animation: spin 850ms linear infinite;
     }
 
-    p { margin: 0; color: var(--muted); overflow-wrap: anywhere; }
-    .detail { display: block; margin-block-start: 5px; font-size: 13px; font-weight: 550; color: var(--text); }
+    .status { display: grid; min-width: 0; gap: 4px; }
+    p { margin: 0; color: var(--text); overflow-wrap: anywhere; }
+    .detail { color: var(--muted); font-size: 13px; }
+    .step { font-variant-numeric: tabular-nums; white-space: nowrap; }
     .progress-message { margin-block-start: 10px; }
     @keyframes spin { to { transform: rotate(360deg); } }
     @media (prefers-reduced-motion: reduce) { .spinner { animation: none; } }

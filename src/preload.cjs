@@ -6,6 +6,8 @@ contextBridge.exposeInMainWorld('kkPreferences', {
     setShowEffectsPreview: (enabled) => ipcRenderer.invoke('kk:effects-preview:set', enabled),
     setSnapping: (enabled) => ipcRenderer.invoke('kk:timeline-snapping:set', enabled),
     setEditorLayout: (layout) => ipcRenderer.invoke('kk:editor-layout:set', layout),
+    setFrameColorTab: (tab) => ipcRenderer.invoke('kk:frame-color-tab:set', tab),
+    setProjectInspectorTab: (tab) => ipcRenderer.invoke('kk:project-inspector-tab:set', tab),
 });
 
 contextBridge.exposeInMainWorld('kkInterface', {
@@ -62,7 +64,7 @@ contextBridge.exposeInMainWorld('kkProjects', {
 });
 
 contextBridge.exposeInMainWorld('kkResolve', {
-    openSourcePicker: (editorId, binsOnly) => ipcRenderer.invoke('kk:resolve:open-source-picker', editorId, binsOnly),
+    openSourcePicker: (editorId, mode) => ipcRenderer.invoke('kk:resolve:open-source-picker', editorId, mode),
     savePickerView: (token, view) => ipcRenderer.invoke('kk:resolve:save-picker-view', token, view),
     createTimeline: (poolId, clipId, name, request) => ipcRenderer.invoke('kk:resolve:create-timeline', poolId, clipId, name, request),
     getTimelineBuildHistory: (projectId, poolId, clipId) => ipcRenderer.invoke('kk:resolve:timeline-build-history', projectId, poolId, clipId),

@@ -1,19 +1,39 @@
 <script>
     import { onDestroy } from 'svelte';
     import EditorPanel from './EditorPanel.svelte';
+    import IconTabs from '../components/IconTabs.svelte';
+    import preferences from '../../src/preferences-config.cjs';
     import ProjectVoiceList from './ProjectVoiceList.svelte';
     import VoiceActionIcon from '../components/ActionIcon.svelte';
     import NamedItemList from '../components/NamedItemList.svelte';
     import InstructionLibrary from '../components/voice-instructions/InstructionLibrary.svelte';
     import MarkdownField from '../components/voice-instructions/MarkdownField.svelte';
+    import DeviceFrameFields from './DeviceFrameFields.svelte';
+    import ProjectMusicFields from './ProjectMusicFields.svelte';
 
     let { name, voices, availableKeys, text, busy, onRename, onAdd, onApply, onRemove,
         instructions, instructionText, canApplyInstruction, instructionActions,
         languages, canAddLanguage, onAddLanguage, onRemoveLanguage,
-        glossary, onGlossary, onPrimary, outputBin, onChooseBin, onClearBin,
+        glossary, onGlossary, onPrimary, outputBin, onChooseBin, onClearBin, selectedTab, onSelectTab,
+        deviceFrame, onEditFrame, onChooseFrameColor, music, onEditMusic, onChooseMusic,
     } = $props();
-    const nameId = $props.id();
+    const id = $props.id();
+    const nameId = `${id}-name`;
+    const tabIcons = { project: 'folder', voices: 'wave', instructions: 'document', languages: 'globe', frame: 'device', music: 'music' };
+    const tabs = $derived(preferences.projectInspectorTabs.map((id) => ({
+        id, icon: tabIcons[id], label: text.projectInspectorTabs[id],
+    })));
+    let content = $state();
+    let nameField;
     let glossaryDraft;
+
+    function selectTab(tab) {
+        if (tab === selectedTab) return;
+        if (nameField?.matches(':focus')) nameField.blur();
+        saveGlossary();
+        content.scrollTop = 0;
+        void onSelectTab(tab);
+    }
 
     function saveGlossary() {
         const draft = glossaryDraft;
@@ -51,63 +71,95 @@
         aria-label={text.removePreferredVoice} title={text.removePreferredVoice}><VoiceActionIcon type="trash" /></button>
 {/snippet}
 
-<EditorPanel title={text.projectSettings} scroll>
-    <div class="form">
-        <label for={nameId}>{text.projectName}</label>
-        <input id={nameId} type="text" value={name} readonly={busy} onchange={change} onkeydown={keydown} />
-        <section>
-            <header><h3>{text.outputBin.title}</h3></header>
-            <div class="output-bin">
-                <button class="button secondary" type="button" aria-haspopup="dialog" disabled={busy}
-                    title={outputBin?.path.join(' / ') ?? text.outputBin.choose} onclick={onChooseBin}>
-                    {outputBin?.name ?? text.outputBin.current}
-                </button>
-                {#if outputBin}
-                    <button class="icon remove" type="button" disabled={busy} onclick={onClearBin}
-                        aria-label={text.outputBin.clear} title={text.outputBin.clear}><VoiceActionIcon type="trash" /></button>
-                {/if}
-            </div>
-        </section>
-        <section>
-            <header>
-                <h3>{text.projectVoices}</h3>
-                <button class="icon add-voice" type="button" aria-haspopup="dialog" disabled={busy} onclick={onAdd}
-                    aria-label={text.addPreferredVoice} title={text.addPreferredVoice}><VoiceActionIcon type="plus" /></button>
-            </header>
-            <ProjectVoiceList {voices} {availableKeys} {text} actions={voiceActions} />
-        </section>
-        <div class="instruction-library">
-            <InstructionLibrary entries={instructions} text={instructionText} disabled={busy}
-                canApply={canApplyInstruction} {...instructionActions} />
-            <div class="glossary">
-                <MarkdownField label={text.narration.glossary} value={glossary} rows={4}
-                    onInput={(value) => glossaryDraft = value} onBlur={saveGlossary} />
-            </div>
+{#snippet projectTab()}
+    <label for={nameId}>{text.projectName}</label>
+    <input id={nameId} type="text" bind:this={nameField} value={name} readonly={busy} onchange={change} onkeydown={keydown} />
+    <section>
+        <header><h3>{text.outputBin.title}</h3></header>
+        <div class="output-bin">
+            <button class="button secondary" type="button" aria-haspopup="dialog" disabled={busy}
+                title={outputBin?.path.join(' / ') ?? text.outputBin.choose} onclick={onChooseBin}>
+                <span>{outputBin?.name ?? text.outputBin.current}</span>
+            </button>
+            {#if outputBin}
+                <button class="icon remove" type="button" disabled={busy} onclick={onClearBin}
+                    aria-label={text.outputBin.clear} title={text.outputBin.clear}><VoiceActionIcon type="trash" /></button>
+            {/if}
         </div>
-        <section class="project-languages">
-            <header>
-                <h3>{text.projectLanguages.title}</h3>
-                <button class="icon" type="button" aria-haspopup="dialog" disabled={busy || !canAddLanguage}
-                    aria-label={text.projectLanguages.add} title={canAddLanguage ? text.projectLanguages.add : text.projectLanguages.allAdded}
-                    onclick={onAddLanguage}><VoiceActionIcon type="plus" /></button>
-            </header>
-            <NamedItemList entries={languages}>
-                {#snippet actions(entry)}
-                    {@const label = languages.length > 1 ? text.projectLanguages.remove(entry.name) : text.projectLanguages.keepLast}
-                    {#if entry.id === languages[0]?.id}
-                        <small class="primary-language">{text.narration.primary}</small>
-                    {:else}
-                        <button class="icon" type="button" disabled={busy} aria-label={text.narration.makePrimary(entry.name)}
-                            title={text.narration.makePrimary(entry.name)} onclick={() => onPrimary(entry)}>
-                            <VoiceActionIcon type="move-up" />
-                        </button>
-                    {/if}
-                    <button class="icon remove" type="button" disabled={busy || languages.length < 2}
-                        aria-label={label} title={label} onclick={() => onRemoveLanguage(entry)}><VoiceActionIcon type="trash" /></button>
-                {/snippet}
-            </NamedItemList>
-        </section>
+    </section>
+{/snippet}
+
+{#snippet voicesTab()}
+    <section>
+        <header>
+            <h3>{text.projectVoices}</h3>
+            <button class="icon" type="button" aria-haspopup="dialog" disabled={busy} onclick={onAdd}
+                aria-label={text.addPreferredVoice} title={text.addPreferredVoice}><VoiceActionIcon type="plus" /></button>
+        </header>
+        <ProjectVoiceList {voices} {availableKeys} {text} actions={voiceActions} />
+    </section>
+{/snippet}
+
+{#snippet instructionsTab()}
+    <InstructionLibrary entries={instructions} text={instructionText} disabled={busy} wrapActions
+        canApply={canApplyInstruction} {...instructionActions} />
+    <div class="glossary">
+        <MarkdownField label={text.narration.glossary} value={glossary} rows={4} wrap="soft"
+            onInput={(value) => glossaryDraft = value} onBlur={saveGlossary} />
     </div>
+{/snippet}
+
+{#snippet languagesTab()}
+    <section class="project-languages">
+        <header>
+            <h3>{text.projectLanguages.title}</h3>
+            <button class="icon" type="button" aria-haspopup="dialog" disabled={busy || !canAddLanguage}
+                aria-label={text.projectLanguages.add} title={canAddLanguage ? text.projectLanguages.add : text.projectLanguages.allAdded}
+                onclick={onAddLanguage}><VoiceActionIcon type="plus" /></button>
+        </header>
+        <NamedItemList entries={languages}>
+            {#snippet actions(entry)}
+                {@const label = languages.length > 1 ? text.projectLanguages.remove(entry.name) : text.projectLanguages.keepLast}
+                {#if entry.id === languages[0]?.id}
+                    <small class="primary-language">{text.narration.primary}</small>
+                {:else}
+                    <button class="icon" type="button" disabled={busy} aria-label={text.narration.makePrimary(entry.name)}
+                        title={text.narration.makePrimary(entry.name)} onclick={() => onPrimary(entry)}>
+                        <VoiceActionIcon type="move-up" />
+                    </button>
+                {/if}
+                <button class="icon remove" type="button" disabled={busy || languages.length < 2}
+                    aria-label={label} title={label} onclick={() => onRemoveLanguage(entry)}><VoiceActionIcon type="trash" /></button>
+            {/snippet}
+        </NamedItemList>
+    </section>
+{/snippet}
+
+<EditorPanel title={text.projectSettings} scroll bind:content>
+    {#snippet toolbar()}
+        <IconTabs {id} label={text.projectSettings} {tabs} selected={selectedTab} onSelect={selectTab} />
+    {/snippet}
+    {#each tabs as tab (tab.id)}
+        <div role="tabpanel" id={`${id}-panel-${tab.id}`} aria-labelledby={`${id}-tab-${tab.id}`}
+            hidden={selectedTab !== tab.id} tabindex="0">
+            {#if selectedTab === tab.id}
+                {#if tab.id === 'project'}
+                    <div class="form">{@render projectTab()}</div>
+                {:else if tab.id === 'voices'}
+                    {@render voicesTab()}
+                {:else if tab.id === 'instructions'}
+                    {@render instructionsTab()}
+                {:else if tab.id === 'languages'}
+                    {@render languagesTab()}
+                {:else if tab.id === 'frame'}
+                    <DeviceFrameFields frame={deviceFrame} text={text.deviceFrame} disabled={busy}
+                        onEdit={onEditFrame} onChooseColor={onChooseFrameColor} />
+                {:else if tab.id === 'music'}
+                    <ProjectMusicFields {music} text={text.music} disabled={busy} onEdit={onEditMusic} onChooseSource={onChooseMusic} />
+                {/if}
+            {/if}
+        </div>
+    {/each}
 </EditorPanel>
 
 <style>
@@ -123,13 +175,13 @@
         color: var(--text);
         font: 13px system-ui, sans-serif;
     }
-    section, .instruction-library { margin-block-start: 4px; padding-block-start: 5px; border-top: 1px solid var(--border); }
+    .form section, .glossary { margin-block-start: 6px; padding-block-start: 8px; border-top: 1px solid var(--border); }
     header { display: flex; align-items: center; justify-content: space-between; gap: 4px; margin-block-end: 4px; }
     h3 { margin: 0; font-size: 13px; }
     .project-languages { font-size: 13px; }
     .output-bin { display: flex; align-items: center; gap: 4px; }
-    .output-bin .button { min-width: 0; max-width: 100%; min-height: 27px; padding: 3px 7px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-    .glossary { margin-block-start: 8px; }
+    .output-bin .button { min-width: 0; max-width: 100%; min-height: 27px; padding: 3px 7px; }
+    .output-bin .button span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .primary-language { text-align: end; color: var(--muted); line-height: 1.15; }
     .icon {
         flex: none;

@@ -3,7 +3,7 @@
     <Plugin>
         <Id>com.kkscreenflow.resolve</Id>
         <Name>Kk Screenflow</Name>
-        <Version>0.33.3</Version>
+        <Version>0.36.4</Version>
         <Description>Kk Screenflow workflow integration</Description>
         <FilePath>main.js</FilePath>
     </Plugin>

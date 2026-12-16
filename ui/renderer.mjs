@@ -17,7 +17,7 @@ preferences.subscribe(({ language, theme, saveError }) => {
     lastSaveError = saveError;
 });
 
-function reloadInterface({ language, theme, showEffectsPreview, snapping, editorLayout, editorShortcuts }) {
+function reloadInterface({ language, theme, showEffectsPreview, snapping, editorLayout, editorShortcuts, projectInspectorTab, frameColorTab }) {
     const url = new URL(window.location.href);
     url.searchParams.set('language', language);
     url.searchParams.set('theme', theme);
@@ -25,6 +25,8 @@ function reloadInterface({ language, theme, showEffectsPreview, snapping, editor
     url.searchParams.set('snapping', String(snapping));
     url.searchParams.set('editorLayout', JSON.stringify(editorLayout));
     url.searchParams.set('editorShortcuts', JSON.stringify(editorShortcuts));
+    url.searchParams.set('projectInspectorTab', projectInspectorTab);
+    url.searchParams.set('frameColorTab', frameColorTab);
     window.history.replaceState(window.history.state, '', url);
     if (window.kkInterface) window.kkInterface.reload();
     else window.location.reload();

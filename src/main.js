@@ -1,6 +1,8 @@
 const { app, BrowserWindow, ipcMain, Menu, nativeTheme, protocol, safeStorage, screen } = require('electron');
 const path = require('node:path');
-const { isLanguage, isTheme } = require('./preferences-config.cjs');
+const {
+    isLanguage, isTheme, isProjectInspectorTab, normalizeProjectInspectorTab, isFrameColorTab, normalizeFrameColorTab,
+} = require('./preferences-config.cjs');
 const { createSettings } = require('./main/settings.cjs');
 const { registerProjects } = require('./main/projects/ipc.cjs');
 const { registerResolve } = require('./main/resolve/ipc.cjs');
@@ -36,6 +38,8 @@ app.whenReady().then(async () => {
     const showEffectsPreview = settings.read('show-zoom-preview') === true;
     const snapping = settings.read('timeline-snapping') === true;
     const editorLayout = normalizeEditorLayout(settings.read('editor-layout'));
+    const projectInspectorTab = normalizeProjectInspectorTab(settings.read('project-inspector-tab'));
+    const frameColorTab = normalizeFrameColorTab(settings.read('frame-color-tab'));
     const savedWindow = settings.read('window-position');
     const bounds = initialWindowBounds(savedWindow, screen.getAllDisplays(), screen.getPrimaryDisplay());
     const entrypoint = path.join(__dirname, 'index.html');
@@ -89,6 +93,10 @@ app.whenReady().then(async () => {
         savePreference(event, 'timeline-snapping', enabled, (value) => typeof value === 'boolean'));
     ipcMain.handle('kk:editor-layout:set', (event, layout) =>
         savePreference(event, 'editor-layout', normalizeEditorLayout(layout), () => true));
+    ipcMain.handle('kk:project-inspector-tab:set', (event, tab) =>
+        savePreference(event, 'project-inspector-tab', tab, isProjectInspectorTab));
+    ipcMain.handle('kk:frame-color-tab:set', (event, tab) =>
+        savePreference(event, 'frame-color-tab', tab, isFrameColorTab));
     ipcMain.on('kk:interface:reload', (event) => {
         if (isMainFrame(event)) event.sender.reloadIgnoringCache();
     });
@@ -109,7 +117,7 @@ app.whenReady().then(async () => {
     });
     await mainWindow.loadFile(entrypoint, { query: {
         language, theme, showEffectsPreview: String(showEffectsPreview), snapping: String(snapping), editorLayout: JSON.stringify(editorLayout),
-        editorShortcuts: JSON.stringify(editorShortcuts),
+        editorShortcuts: JSON.stringify(editorShortcuts), projectInspectorTab, frameColorTab,
     } });
 }).catch((error) => {
     console.error('Kk Screenflow could not open its window:', error);

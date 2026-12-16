@@ -14,6 +14,13 @@
         <path d="m5 12 4 4 10-10" />
     {:else if type === 'warning'}
         <path d="M12 4 3 19h18L12 4Zm0 6v3m0 3h.01" />
+    {:else if type === 'palette'}
+        <rect x="4" y="4" width="6" height="6" rx="1" />
+        <rect x="14" y="4" width="6" height="6" rx="1" />
+        <rect x="4" y="14" width="6" height="6" rx="1" />
+        <rect x="14" y="14" width="6" height="6" rx="1" />
+    {:else if type === 'sliders'}
+        <path d="M4 5h5m4 0h7M4 12h10m4 0h2M4 19h2m4 0h10M9 3v4m5 3v4M6 17v4" />
     {:else if type === 'edit'}
         <path d="m15 6 3 3M5 19l4-.8L20 7l-3-3L6 15Z" />
     {:else if type === 'publish'}
@@ -29,6 +36,21 @@
         <path d="M2 5h12M8 2v3m4 0C11 10 7 14 3 16M5 8l6 6m1 7 5-12 5 12m-8-4h6"/>
     {:else if type === 'wave'}
         <path d="M3 10v4m4-8v12m5-15v18m5-14v10m4-7v4"/>
+    {:else if type === 'folder'}
+        <path d="M3 19V5h6l2 3h10v11H3Z" />
+    {:else if type === 'document'}
+        <path d="M6 3h8l4 4v14H6V3Zm8 0v5h4M9 12h6m-6 4h6" />
+    {:else if type === 'globe'}
+        <circle cx="12" cy="12" r="9" />
+        <ellipse cx="12" cy="12" rx="4" ry="9" />
+        <path d="M3 12h18" />
+    {:else if type === 'music'}
+        <path d="M9 17V6l11-3v11M9 9l11-3" />
+        <ellipse cx="6" cy="17.5" rx="3" ry="2.5" />
+        <ellipse cx="17" cy="14.5" rx="3" ry="2.5" />
+    {:else if type === 'device'}
+        <rect x="3" y="5" width="18" height="14" rx="3" />
+        <rect x="6" y="8" width="12" height="8" rx="1" />
     {:else if type === 'down'}
         <path d="m6 9 6 6 6-6"/>
     {:else if type === 'regenerate'}

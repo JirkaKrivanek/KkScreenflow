@@ -13,26 +13,34 @@ function isVideoFile(properties) {
         && Number.parseFloat(properties.FPS) > 0 && Number(properties.Frames) > 1);
 }
 
-async function mediaTree(folder, binsOnly, parents = []) {
+function isAudioFile(properties) {
+    const audio = properties?.['Audio Codec'];
+    return Boolean(properties?.['File Path'] && audio && audio !== 'None'
+        && (!properties['Video Codec'] || properties['Video Codec'] === 'None'));
+}
+
+async function mediaTree(folder, mode, parents = []) {
     if (!folder) return null;
     const name = await folder.GetName();
     const path = [...parents, name];
     const id = await folder.GetUniqueId?.() || `path:${JSON.stringify(path)}`;
     const clips = [];
+    const binsOnly = mode === 'bins';
     const folders = [];
     for (const [index, clip] of (binsOnly ? [] : await folder.GetClipList() ?? []).entries()) {
         const properties = await clip.GetClipProperty();
         const mediaId = await clip.GetMediaId();
+        if (mode === 'audio' && (!mediaId || !isAudioFile(properties))) continue;
         clips.push({
             id: mediaId || `item:${index}`,
             name: await clip.GetName(),
-            selectable: Boolean(mediaId && isVideoFile(properties)),
+            selectable: Boolean(mediaId && (mode === 'audio' || isVideoFile(properties))),
             duration: properties?.Duration ?? '',
             resolution: properties?.Resolution ?? '',
         });
     }
     for (const child of await folder.GetSubFolderList() ?? []) {
-        const bin = await mediaTree(child, binsOnly, path);
+        const bin = await mediaTree(child, mode, path);
         if (bin) folders.push(bin);
     }
     return binsOnly || folders.length || clips.length ? { id, name, path, folders, clips } : null;
@@ -89,15 +97,27 @@ function createResolveTimelines(getResolve, editorProject, ai, settings) {
         throw new ResolveError('source-changed');
     }
 
-    const builder = createTimelineBuilder({ activeMediaPool, selectedSource, editorProject, ai, settings, findBin });
+    async function selectedMusic(source, current) {
+        if (source.poolId === current.poolId) {
+            for await (const item of mediaItems(await current.pool.GetRootFolder())) {
+                if (await item.GetMediaId() !== source.id) continue;
+                if (isAudioFile(await item.GetClipProperty())) return item;
+                break;
+            }
+        }
+        throw new ResolveError('timeline-music-unavailable');
+    }
+
+    const builder = createTimelineBuilder({ activeMediaPool, selectedSource, selectedMusic, editorProject, ai, settings, findBin });
     return {
         getBuildHistory: builder.getBuildHistory,
         async sourceProperties(poolId, clipId) {
             return (await selectedSource(poolId, clipId)).properties;
         },
-        async readSourceTree(binsOnly = false) {
+        async readSourceTree(mode = 'video') {
             const { pool, poolId, project } = await activeMediaPool();
-            return { poolId, projectName: await project.GetName(), root: await mediaTree(await pool.GetRootFolder(), binsOnly) };
+            const filter = typeof mode === 'boolean' ? (mode ? 'bins' : 'video') : mode;
+            return { poolId, projectName: await project.GetName(), root: await mediaTree(await pool.GetRootFolder(), filter) };
         },
         async createTimeline(poolId, clipId, baseName, request) {
             const base = displayName(baseName);

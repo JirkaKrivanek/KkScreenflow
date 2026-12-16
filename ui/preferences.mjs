@@ -23,6 +23,8 @@ export function createPreferences(search, bridge) {
         showEffectsPreview: params.get('showEffectsPreview') === 'true',
         snapping: params.get('snapping') === 'true',
         editorLayout: readLayout(params.get('editorLayout')),
+        projectInspectorTab: config.normalizeProjectInspectorTab(params.get('projectInspectorTab')),
+        frameColorTab: config.normalizeFrameColorTab(params.get('frameColorTab')),
         editorShortcuts: readShortcuts(params.get('editorShortcuts')),
         saveError: false,
     });
@@ -45,6 +47,8 @@ export function createPreferences(search, bridge) {
         setShowEffectsPreview: (enabled) => change('showEffectsPreview', enabled, bridge?.setShowEffectsPreview),
         setSnapping: (enabled) => change('snapping', enabled, bridge?.setSnapping),
         setEditorLayout: (layout) => change('editorLayout', layout, bridge?.setEditorLayout),
+        setProjectInspectorTab: (tab) => change('projectInspectorTab', tab, bridge?.setProjectInspectorTab),
+        setFrameColorTab: (tab) => change('frameColorTab', tab, bridge?.setFrameColorTab),
         setEditorShortcuts: (editorShortcuts) => state.update((current) => ({ ...current, editorShortcuts })),
     };
 }

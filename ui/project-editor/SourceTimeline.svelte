@@ -525,12 +525,12 @@
                                         onpointerdown={(event) => startItem(event, marker.event, marker.position)}
                                         onclick={(event) => { if (event.detail === 0) onSelect(marker.event); }}>
                                         {#if span > 0}
-                                            <span class="interval-line" class:voice-range={voiceDuration > 0} class:overflow aria-hidden="true"
-                                                style:inset-inline-start={voiceDuration ? `${markerPosition * timelineWidth - box.left - 1}px` : undefined}
-                                                style:width={voiceDuration ? `${span}px` : undefined}></span>
+                                            <span class="interval-line" class:overflow aria-hidden="true"
+                                                style:left={`${markerPosition * timelineWidth - box.left - 1}px`}
+                                                style:width={`${span}px`}></span>
                                         {:else if marker.event.type === 'click' || marker.event.type === 'freeze'}
                                             <span class="event-glyph" aria-hidden="true"></span>
-                                        {:else}
+                                        {:else if !invalid}
                                             <span class="marker-icon"><EventIcon type={marker.event.type} size={22} /></span>
                                         {/if}
                                         {#if invalid}<span class="voice-alert" aria-hidden="true">!</span>{/if}
@@ -704,14 +704,15 @@
     }
     .event-marker:hover, .event-marker:focus-visible { background: var(--selection); }
     .event-marker.chosen { border-color: currentColor; background: var(--selection); z-index: 1; }
-    .event-marker.invalid { color: var(--error-text); }
-    .voice-alert { position: absolute; top: 3px; right: 4px; font-size: 11px; font-weight: 750; pointer-events: none; }
+    .event-marker.invalid { color: var(--error-text); border-color: currentColor; }
+    .voice-alert { position: absolute; inset: 0; margin: auto; z-index: 1; display: grid; place-items: center;
+        width: 16px; height: 16px; border-radius: 50%; background: var(--error-text); color: var(--surface);
+        font-size: 12px; font-weight: 750; line-height: 1; pointer-events: none; }
     .event-marker .event-glyph { width: 20px; height: 20px; }
     .event-marker[data-type='freeze'] .event-glyph { border-radius: 2px; background: currentColor; transform: rotate(45deg) scale(.8); }
     .marker-icon { display: grid; place-items: center; pointer-events: none; }
     .interval-line {
         position: absolute;
-        inset-inline: 7px;
         top: 50%;
         height: 4px;
         border-radius: 2px;
@@ -726,14 +727,11 @@
         height: 20px;
         border-radius: 2px;
         background: currentColor;
-        transform: translateY(-50%);
         content: '';
     }
-    .interval-line::before { left: 0; }
-    .interval-line::after { right: 0; }
-    .interval-line.voice-range { inset-inline-end: auto; }
-    .voice-range::before, .voice-range::after { width: min(4px, 100%); }
-    .voice-range.overflow::after { display: none; }
+    .interval-line::before { left: 0; transform: translate(-50%, -50%); }
+    .interval-line::after { right: 0; transform: translate(50%, -50%); }
+    .interval-line.overflow::after { display: none; }
     .duration-handle {
         position: absolute;
         inset-block: 0;

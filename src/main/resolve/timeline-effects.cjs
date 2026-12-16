@@ -4,13 +4,12 @@ const path = require('node:path');
 const { ResolveError } = require('./bridge.cjs');
 const { outputZooms } = require('../../zoom-event.cjs');
 
-const fixed = (number) => Number(number.toFixed(7));
-const value = (data) => `Input { Value = ${data} }`;
-const linked = (node, output = 'Output') => `Input { SourceOp = "${node}", Source = "${output}" }`;
+const { fixed, value, linked, tool } = require('./fusion-tools.cjs');
+const { addDeviceFrame } = require('./fusion-device-frame.cjs');
 const clickGraphSpacing = 560;
 
-function tool(name, type, inputs, x = 0, y = 0) {
-    return `${name} = ${type} { Inputs = { ${Object.entries(inputs).map(([key, input]) => `${key} = ${input}`).join(', ')} }, ViewInfo = OperatorInfo { Pos = { ${x}, ${y} } } }`;
+function contentScale(plan) {
+    return (plan.frame?.contentScale ?? 100) / 100;
 }
 
 function spline(name, samples) {
@@ -19,8 +18,11 @@ function spline(name, samples) {
     return `${name} = BezierSpline { KeyFrames = { ${keyframes.join(', ')} } }`;
 }
 
-function coordinate(event, raster, size) {
-    const center = (axis, dimension) => Math.min(size / 2, Math.max(1 - size / 2, .5 + size * (.5 - (event.point[axis] + .5) / dimension)));
+function coordinate(event, raster, size, screenScale) {
+    const center = (axis, dimension) => {
+        const offset = (.5 - (event.point[axis] + .5) / dimension) * screenScale[axis];
+        return Math.min(size / 2, Math.max(1 - size / 2, .5 + size * offset));
+    };
     return { x: center('x', raster.width), y: 1 - center('y', raster.height), size };
 }
 
@@ -70,7 +72,7 @@ function addClickPulse(tools, background, { event, frame, length }, segment, ras
     return background;
 }
 
-function effectSettings(plan, segment, raster) {
+function effectSettings(plan, segment, raster, viewport) {
     const zooms = outputZooms(plan.effects, plan.picture);
     const clicks = plan.effects.filter(({ type }) => type === 'click').flatMap((event) => {
         const start = plan.picture.toOutput(event.frame, event.retimeOffset);
@@ -79,19 +81,32 @@ function effectSettings(plan, segment, raster) {
         return pulses.filter((frame) => frame < segment.end && frame + length > segment.start)
             .map((frame) => ({ event, frame, length }));
     });
-    if (!zooms.some(({ start }) => start < segment.end) && !clicks.length) return null;
+    const scale = contentScale(plan);
+    if (!plan.frame?.enabled && scale === 1 && !zooms.some(({ start }) => start < segment.end) && !clicks.length) return null;
     const tools = [tool('MediaIn1', 'MediaIn', { MediaSource: value('FuID { "Timeline" }') })];
     let last = 'MediaIn1';
     for (const [index, { event, frame, length }] of clicks.entries()) {
         last = addClickPulse(tools, last, { event, frame, length }, segment, raster, index + 1);
     }
-    const endOfClicks = clicks.length * clickGraphSpacing;
+    let x = clicks.length * clickGraphSpacing;
+    let screenScale = { x: 1, y: 1 };
+    if (plan.frame?.enabled) {
+        const device = addDeviceFrame(tools, last, plan.frame, raster, x, viewport);
+        last = device.foreground;
+        screenScale = device.screenScale;
+        x = device.x;
+    } else if (scale < 1) {
+        x += 140;
+        tools.push(tool('ContentScale', 'Transform', { Input: linked(last), Size: value(fixed(scale)), Edges: value(0) }, x));
+        last = 'ContentScale';
+        screenScale = { x: scale, y: scale };
+    }
     if (zooms.length) {
         let previous = { x: .5, y: .5, size: 1 };
         const samples = [[0, previous]];
         for (const { event, start, end: boundary } of zooms) {
             const end = Math.max(start + 1, Math.min(plan.picture.duration - 1, boundary));
-            const target = coordinate(event, raster, event.scale / 100);
+            const target = coordinate(event, raster, event.scale / 100, screenScale);
             const steps = Math.min(16, end - start);
             for (let i = 0; i <= steps; i += 1) {
                 const t = i / steps;
@@ -106,17 +121,18 @@ function effectSettings(plan, segment, raster) {
             tools.push(spline(`Zoom_${key}`, samples.map(([frame, values]) => [frame - segment.start, values[key]])));
         }
         tools.push(tool('ZoomCenter', 'XYPath', { X: linked('Zoom_x', 'Value'), Y: linked('Zoom_y', 'Value') }));
-        tools.push(tool('Zoom', 'Transform', { Input: linked(last), Size: linked('Zoom_size', 'Value'), Center: linked('ZoomCenter', 'Value') }, endOfClicks + 140));
+        x += 140;
+        tools.push(tool('Zoom', 'Transform', { Input: linked(last), Size: linked('Zoom_size', 'Value'), Center: linked('ZoomCenter', 'Value') }, x));
         last = 'Zoom';
     }
-    tools.push(tool('MediaOut1', 'MediaOut', { Input: linked(last), Index: value('"0"') }, endOfClicks + (zooms.length ? 280 : 140)));
+    tools.push(tool('MediaOut1', 'MediaOut', { Input: linked(last), Index: value('"0"') }, x + 140));
     return `{ Tools = ordered() {\n${tools.join(',\n')}\n} }\n`;
 }
 
-async function applyEffects(item, plan, segment, raster) {
-    if (!plan.effects.length) return;
-    if (!raster) throw new ResolveError('timeline-effects-failed');
-    const settings = effectSettings(plan, segment, raster);
+async function applyEffects(item, plan, segment, raster, viewport) {
+    if (!plan.effects.length && !plan.frame?.enabled && contentScale(plan) === 1) return;
+    if (!raster?.width || !raster.height) throw new ResolveError('timeline-effects-failed');
+    const settings = effectSettings(plan, segment, raster, viewport);
     if (!settings) return;
     const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'screenflow-fusion-'));
     try {

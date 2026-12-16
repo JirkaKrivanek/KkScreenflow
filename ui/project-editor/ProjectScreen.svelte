@@ -13,6 +13,9 @@
     import VoiceoverGenerationDialog from './VoiceoverGenerationDialog.svelte';
     import VoiceoverTranslationsDialog from './VoiceoverTranslationsDialog.svelte';
     import ProjectInspector from './ProjectInspector.svelte';
+    import FrameColorDialog from './FrameColorDialog.svelte';
+    import deviceFrames from '../../src/device-frame.cjs';
+    import projectMusic from '../../src/project-music.cjs';
     import ProjectLanguagePicker from './ProjectLanguagePicker.svelte';
     import VoicePicker from '../settings/VoicePicker.svelte';
     import HistoryIcon from './HistoryIcon.svelte';
@@ -35,11 +38,13 @@
     import timelineOutput from '../../src/timeline-output.cjs';
     import catalog from '../../src/main/ai/model-catalog.cjs';
     import { availableProjectVoices, voiceoverWarnings } from './voice-availability.mjs';
+    import { recordingStatus } from './recording-status.mjs';
     import { detectScenes } from './video-worker.mjs';
 
     let { project, backLabel, text, dialogs, resolve, projects, platform, onBack, onRenamed, showEffectsPreview, onTogglePreview,
         editorLayout, onLayoutChange, ai, aiText, instructionText, language, shortcuts = {}, onShortcuts,
-        snapping, onToggleSnapping,
+        snapping, onToggleSnapping, projectInspectorTab, onProjectInspectorTabChange,
+        frameColorTab, onFrameColorTabChange,
     } = $props();
     setContext(shortcutContextKey, () => ({ platform, shortcuts }));
     const { sameEvent, shiftedFrame, containsFrame, canOffsetEvent } = projectEvents;
@@ -68,7 +73,7 @@
     let showShortcutHelp = $state(false);
     let sceneScan = $state.raw(null);
     let sceneProgress = $state();
-    let showTranslations = $state(false);
+    let showTranslations = $state.raw(null);
     let generation = $state.raw(null);
     let showVoicePicker = $state(false);
     let showLanguagePicker = $state(false);
@@ -78,8 +83,10 @@
     let showWarning = $state(false);
     let showPicker = $state(false);
     let showOutputBinPicker = $state(false);
+    let frameColorField = $state.raw(null);
+    let musicPickerTrigger = $state.raw(null);
     let dialogOpen = $derived(showWarning || showPicker || showOutputBinPicker || showTimelineDialog || showVoicePicker
-        || showLanguagePicker || instructionEditor || publishInstruction || showTranslations || generation || showShortcutHelp || sceneScan);
+        || showLanguagePicker || instructionEditor || publishInstruction || showTranslations || generation || showShortcutHelp || sceneScan || frameColorField || musicPickerTrigger);
     let allowExistingEvents = false;
     let preview;
     let timeline = $state();
@@ -104,8 +111,11 @@
     let projectInstructions = $state.raw([]);
     let glossary = $state('');
     let outputBin = $state.raw(null);
+    let deviceFrame = $state.raw(deviceFrames.normalizeDeviceFrame());
+    let music = $state.raw(projectMusic.normalizeProjectMusic());
     let sourceHashes = $state.raw({});
     let recordings = $state.raw({});
+    let recordingsLoaded = $state(false);
     const narrationEventsInOrder = $derived(events.filter(({ type }) => type === 'voiceover').sort(compareEvents));
     const narrationErrors = $derived({ ...aiText.errors, ...text.errors });
     let languages = $state.raw(projectLanguages.readProjectLanguages());
@@ -122,8 +132,22 @@
     const voiceModels = $derived(catalog.availableVoiceModels('speech', aiOptions?.hasKeyByProvider));
     const availableVoices = $derived(availableProjectVoices(voices, aiOptions?.hasKeyByProvider, confirmedCatalogs));
     const availableKeys = $derived(new Set(availableVoices.map(voiceKey)));
-    const warnings = $derived(new Map(events.filter(({ type }) => type === 'voiceover')
+    const warnings = $derived(new Map(narrationEventsInOrder
         .map((event) => [event.id, voiceoverWarnings(event, availableKeys, instructionIds, text, instructionText)])));
+    const recordingWarnings = $derived.by(() => {
+        const issues = new Map();
+        if (!recordingsLoaded) return issues;
+        for (const { id } of narrationEventsInOrder) {
+            const details = selectedLanguages.flatMap(({ id: code, name }) => {
+                const status = recordingStatus(recordings, id, code);
+                return status === 'current' ? [] : [`${name} · ${text.narration.translation[status]}`];
+            });
+            if (details.length) issues.set(id, details.join(' · '));
+        }
+        return issues;
+    });
+    const timelineWarnings = $derived(new Map([...warnings].map(([id, warning]) =>
+        [id, [warning, recordingWarnings.get(id)].filter(Boolean).join(' · ')])));
     const remoteVoiceModels = $derived(voiceModels.filter((model) => !model.voices
         && voices.some((voice) => voice.modelId === model.id)).map((model) => model.id).join(','));
     let selectedId = $state(null);
@@ -165,7 +189,7 @@
     function syncShortcutContext() {
         const target = document.activeElement;
         const local = target?.closest('[data-shortcut-scope]')?.dataset.shortcutScope;
-        const context = local === 'native' ? local : showPicker || showOutputBinPicker ? 'mediaTree' : dialogOpen ? 'native'
+        const context = local === 'native' ? local : showPicker || showOutputBinPicker || musicPickerTrigger ? 'mediaTree' : dialogOpen ? 'native'
             : local ?? (hasEditFocus({ target }) ? 'native' : 'editor');
         if (active) window.kkInterface?.setShortcutContext?.(context);
     }
@@ -188,7 +212,10 @@
         const request = ++recordingsRequest;
         try {
             const result = await projects?.narrationRecordings?.(project.id);
-            if (active && request === recordingsRequest && result?.value) recordings = result.value;
+            if (active && request === recordingsRequest && result?.value) {
+                recordings = result.value;
+                recordingsLoaded = true;
+            }
         } catch { /* Playback reports failures for individual recordings. */ }
     }
 
@@ -196,13 +223,25 @@
         return projects.narrationAudio(project.id, id, code);
     }
 
-    async function openNarrationDialog(target) {
+    async function openNarrationDialog(target, review) {
         await fieldWrites;
         await pendingWrite;
-        if (pending || dialogOpen || !narrationEventsInOrder.length) return;
+        if (!active || pending || dialogOpen || !narrationEventsInOrder.length) return;
         preview?.pause();
-        if (target) startNarration('single', target);
-        else showTranslations = true;
+        if (target) {
+            startNarration('single', target);
+        } else {
+            pending = 'reading';
+            try {
+                await readRecordings();
+                if (active) {
+                    if (review) dismissTimelineReview();
+                    showTranslations = review ?? { id: selected?.id };
+                }
+            } finally {
+                pending = '';
+            }
+        }
     }
 
     function startNarration(mode, target) {
@@ -367,6 +406,8 @@
         projectInstructions = value.voiceInstructions ?? [];
         glossary = value.glossary ?? '';
         outputBin = value.outputBin ?? null;
+        deviceFrame = deviceFrames.normalizeDeviceFrame(value.frame);
+        music = projectMusic.normalizeProjectMusic(value.music);
         sourceHashes = value.sourceHashes ?? {};
         languages = projectLanguages.readProjectLanguages(value.languages);
         if (value.history) history = value.history;
@@ -397,7 +438,7 @@
                 (event?.type === 'voiceover' || expected?.type === 'voiceover')
                 && (!expected || !event || !sameEvent(expected, { ...event, frame: expected.frame, retimeOffset: expected.retimeOffset })));
             if (narrationChanged || ['languages', 'instructions', 'glossary'].includes(applied?.kind)) {
-                void readRecordings();
+                await readRecordings();
             }
             if (applied?.kind === 'events') {
                 const { expected: previous, event: next } = applied.changes[0];
@@ -433,6 +474,43 @@
         await fieldWrites;
         await pendingWrite;
         if (JSON.stringify(outputBin) !== JSON.stringify(bin)) await commitEdit({ kind: 'output-bin', expected: outputBin, bin });
+    }
+
+    function editDeviceFrame(field, value) {
+        fieldWrites = fieldWrites.then(async () => {
+            await pendingWrite;
+            if (deviceFrame[field] === value) return true;
+            const frame = deviceFrames.normalizeDeviceFrame({ ...deviceFrame, [field]: value });
+            if (deviceFrame[field] === frame[field]) return true;
+            return commitEdit({ kind: 'device-frame', expected: deviceFrame, frame });
+        });
+        return fieldWrites;
+    }
+
+    async function finishFrameColor(value) {
+        const { field, trigger } = frameColorField;
+        frameColorField = null;
+        if (value) await editDeviceFrame(field, value);
+        await tick();
+        trigger?.focus();
+    }
+
+    function editMusic(field, value) {
+        fieldWrites = fieldWrites.then(async () => {
+            await pendingWrite;
+            const next = projectMusic.normalizeProjectMusic({ ...music, [field]: value });
+            if (JSON.stringify(next) === JSON.stringify(music)) return true;
+            return commitEdit({ kind: 'music', expected: music, music: next });
+        });
+        return fieldWrites;
+    }
+
+    async function finishMusicPicker(source) {
+        const trigger = musicPickerTrigger;
+        musicPickerTrigger = null;
+        if (source) await editMusic('source', source);
+        await tick();
+        trigger?.focus();
     }
 
     function finishOutputBin(bin) {
@@ -993,7 +1071,9 @@
                 if (issues.length > detail.length) detail.push(text.buildMoreIssues(issues.length - detail.length));
                 timelineReviewNotice = notify(text.buildVoiceoverReview(issues.length), {
                     title: text.build, type: 'warning', duration: 0, details: detail,
-                    actions: [{ label: dialogs.cancel }, { label: text.buildSkipVoiceovers, primary: true,
+                    actions: [{ label: dialogs.cancel },
+                        { label: text.narration.translation.title, run: () => void openNarrationDialog(null, issues[0]) },
+                        { label: text.buildSkipVoiceovers, primary: true,
                         run: () => void createTimeline(source, name, { ...request, voiceoverApproval: approval }) }],
                 });
             } else if (!result.value?.names?.length) {
@@ -1047,8 +1127,15 @@
             </div>
         </div>
         <div class="output-actions">
-            <button class="button secondary" type="button" disabled={!narrationEventsInOrder.length || Boolean(pending)}
-                onclick={() => openNarrationDialog()}>{text.narration.translation.title}</button>
+            <button class="button secondary" class:recording-problems={recordingWarnings.size > 0} type="button"
+                disabled={!narrationEventsInOrder.length || Boolean(pending)}
+                title={recordingWarnings.size ? text.narration.translation.recordingsNeedAttention : undefined}
+                aria-label={recordingWarnings.size
+                    ? `${text.narration.translation.title} · ${text.narration.translation.recordingsNeedAttention}` : undefined}
+                onclick={() => openNarrationDialog()}>
+                {#if recordingWarnings.size}<ActionIcon type="warning" />{/if}
+                {text.narration.translation.title}
+            </button>
             <button class="button primary build-timeline" disabled={!clip || Boolean(pending)} type="button"
                 onclick={openTimelineDialog}>
                 {pending === 'creating' ? text.creating : text.build}
@@ -1109,6 +1196,9 @@
             </EventInspectorPanel>
         {:else}
             <ProjectInspector name={project.name} {text} {voices} {availableKeys} busy={Boolean(pending)}
+                selectedTab={projectInspectorTab} onSelectTab={onProjectInspectorTabChange}
+                {deviceFrame} onEditFrame={editDeviceFrame} onChooseFrameColor={(field, trigger) => frameColorField = { field, trigger }}
+                {music} onEditMusic={editMusic} onChooseMusic={(trigger) => musicPickerTrigger = trigger}
                 onRename={renameProject} onAdd={() => showVoicePicker = true}
                 {outputBin} onChooseBin={() => showOutputBinPicker = true} onClearBin={() => changeOutputBin(null)}
                 onApply={assignAllVoices} onRemove={removePreferredVoice}
@@ -1123,7 +1213,7 @@
     {#snippet timelinePane()}
         {#key media?.url}
             <SourceTimeline bind:this={timeline} {clip} {media} {display} clock={timelineClock} {frame} {retimeOffset} {text} {platform} {shortcuts}
-                {events} {markers} {snapping} {selected} {selectedMarker} {warnings} {voiceoverDurations} busy={Boolean(pending)}
+                {events} {markers} {snapping} {selected} {selectedMarker} warnings={timelineWarnings} {voiceoverDurations} busy={Boolean(pending)}
                 onToggleMarker={() => changeMarkers()} onClearMarkers={() => changeMarkers(true)}
                 canScanScenes={Boolean(media && clock?.count > 1)} onScanScenes={scanSourceScenes}
                 {editorLayout} onTrackHeights={(changes) => onLayoutChange({ ...editorLayout, ...changes })}
@@ -1157,6 +1247,14 @@
 {:else if showOutputBinPicker}
     <SourceClipDialog editorId={project.id} {resolve} {text} closeLabel={dialogs.close} binsOnly currentBin={outputBin}
         {requestError} onResult={finishOutputBin} />
+{:else if musicPickerTrigger}
+    <SourceClipDialog editorId={project.id} {resolve} {text} closeLabel={dialogs.close} audioOnly currentMusic={music.source}
+        {requestError} onResult={finishMusicPicker} />
+{:else if frameColorField}
+    <FrameColorDialog title={text.deviceFrame[frameColorField.field]} value={deviceFrame[frameColorField.field]}
+        projectColors={deviceFrames.deviceFrameColors.map((field) => deviceFrame[field])}
+        tab={frameColorTab} onTabChange={onFrameColorTabChange}
+        text={text.deviceFrame.colorDialog} labels={dialogs} onResult={finishFrameColor} />
 {:else if showTimelineDialog}
     <StandardDialog kind="text" title={text.build} textLabel={text.timelineName} labels={dialogs}
         confirmLabel={timelineRemovals.length ? text.confirmBuildReplace : text.confirmBuild} maxlength={200}
@@ -1202,8 +1300,9 @@
     <VoiceoverTranslationsDialog api={ai} {projects} projectId={project.id} events={narrationEventsInOrder}
         languages={selectedLanguages} {sourceHashes} {glossary} {recordings} audioSettings={aiOptions?.audio} {language}
         text={text.narration.translation} audioText={text.narration.generation} errors={narrationErrors} labels={dialogs}
+        initialSelection={showTranslations} frameLabel={text.eventFrame}
         generating={Boolean(generation)} onGenerate={startNarration} loadAudio={loadNarrationAudio}
-        onSave={saveNarrationTexts} onDismiss={() => showTranslations = false} />
+        onSave={saveNarrationTexts} onDismiss={() => showTranslations = null} />
 {/if}
 
 {#if generation}
@@ -1269,6 +1368,9 @@
     .history .button { width: 35px; padding: 0; font-size: 18px; line-height: 1; }
     .button { min-height: 36px; padding: 5px 11px; font-size: 13px; }
     .output-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; }
+    .button.recording-problems { color: var(--surface); border-color: var(--error-text); background: var(--error-text); }
+    .button.recording-problems:hover:enabled { background: color-mix(in srgb, var(--error-text) 88%, var(--surface)); }
+    .recording-problems :global(svg) { flex: none; width: 18px; height: 18px; }
 
     @media (max-width: 680px) {
         .editor-header { grid-template-columns: max-content minmax(0, 1fr); }

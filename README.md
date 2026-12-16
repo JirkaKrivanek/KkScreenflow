@@ -20,7 +20,7 @@ Kk Screenflow helps you create multilingual video tutorials from a screen record
 
 Kk Screenflow is a **DaVinci Resolve Studio** plugin for turning screen recordings into video tutorials. Use it to time click highlights, zooms, and voiceovers, then build editable Resolve timelines in multiple languages from the same recording.
 
-**Version 0.33.3** · [Download as ZIP](https://github.com/JirkaKrivanek/KkScreenflow/archive/refs/heads/main.zip) · [Detailed specification (Czech)](specification.md)
+**Version 0.36.4** · [Download as ZIP](https://github.com/JirkaKrivanek/KkScreenflow/archive/refs/heads/main.zip) · [Detailed specification (Czech)](specification.md)
 
 For variable-frame-rate recordings, exports use source video timestamps when available. Click highlights are rendered at the source resolution before zooming. Rebuild any existing timelines to apply these fixes.
 
@@ -42,8 +42,18 @@ Media Pool access requires `WorkflowIntegration.node`. The plugin looks for it n
 1. Open a project in Resolve and add your screen recording to the **Media Pool**.
 2. In Kk Screenflow, choose **New project**, select a parent folder, and enter a name. Use **Clip** to select your recording from the Media Pool.
 3. Find the frame you want in the preview and add an event. You can highlight a click, zoom into part of the frame, slow down or freeze the footage, or add a voiceover.
-4. For multilingual narration, set the project languages and voices. Open **Translations and voiceovers** to proofread scripts, translate them, and generate recordings. After editing a script, you can regenerate just the recordings that changed.
+4. For multilingual narration, set the project languages and voices. Open **Translations and voiceovers** to proofread scripts, translate them, and generate recordings. Missing or outdated recordings add a red exclamation mark to the button and a centered exclamation mark to each affected voiceover on the timeline. The dialog highlights affected voiceovers and languages in red and shows what each language needs. After editing a script, you can regenerate just the recordings that changed. If timeline creation warns that recordings would be skipped, open **Translations and voiceovers** directly from the warning to review the first affected voiceover.
 5. Choose **Create timeline**. You can create one timeline per language, a shared video timeline with separate language tracks, or a main video timeline with separate audio timelines. You can continue editing the result in Resolve.
+
+Deselect the current event to open the project inspector. Its icon tabs group the project name and Resolve output bin under **Project**, preferred AI voices under **Voices**, voice instructions and the project glossary under **Instructions**, and primary and additional project languages under **Languages**. Hover over an icon to see its label. Use the Left and Right Arrow keys to switch tabs when an icon has focus. Screenflow remembers the last selected tab across projects and when you reopen the plugin.
+
+Open the **Frame** tab and set **Content size (%)** to control how much room the recording occupies in the generated timeline. For example, 90% scales the recording and any device bezel to 90% of their full size, leaving space around them. The timeline and its output match the source video's pixel dimensions. Click highlights stay anchored to the recording, and zooms can move the margins out of the picture.
+
+Enable **Add frame to timeline** to add the optional device bezel. The starting design has a dark bezel, thin silver outer line, rounded corners, and an inner line set to zero width. The outer and inner corner radii are independent, and each line has its own width and color. Their dimensions are percentages of the shorter side of the source recording. Resolve builds the frame and screen mask in Fusion.
+
+The frame color dialog offers project colors, preset swatches, all 48 colors from the macOS pencil palette, and RGB sliders with numeric input. Selecting a pencil or swatch applies the color and closes the dialog. For RGB or HEX input, select OK to apply the new value. The project palette shows the current bezel and both line colors, with duplicate values shown once. The dialog keeps a consistent size as you switch tabs and adapts to the plugin window. Kk Screenflow remembers the last color dialog tab across sessions.
+
+Open **Music** to choose an audio file from the Resolve Media Pool. Each generated timeline gets a background music track with its own normal volume. Optional voiceover ducking uses editable volume keyframes based on the recordings on that timeline. On a shared timeline, the music stays ducked while any language is speaking. A longer song is trimmed and fades to silence over the configured duration. A shorter song plays once and leaves the rest of the timeline without music. Music automation was verified with DaVinci Resolve Studio 21.2.2.
 
 Screenflow creates or reuses a `voiceover` sub-bin inside the configured Resolve output bin, or inside the current Media Pool bin if no output bin is set. The generated timelines reference the WAVs in that sub-bin, including any silence used to match the length of audio-only timelines. Unchanged WAVs already in the sub-bin are reused.
 
@@ -55,7 +65,7 @@ Kk Screenflow saves the project in the folder you choose. To reopen it, select t
 
 Enter your own API key for OpenAI, Google, or ElevenLabs under **Settings → AI providers**. Choose your models and voices under **AI models**. When you use an AI feature, the data needed for that operation is sent to the selected provider. The provider may charge for usage.
 
-Proofreading and translation show the active model and its reasoning effort. Voice generation shows the model processing the current recording. The completion percentage appears on the left of the progress bar and total elapsed time appears on the right in `MM:SS` format.
+Proofreading, translation, and voiceover generation show the operation title, a spinning indicator, and the active AI model. The model line includes the reasoning effort when applicable. Batches also show the current step, for example **Translating text · 1/5**. Voiceover generation can be interrupted from the progress dialog. Voice previews display the active model next to the voice being prepared.
 
 ## Development
 

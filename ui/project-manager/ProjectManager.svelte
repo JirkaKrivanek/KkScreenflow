@@ -116,6 +116,8 @@
     shortcuts={$preferences.editorShortcuts} onShortcuts={preferences.setEditorShortcuts}
     snapping={$preferences.snapping} onToggleSnapping={preferences.setSnapping}
     editorLayout={$preferences.editorLayout} onLayoutChange={preferences.setEditorLayout}
+    projectInspectorTab={$preferences.projectInspectorTab} onProjectInspectorTabChange={preferences.setProjectInspectorTab}
+    frameColorTab={$preferences.frameColorTab} onFrameColorTabChange={preferences.setFrameColorTab}
     onTogglePreview={preferences.setShowEffectsPreview} />
 {:else}
 <div class="manager-screen">

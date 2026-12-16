@@ -6,7 +6,8 @@ const { test } = require('node:test');
 const { projectFolderName } = require('../src/project-names.cjs');
 const { createSettings } = require('../src/main/settings.cjs');
 const { createProject, openProject } = require('../src/main/projects/projects.cjs');
-const { editProject } = require('../src/main/projects/edit-history.cjs');
+const { readEditor, editProject } = require('../src/main/projects/edit-history.cjs');
+const { normalizeDeviceFrame } = require('../src/device-frame.cjs');
 const { cloneVersion, createEmptyVersion, deleteVersion, readVersion } = require('../src/main/projects/versions.cjs');
 const { recentProjects, rememberProject, forgetProject } = require('../src/main/projects/recents.cjs');
 
@@ -50,6 +51,31 @@ test('renaming updates only the display name and rejects whitespace and stale ed
     await assert.rejects(rename('Zastaralý název'), { code: 'project-name-conflict' });
     assert.deepEqual(await openProject(original.directory), { ...original, name: 'Doplnění: část / A' });
     assert.equal(await fs.readFile(versionFile, 'utf8'), version);
+});
+
+test('device framing is disabled for legacy versions and keeps independent corners and zero-width lines through undo', async (t) => {
+    const root = await temporaryDirectory(t);
+    const { directory, id } = await createProject(root, 'Device frame', 'First version');
+    const defaults = normalizeDeviceFrame();
+    const initial = await readEditor(directory, id, 'v1');
+    assert.equal(initial.frame.enabled, false);
+    assert.equal(initial.frame.contentScale, 100);
+    assert.deepEqual(initial.frame, defaults);
+
+    const frame = {
+        ...defaults, enabled: true, contentScale: 89.5, innerRadius: 0, outerRadius: 8,
+        innerLineWidth: 1, outerLineWidth: 0, innerLineColor: '#b99269',
+    };
+    const commit = (expected, frame) => editProject(directory, id, 'v1', 'commit', { kind: 'device-frame', expected, frame });
+    await assert.rejects(commit(defaults, { ...frame, contentScale: 101 }), { code: 'invalid-device-frame' });
+    await assert.rejects(commit(defaults, { ...frame, outerRadius: -1 }), { code: 'invalid-device-frame' });
+    await assert.rejects(commit(defaults, { ...frame, innerLineColor: 'red' }), { code: 'invalid-device-frame' });
+    assert.deepEqual((await commit(defaults, frame)).frame, { ...frame, innerLineColor: '#B99269' });
+    await assert.rejects(commit(defaults, frame), { code: 'device-frame-conflict' });
+    assert.deepEqual((await editProject(directory, id, 'v1', 'undo')).frame, defaults);
+    const redo = await editProject(directory, id, 'v1', 'redo');
+    assert.deepEqual(redo.frame, { ...frame, innerLineColor: '#B99269' });
+    assert.deepEqual((await readVersion(directory, 'v1')).data.settings.frame, redo.frame);
 });
 
 test('cloning includes assets, concurrent writes get distinct IDs, and trashing never reuses IDs', async (t) => {

@@ -139,7 +139,7 @@ function namesFor(plans, existing, removals) {
     });
 }
 
-function createTimelineBuilder({ activeMediaPool, selectedSource, editorProject, ai, settings, findBin }) {
+function createTimelineBuilder({ activeMediaPool, selectedSource, selectedMusic, editorProject, ai, settings, findBin }) {
     async function readProject(id, poolId, clipId) {
         const { directory, versionId } = editorProject(id);
         const data = await loadEditor(directory, versionId);
@@ -162,6 +162,9 @@ function createTimelineBuilder({ activeMediaPool, selectedSource, editorProject,
             if (!outputModes.includes(request?.mode)) throw new ResolveError('invalid-timeline-mode');
             const { directory, versionId, data } = await readProject(request.projectId, poolId, clipId);
             const output = await selectedSource(poolId, clipId);
+            const music = data.music?.source ? {
+                settings: data.music, item: await selectedMusic(data.music.source, output),
+            } : undefined;
             const choice = data.outputBin;
             const destination = choice?.poolId === poolId ? await findBin(await output.pool.GetRootFolder(), choice.id) : null;
             if (choice && !destination) throw new ResolveError('timeline-output-bin-unavailable');
@@ -225,8 +228,8 @@ function createTimelineBuilder({ activeMediaPool, selectedSource, editorProject,
             const label = new Intl.DisplayNames(language, { type: 'language' });
             const labels = {
                 languages: Object.fromEntries(data.languages.map((code) => [code, `${label.of(code)} (${code.toUpperCase()})`])),
-                ...(language === 'cs' ? { source: 'Zvuk záznamu', padding: 'Délka videa (ticho)', marker: 'Značka' }
-                    : { source: 'Source audio', padding: 'Video length (silence)', marker: 'Marker' }),
+                ...(language === 'cs' ? { source: 'Zvuk záznamu', padding: 'Délka videa (ticho)', music: 'Podkladová hudba', marker: 'Značka' }
+                    : { source: 'Source audio', padding: 'Video length (silence)', music: 'Background music', marker: 'Marker' }),
             };
             async function checkCurrent(timeline) {
                 const active = await activeMediaPool();
@@ -246,7 +249,7 @@ function createTimelineBuilder({ activeMediaPool, selectedSource, editorProject,
                     const timeline = await output.pool.CreateEmptyTimeline(`Screenflow ${randomUUID()}`);
                     if (!timeline) throw new ResolveError('timeline-create-failed');
                     added.push(timeline);
-                    await writeTimeline(output, timeline, plan, assets, checkCurrent, labels);
+                    await writeTimeline(output, timeline, plan, assets, checkCurrent, labels, music);
                     if (destination) {
                         await checkCurrent(timeline);
                         const item = await timeline.GetMediaPoolItem?.();

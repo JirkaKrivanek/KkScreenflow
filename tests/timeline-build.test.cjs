@@ -13,6 +13,7 @@ const { pcmToWav, wavDuration } = require('../src/main/ai/wav-audio.cjs');
 const { createResolveTimelines } = require('../src/main/resolve/timelines.cjs');
 const { planTimelines } = require('../src/main/resolve/timeline-plan.cjs');
 const { effectSettings } = require('../src/main/resolve/timeline-effects.cjs');
+const { normalizeDeviceFrame } = require('../src/device-frame.cjs');
 
 const video = { 'File Path': '/capture.mov', 'Video Codec': 'H.264', FPS: '30', Frames: '120', Resolution: '1920x1080', 'Audio Ch': '2' };
 const source = { poolId: 'pool', id: 'source', name: 'Capture' };
@@ -62,7 +63,8 @@ function fakeResolve() {
         media.push(mediaItem);
         if (activeFolder !== root && !forceTimelineInRoot) destinations.set(mediaItem, activeFolder);
         const tracks = { video: ['V1'], audio: ['A1'] };
-        let rate = 24;
+        const settings = { timelineFrameRate: '24', timelineResolutionWidth: '1280', timelineResolutionHeight: '720',
+            timelineOutputResolutionWidth: '1280', timelineOutputResolutionHeight: '720' };
         const items = [];
         const markers = [];
         const timeline = {
@@ -71,8 +73,15 @@ function fakeResolve() {
             GetName: async () => name,
             GetUniqueId: async () => id,
             SetName: async (next) => { name = next; return true; },
-            GetSetting: async () => rate,
-            SetSettings: async ({ timelineFrameRate }) => { rate = Number(timelineFrameRate); return true; },
+            GetSetting: async (key) => settings[key],
+            SetSettings: async (next) => {
+                Object.assign(settings, next);
+                if (next.timelineOutputResMatchTimelineRes === '1') {
+                    settings.timelineOutputResolutionWidth = settings.timelineResolutionWidth;
+                    settings.timelineOutputResolutionHeight = settings.timelineResolutionHeight;
+                }
+                return true;
+            },
             GetStartFrame: async () => 108000,
             GetEndFrame: async () => Math.max(108000, ...items.map(({ end }) => end)),
             GetTrackCount: async (type) => tracks[type].length,
@@ -199,6 +208,31 @@ test('three output modes share timing where needed, import WAVs once and use rea
     assert.deepEqual(new Set(referenced), new Set(wavs));
     assert.ok(wavs.every((item) => !item.id.startsWith('timeline:')));
     assert.equal(await mock.pool.GetCurrentFolder(), mock.root);
+});
+
+test('a saved frame covers every video segment including the narration tail without affecting audio or timing', async (t) => {
+    const { mock, build, commit } = await setup(t);
+    await build('multitrack');
+    const original = mock.timelines[0];
+    assert.ok(original.items.every(item => !item.fusion));
+    const frame = normalizeDeviceFrame({ enabled: true, bezelColor: '#FF0000', outerLineWidth: 0 });
+    await commit('device-frame', { expected: normalizeDeviceFrame(), frame });
+    for (const mode of ['separate', 'multitrack', 'audio-only']) await build(mode);
+    for (const timeline of mock.timelines.slice(1)) {
+        assert.equal(await timeline.GetEndFrame(), await original.GetEndFrame());
+        const videoItems = timeline.items.filter(item => item.mediaType === 1);
+        assert.equal(await timeline.GetSetting('timelineResolutionWidth'), videoItems.length ? '1920' : '1280');
+        assert.equal(await timeline.GetSetting('timelineResolutionHeight'), videoItems.length ? '1080' : '720');
+        assert.equal(await timeline.GetSetting('timelineOutputResolutionWidth'), videoItems.length ? '1920' : '1280');
+        assert.equal(await timeline.GetSetting('timelineOutputResolutionHeight'), videoItems.length ? '1080' : '720');
+        assert.deepEqual(videoItems.map(item => item.end), timeline === mock.timelines.at(-1) ? [] : [108120, 108125]);
+        for (const item of videoItems) {
+            assert.match(item.fusion, /Bezel = Background[^\n]*TopLeftRed = Input \{ Value = 1 \}/u);
+            assert.match(item.fusion, /MediaOut1 = MediaOut[^\n]*SourceOp = "Device"/u);
+            assert.doesNotMatch(item.fusion, /OuterLine|InnerLine|Zoom|Click/u);
+        }
+        assert.ok(timeline.items.filter(item => item.mediaType === 2).every(item => !item.fusion));
+    }
 });
 
 test('replacement only removes owned approved timelines and retires only their unreferenced WAVs', async (t) => {

@@ -1,5 +1,6 @@
 const { ResolveError } = require('./bridge.cjs');
 const { outputNames } = require('../../timeline-output.cjs');
+const { normalizeDeviceFrame } = require('../../device-frame.cjs');
 const { validateZoomSequence, outputZooms } = require('../../zoom-event.cjs');
 
 const { normalFrameRate, picturePlan, indexedPicturePlan } = require('../../retime.cjs');
@@ -47,12 +48,14 @@ function planTimelines(data, recordings, properties, base, mode, starts) {
     const languageAudio = data.languages.map((language) => ({ language, lanes: audioLanes(recordings, language, picture, fps) }));
     const languageEnd = ({ lanes }) => lanes.reduce((end, lane) => Math.max(end, lane.at(-1)?.end ?? 0), picture.duration);
     const commonEnd = languageAudio.reduce((end, track) => Math.max(end, languageEnd(track)), picture.duration);
+    const frame = normalizeDeviceFrame(data.frame);
     function output(name, duration, video, tracks) {
         const segments = [...picture.segments];
         if (video && duration > picture.duration) {
             segments.push({ source: count - 1, sourceEnd: count, start: picture.duration, end: duration, speed: 0 });
         }
-        return { picture: { ...picture, segments }, fps, rate: reported, effects, markers: data.markers, count, duration, name, video, tracks };
+        return { picture: { ...picture, segments }, fps, rate: reported, effects, frame: video ? frame : null,
+            markers: data.markers, count, duration, name, video, tracks };
     }
     if (mode === 'multitrack') return [output(names[0], commonEnd, true, languageAudio)];
     return languageAudio.map((track, i) => output(names[i], mode === 'separate' ? languageEnd(track) : commonEnd,

@@ -2,7 +2,7 @@
     import ActionIcon from '../ActionIcon.svelte';
     import NamedItemList from '../NamedItemList.svelte';
 
-    let { entries, text, disabled = false, canApply = false, onAdd, onEdit, onRemove, onApply, onPublish } = $props();
+    let { entries, text, disabled = false, canApply = false, onAdd, onEdit, onRemove, onApply, onPublish, wrapActions } = $props();
 </script>
 
 <section>
@@ -12,7 +12,7 @@
             {disabled} onclick={onAdd}><ActionIcon type="plus" /></button>
     </header>
     {#if entries.length}
-        <NamedItemList {entries}>
+        <NamedItemList {entries} {wrapActions}>
             {#snippet actions(entry)}
                 {#if onApply}
                     <button type="button" aria-label={text.apply} title={text.apply}

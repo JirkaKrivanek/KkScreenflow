@@ -9,18 +9,19 @@
     import ActionIcon from '../components/ActionIcon.svelte';
     import scriptModel from '../../src/voiceover-text.cjs';
     import { createRecordingPlayer } from './recording-player.mjs';
+    import { recordingStatus } from './recording-status.mjs';
 
     let { api, projects, projectId, events, languages, sourceHashes, glossary, recordings, audioSettings, language,
-        text, audioText, errors, labels, generating, onGenerate, loadAudio, onSave, onDismiss } = $props();
+        text, audioText, errors, labels, initialSelection, frameLabel, generating, onGenerate, loadAudio, onSave, onDismiss } = $props();
     let drafts = $state.raw({});
-    let selectedId = $state(untrack(() => events[0]?.id));
+    let selectedId = $state(untrack(() => initialSelection.id ?? events[0]?.id));
     let operation = $state(false);
     let progress = $state.raw(null);
     let proposal = $state.raw(null);
     let plan = $state.raw(null);
     let playing = $state(null);
     let playback = $state(0);
-    let targetId = $state(null);
+    let targetId = $state(untrack(() => initialSelection.language ?? null));
     let more = $state(false);
     let split;
     const target = $derived(languages.slice(1).find(({id}) => id === targetId) ?? languages[1]);
@@ -28,12 +29,11 @@
     const dirty = $derived(Object.keys(drafts).length > 0);
 
     function status(event, code) {
-        const recording = recordings[event.id + '/' + code];
         if (needsTranslation(event, code)) return text.needsTranslation;
-        if (!recording) return text.missing;
+        const saved = recordingStatus(recordings, event.id, code);
         const draft = drafts[event.id];
-        if (!recording.current || (code === primary ? draft?.text !== undefined : draft?.translations?.[code])) return text.needsGeneration;
-        return text.current;
+        if (saved === 'current' && (code === primary ? draft?.text !== undefined : draft?.translations?.[code])) return text.needsGeneration;
+        return text[saved];
     }
     let closing = $state(false);
     let saving = $state(false);
@@ -158,19 +158,19 @@
         const issues = [];
         const checking = kind === 'check';
         const { caption, message } = text.progress[kind];
-        const displayProgress = (done, model) => {
-            progress = { caption, model, message: message(tasks.length > 1 ? `${done}/${tasks.length}` : '') };
-        };
+        const batch = tasks.length > 1;
         try {
             if (!await flush()) return;
             for (const [index, { event, code }] of tasks.entries()) {
                 if (!mounted) return;
-                displayProgress(index);
+                progress = { caption, message: batch ? message : '', step: batch ? `${index + 1}/${tasks.length}` : '' };
                 await tick();
                 const source = originalText(events.find(({ id }) => event.id === id) ?? event);
                 const request = { text: source, sourceLanguage: primary, glossary };
                 try {
-                    const onModel = (model) => { if (mounted) displayProgress(index, model); };
+                    const onModel = (model) => {
+                        if (mounted && progress) progress = { ...progress, model };
+                    };
                     const result = checking ? await api.correctText(request, onModel)
                         : await api.translateText({ ...request, targetLanguage: code }, onModel);
                     if (!mounted) return;
@@ -188,7 +188,6 @@
                         }
                     }
                 } catch { if (mounted) issues.push('ai-operation-failed'); }
-                if (progress) displayProgress(index + 1);
             }
             if (issues.length) notify([...new Set(issues)].map((code) => errors[code] ?? errors['ai-operation-failed']).join(' '), { type: 'error', title: caption });
             else notify(checking ? text.checked : text.translated, { type: 'success' });
@@ -241,11 +240,21 @@
     <div class="workspace">
         <nav aria-label={text.originals}>
             <h3>{text.voiceovers}<small>{events.length}</small></h3>
-            {#each events as event, index (event.id)}
-                <button class="original" type="button" aria-pressed={selected?.id === event.id} disabled={busy}
+            {#each events as event (event.id)}
+                {@const issues = languages.flatMap(({ id, name }) => {
+                    const state = status(event, id);
+                    return state === text.current ? [] : [titleCase(name) + ' · ' + state];
+                })}
+                {@const frame = frameLabel(event.frame + 1)}
+                <button class="original" class:has-issue={issues.length > 0}
+                    type="button" aria-pressed={selected?.id === event.id} disabled={busy}
+                    title={issues.length ? issues.join('\n') : undefined}
                     onclick={() => { selectedId = event.id; player.stop(); }}>
-                    <small>{String(index + 1).padStart(2, '0')}</small>
-                    <span>{originalText(event).trim() || text.empty}</span>
+                    <small>{frame}</small>
+                    <span class="original-text">{originalText(event).trim() || text.empty}</span>
+                    {#if issues.length}
+                        <span class="issue" role="img" aria-label={issues.join(', ')}><ActionIcon type="warning" /></span>
+                    {/if}
                 </button>
             {/each}
         </nav>
@@ -254,15 +263,18 @@
                 <h3>{text.languages}<small>{languages.length}</small></h3>
                 {#each languages as { id, name }, index (id)}
                     {@const state = status(selected, id)}
-                    <button class="language" type="button" aria-pressed={target?.id === id} disabled={busy || index === 0}
+                    <button class="language" class:has-issue={state !== text.current}
+                        type="button" aria-pressed={target?.id === id} disabled={busy || index === 0}
                         title={state} aria-label={titleCase(name) + ' · ' + state}
                         onclick={() => { targetId = id; player.stop(); }}>
                         <span class="indicator" class:ready={state === text.current} aria-hidden="true">
                             {#if state === text.current}<ActionIcon type="check" />
-                            {:else if state === text.needsTranslation}<ActionIcon type="translate" />
-                            {:else}<ActionIcon type="wave" />{/if}
+                            {:else}<ActionIcon type="warning" />{/if}
                         </span>
-                        {titleCase(name)}{#if !index} · {text.sourceLabel}{/if}
+                        <span class="language-name">
+                            {titleCase(name)}{#if !index} · {text.sourceLabel}{/if}
+                            {#if state !== text.current}<small aria-hidden="true">{state}</small>{/if}
+                        </span>
                     </button>
                 {/each}
             </nav>
@@ -343,7 +355,7 @@
 </DialogFrame>
 
 {#if progress}
-    <ProgressDialog bind:this={progressDialog} caption={progress.caption} message={progress.message}
+    <ProgressDialog bind:this={progressDialog} caption={progress.caption} message={progress.message} step={progress.step}
         detail={aiProgressLabel(progress.model, language)} {language} />
 {/if}
 
@@ -377,14 +389,27 @@
     nav button, .field-actions button { background: transparent; color: var(--text); border: 1px solid transparent;
         border-radius: var(--radius-control); text-align: start; padding: 9px; cursor: pointer; }
     nav button { width: 100%; margin-bottom: 4px; font-size: 14px; }
-    .original { background: var(--surface); border-color: var(--border); align-items: baseline; padding: 12px; margin-bottom: 8px; }
-    .original small { color: var(--muted); font-variant-numeric: tabular-nums; }
-    .original span { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
+    .original { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 5px 8px; background: var(--surface);
+        border-color: var(--border); padding: 12px; margin-bottom: 8px; }
+    .original small { color: var(--muted); font-variant-numeric: tabular-nums; grid-column: 1; }
+    .original-text { grid-column: 1 / -1; display: -webkit-box; -webkit-line-clamp: 3;
+        -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
+    .original .issue { grid-column: 2; grid-row: 1; }
     nav button:hover:enabled, nav button[aria-pressed=true], .field-actions button:hover:enabled { background: var(--selection); }
     .original[aria-pressed=true] { box-shadow: inset 4px 0 var(--accent); }
     .original[aria-pressed=true] small, .language[aria-pressed=true] { color: var(--accent-text); font-weight: 700; }
     .language:disabled { cursor: default; }
-    .indicator, .warning { color: var(--warning-text); }
+    nav .has-issue { border-color: var(--error-text); color: var(--text);
+        background: color-mix(in srgb, var(--error-text) 17%, var(--surface)); }
+    nav .has-issue:hover:enabled, nav .has-issue[aria-pressed=true] {
+        background: color-mix(in srgb, var(--error-text) 25%, var(--surface)); }
+    nav .has-issue[aria-pressed=true] { box-shadow: inset 4px 0 var(--accent); }
+    .original.has-issue small, .language-name small { color: var(--error-text); font-weight: 700; }
+    .language-name { min-width: 0; overflow-wrap: anywhere; }
+    .language-name small { display: block; margin-block-start: 2px; }
+    .issue, .has-issue .indicator { display: grid; place-items: center; flex: none; width: 23px; height: 23px;
+        border-radius: 50%; background: var(--error-text); color: var(--surface); }
+    .warning { color: var(--warning-text); }
     .indicator.ready { background: var(--notification-success); color: var(--surface); border-radius: 50%; }
     .texts { display: grid; grid-auto-rows: minmax(min-content, 1fr); gap: 16px; padding: 18px; }
     .texts section { min-width: 0; display: flex; flex-direction: column; gap: 9px; padding: clamp(12px,1.3vw,22px);

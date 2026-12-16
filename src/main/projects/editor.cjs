@@ -10,6 +10,8 @@ const { isProjectLanguageList, readProjectLanguages } = require('../../project-l
 const { isDeepStrictEqual } = require('node:util');
 const { sourceFingerprint, glossaryText, swapPrimary } = require('./narration-text.cjs');
 const { readMarkers } = require('../../project-markers.cjs');
+const { readDeviceFrame, normalizeDeviceFrame } = require('../../device-frame.cjs');
+const { readProjectMusic, normalizeProjectMusic } = require('../../project-music.cjs');
 
 function sourceClip(value) {
     if (!isRecord(value)) return null;
@@ -49,6 +51,8 @@ function editorData(record) {
         events: editorEvents,
         markers,
         languages,
+        frame: normalizeDeviceFrame(record.data.settings?.frame),
+        music: normalizeProjectMusic(record.data.settings?.music),
         ...(Object.keys(sourceHashes).length ? { sourceHashes } : {}),
         ...(glossary ? { glossary } : {}),
         ...(destination ? { outputBin: destination } : {}),
@@ -64,6 +68,26 @@ function applyOutputBinEdit(record, { expected, bin }) {
     if (!isDeepStrictEqual(current, outputBin(expected))) throw new ProjectError('output-bin-conflict');
     record.data.settings = { ...record.data.settings, outputBin: next };
     return { kind: 'output-bin', expected: current, bin: next };
+}
+
+function applyDeviceFrameEdit(record, { expected, frame }) {
+    const current = normalizeDeviceFrame(record.data.settings?.frame);
+    const base = readDeviceFrame(expected);
+    const next = readDeviceFrame(frame);
+    if (!base || !next) throw new ProjectError('invalid-device-frame');
+    if (!isDeepStrictEqual(current, base)) throw new ProjectError('device-frame-conflict');
+    record.data.settings = { ...record.data.settings, frame: next };
+    return { kind: 'device-frame', expected: current, frame: next };
+}
+
+function applyMusicEdit(record, { expected, music }) {
+    const current = normalizeProjectMusic(record.data.settings?.music);
+    const baseline = readProjectMusic(expected);
+    const next = readProjectMusic(music);
+    if (!baseline || !next) throw new ProjectError('invalid-project-music');
+    if (!isDeepStrictEqual(current, baseline)) throw new ProjectError('project-music-conflict');
+    record.data.settings = { ...record.data.settings, music: next };
+    return { kind: 'music', expected: current, music: next };
 }
 
 function applyMarkersEdit(record, { expected, markers }) {
@@ -191,4 +215,4 @@ function applyEventChange(events, edit, source) {
 }
 
 module.exports = { editorData, loadEditor, saveSourceClip, saveEvent, applySourceEdit, applyEventEdit, applyVoicesEdit,
-    applyInstructionsEdit, applyLanguagesEdit, applyMarkersEdit, applyOutputBinEdit };
+    applyInstructionsEdit, applyLanguagesEdit, applyMarkersEdit, applyOutputBinEdit, applyDeviceFrameEdit, applyMusicEdit };

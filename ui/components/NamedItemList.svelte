@@ -1,12 +1,12 @@
 <script>
     import ActionIcon from './ActionIcon.svelte';
 
-    let { entries, selected, disabled = false, actions, onSelect } = $props();
+    let { entries, selected, disabled = false, actions, onSelect, wrapActions = false } = $props();
 </script>
 
 <ul class="named-items">
     {#each entries as entry (entry.id)}
-        <li>
+        <li class:wrap-actions={wrapActions}>
             {#if onSelect}
                 <button class="select" type="button" aria-pressed={selected === undefined ? undefined : selected === entry.id}
                     {disabled} onclick={() => onSelect(entry)}>
@@ -15,7 +15,11 @@
                 </button>
             {:else}
                 <span class="name">{entry.name}</span>
-                {@render actions?.(entry)}
+                {#if wrapActions && actions}
+                    <div class="actions">{@render actions(entry)}</div>
+                {:else}
+                    {@render actions?.(entry)}
+                {/if}
             {/if}
         </li>
     {/each}
@@ -31,6 +35,9 @@
     li:has(.select[aria-pressed='true']) { border-color: var(--accent-text); background: var(--selection); }
     .name, .select span { min-width: 0; overflow-wrap: anywhere; font-weight: 650; }
     .name { flex: 1; padding: 7px 3px; }
+    .wrap-actions { flex-wrap: wrap; }
+    .wrap-actions .name { flex-basis: 3.5em; }
+    .actions { display: flex; margin-inline-start: auto; }
     .select {
         width: 100%; min-height: 32px; display: flex; align-items: center; justify-content: space-between;
         gap: 6px; padding: 4px; border: 0; background: transparent; color: var(--text);

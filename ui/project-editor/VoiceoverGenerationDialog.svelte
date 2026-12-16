@@ -11,9 +11,7 @@
     let mounted = true;
     let timer;
     const title = $derived(mode === 'single' ? text.single : text.title);
-    const value = $derived(progress?.total ? progress.done / progress.total * 100 : 0);
-    const message = $derived(progress?.total > 1 ? `${progress.done}/${progress.total}`
-        : stopping ? text.stopping : progress ? title : text.preparing);
+    const step = $derived(progress?.total > 1 ? `${Math.min(progress.done + 1, progress.total)}/${progress.total}` : '');
 
     function report(code) {
         notify(errors[code] ?? errors['project-operation-failed'], { type: 'error', title });
@@ -89,6 +87,6 @@
     });
 </script>
 
-<ProgressDialog bind:this={dialog} caption={title} {message} {value} {language}
+<ProgressDialog bind:this={dialog} caption={title} message={step ? (stopping ? text.stopping : text.progress) : ''} {step} {language}
     detail={aiProgressLabel(progress?.current, language)}
     abort={progress?.state === 'running' ? { label: text.abort, action: abort } : undefined} />

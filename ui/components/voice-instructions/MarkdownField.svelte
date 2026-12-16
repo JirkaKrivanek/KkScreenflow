@@ -1,12 +1,12 @@
 <script>
     import instructions from '../../../src/voice-instructions.cjs';
 
-    let { label, value, rows = 3, fill = false, onInput, onBlur } = $props();
+    let { label, value, rows = 3, fill = false, wrap = 'off', onInput, onBlur } = $props();
 </script>
 
 <label class:fill>
     <span>{label}</span>
-    <textarea {rows} wrap="off" maxlength={instructions.instructionBodyLimit} {value}
+    <textarea {rows} {wrap} maxlength={instructions.instructionBodyLimit} {value}
         oninput={(event) => onInput(event.currentTarget.value)}
         onblur={onBlur}></textarea>
 </label>
@@ -21,4 +21,5 @@
         resize: vertical; white-space: pre; overflow: auto;
     }
     .fill textarea { resize: none; }
+    textarea[wrap='soft'] { white-space: pre-wrap; overflow-wrap: anywhere; }
 </style>

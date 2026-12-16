@@ -1,5 +1,6 @@
 const { ResolveError } = require('./bridge.cjs');
 const { applyEffects } = require('./timeline-effects.cjs');
+const { finishMusicClip } = require('./timeline-music.cjs');
 
 function check(value, code = 'timeline-create-failed') {
     if (!value) throw new ResolveError(code);
@@ -10,6 +11,20 @@ async function addTrack(timeline, index, name) {
     const count = await timeline.GetTrackCount('audio');
     if (count < index) check(await timeline.AddTrack('audio', 'stereo'));
     check(await timeline.SetTrackName('audio', index, name));
+}
+
+async function timelineViewport(timeline) {
+    return {
+        width: Number(await timeline.GetSetting('timelineResolutionWidth')),
+        height: Number(await timeline.GetSetting('timelineResolutionHeight')),
+    };
+}
+
+async function matchesRaster(timeline, raster) {
+    const viewport = await timelineViewport(timeline);
+    return viewport.width === raster.width && viewport.height === raster.height
+        && Number(await timeline.GetSetting('timelineOutputResolutionWidth')) === raster.width
+        && Number(await timeline.GetSetting('timelineOutputResolutionHeight')) === raster.height;
 }
 
 async function append(pool, media, track, start, rateType, bounds) {
@@ -35,23 +50,33 @@ async function addSegment(pool, clip, segment, start, track, mediaType) {
     return item;
 }
 
-async function writeTimeline({ project, pool, clip, properties }, timeline, plan, assets, checkCurrent, labels) {
+async function writeTimeline({ project, pool, clip, properties }, timeline, plan, assets, checkCurrent, labels, music) {
     check(await project.SetCurrentTimeline(timeline));
+    const resolution = String(properties.Resolution ?? '').match(/(\d+)\s*[x×]\s*(\d+)/iu);
+    const raster = resolution && { width: Number(resolution[1]), height: Number(resolution[2]) };
+    if (plan.video) check(raster?.width > 0 && raster.height > 0, 'timeline-resolution-mismatch');
     const rate = String(plan.rate);
-    const inherited = Number(await timeline.GetSetting('timelineFrameRate'));
-    if (Math.abs(inherited - plan.fps) > .005 || !Number.isFinite(inherited)) {
-        if (typeof timeline.SetSettings === 'function') {
-            await timeline.SetSettings({ useCustomSettings: '1', timelineFrameRate: rate });
-        } else {
-            check(await timeline.SetSetting('useCustomSettings', '1'), 'timeline-rate-mismatch');
-            check(await timeline.SetSetting('timelineFrameRate', rate), 'timeline-rate-mismatch');
+    const matchesRate = async () => Math.abs(Number(await timeline.GetSetting('timelineFrameRate')) - plan.fps) <= .005;
+    const rateMismatch = !await matchesRate();
+    const resolutionMismatch = plan.video && !await matchesRaster(timeline, raster);
+    if (rateMismatch || resolutionMismatch) {
+        const settings = { useCustomSettings: '1' };
+        if (rateMismatch) settings.timelineFrameRate = rate;
+        if (resolutionMismatch) {
+            settings.timelineResolutionWidth = String(raster.width);
+            settings.timelineResolutionHeight = String(raster.height);
+            settings.timelineOutputResMatchTimelineRes = '1';
         }
-        check(Math.abs(Number(await timeline.GetSetting('timelineFrameRate')) - plan.fps) <= .005, 'timeline-rate-mismatch');
+        if (typeof timeline.SetSettings === 'function') {
+            await timeline.SetSettings(settings);
+        } else {
+            for (const [key, value] of Object.entries(settings)) await timeline.SetSetting(key, value);
+        }
+        check(await matchesRate(), 'timeline-rate-mismatch');
+        if (plan.video) check(await matchesRaster(timeline, raster), 'timeline-resolution-mismatch');
     }
     const start = Number(await timeline.GetStartFrame());
     check(Number.isSafeInteger(start), 'timeline-position-failed');
-    const resolution = String(properties.Resolution ?? '').match(/(\d+)\s*[x×]\s*(\d+)/iu);
-    const raster = resolution && { width: Number(resolution[1]), height: Number(resolution[2]) };
     const audioChannels = Number(properties['Audio Ch'] ?? properties['Audio Channels']);
     const sourceHasAudio = Number.isFinite(audioChannels) ? audioChannels > 0
         : Boolean(properties['Audio Codec'] && properties['Audio Codec'] !== 'None');
@@ -67,7 +92,7 @@ async function writeTimeline({ project, pool, clip, properties }, timeline, plan
         await checkCurrent(timeline);
         if (plan.video) {
             const item = await addSegment(pool, clip, segment, start, 1, 1);
-            await applyEffects(item, plan, segment, raster);
+            await applyEffects(item, plan, segment, raster, raster);
         }
         if (sourceHasAudio && segment.speed) await addSegment(pool, clip, segment, start, 1, 2);
     }
@@ -89,11 +114,19 @@ async function writeTimeline({ project, pool, clip, properties }, timeline, plan
     }
     if (plan.silence) {
         await checkCurrent(timeline);
-        await addTrack(timeline, nextAudio, labels.padding);
-        const item = await append(pool, assets.get(plan.silence), nextAudio, start, 2);
+        const track = nextAudio++;
+        await addTrack(timeline, track, labels.padding);
+        const item = await append(pool, assets.get(plan.silence), track, start, 2);
         if (Number(await item.GetEnd()) !== start + plan.duration) {
             check(await item.SetEnd?.(start + plan.duration, false, false), 'timeline-position-failed');
         }
+    }
+    if (music) {
+        await checkCurrent(timeline);
+        await addTrack(timeline, nextAudio, labels.music);
+        const item = await append(pool, music.item, nextAudio, start, 2);
+        await finishMusicClip({ project, pool, timeline, item, plan, music: music.settings, start });
+        await checkCurrent(timeline);
     }
     for (const marker of plan.markers) {
         check(await timeline.AddMarker(plan.picture.toOutput(marker.frame), marker.highlighted ? 'Yellow' : 'Blue',
