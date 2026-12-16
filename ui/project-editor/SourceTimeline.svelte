@@ -307,7 +307,8 @@
     function startItem(event, item, position, marker = false) {
         if (!clock || gesture || dragPreview || !event.isPrimary || event.button !== 0) return;
         if (busy) {
-            (marker ? onSelectMarker : onSelect)(item, false);
+            if (marker) onSelectMarker(item, false);
+            else onSelect(item);
             return;
         }
         event.preventDefault();
@@ -355,7 +356,10 @@
         cancelAnimationFrame(autoscroll);
         try {
             if (commit && original) {
-                if (!target) (marker ? onSelectMarker : onSelect)(original, false);
+                if (!target) {
+                    if (marker) onSelectMarker(original, false);
+                    else onSelect(original);
+                }
                 else if (marker) await onMoveMarker(original, target.frame);
                 else if (target.durationFrames !== undefined) await onResize(original, { frame: target.frame, durationFrames: target.durationFrames,
                     ...(target.retimeOffset !== undefined ? { retimeOffset: target.retimeOffset || undefined } : {}) });

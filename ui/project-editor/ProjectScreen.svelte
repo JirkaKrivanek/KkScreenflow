@@ -500,7 +500,7 @@
             if (applied?.kind === 'events') {
                 const { expected: previous, event: next } = applied.changes[0];
                 const moved = previous && (previous.frame !== next?.frame || previous.retimeOffset !== next?.retimeOffset);
-                if (selectedId === selectionAtStart && next && (!previous || (!selectedMarker && moved))) selectEvent(next);
+                if (selectedId === selectionAtStart && next && (!previous || (!selectedMarker && moved))) selectAndJumpToEvent(next);
                 if (applied.changes.some(({ id, event }) => id === selectedId && !event)) selectedId = null;
             }
             return true;
@@ -775,13 +775,14 @@
         if (reveal) void timeline?.reveal();
     }
 
-    function selectEvent(event, reveal = true) {
+    function selectEvent(event) {
         selectedMarkerId = null;
         selectedId = event.id;
-        if (timelineClock && event.frame < timelineClock.count) {
-            const anchor = timelineClock.nearestAnchor(timelineClock.eventPosition(event));
-            placePlayhead(anchor.frame, reveal, anchor.retimeOffset);
-        }
+    }
+
+    function selectAndJumpToEvent(event) {
+        selectEvent(event);
+        jumpToEvent(event);
     }
 
     function selectMarker(marker, reveal = true) {
@@ -797,14 +798,18 @@
         const neighbor = (selectedMarker ? markerNeighbors : neighbors)[direction];
         if (!pending && neighbor) {
             if (selectedMarker) selectMarker(neighbor);
-            else selectEvent(neighbor);
+            else selectAndJumpToEvent(neighbor);
         }
     }
 
     async function revealEvent() {
         await finishKeyboardStep();
-        if (canReveal) {
-            const anchor = timelineClock.nearestAnchor(timelineClock.eventPosition(inspection));
+        if (canReveal) jumpToEvent(inspection);
+    }
+
+    function jumpToEvent(event) {
+        if (timelineClock && event.frame < timelineClock.count) {
+            const anchor = timelineClock.nearestAnchor(timelineClock.eventPosition(event));
             placePlayhead(anchor.frame, true, anchor.retimeOffset);
         }
     }
@@ -881,7 +886,7 @@
             : { frame: shiftedFrame(event, target, clock.count, events), retimeOffset: offset };
         const next = { ...event, ...position, retimeOffset: position.retimeOffset || undefined };
         if (sameEvent(event, next)) {
-            selectEvent(event, false);
+            selectEvent(event);
             return;
         }
         await commitEvent(event, next);
@@ -990,7 +995,7 @@
     async function resizeEvent(event, trim) {
         await editFields(event.id, trim);
         const updated = events.find((entry) => entry.id === event.id);
-        if (updated) selectEvent(updated);
+        if (updated) selectAndJumpToEvent(updated);
     }
 
     async function removeEvent() {
