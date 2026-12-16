@@ -65,7 +65,7 @@ export function eventDurationLabel(event, clock, fps, voiceoverDuration) {
     if (event.type === 'freeze') return formatFrameDuration(Math.max(1, Math.round(event.durationMs * fps / 1000)) / fps, fps);
     if (event.type === 'voiceover') return formatFrameDuration(voiceoverDuration, fps);
     if (!clock || !hasSourceRange(event) || event.frame >= clock.count) return '';
-    if (event.type === 'zoom' && clock.picture) return formatFrameDuration(event.durationFrames / clock.fps, clock.fps);
+    if (event.type === 'zoom' && clock.retimed) return formatFrameDuration(event.durationFrames / clock.fps, clock.fps);
     const duration = clock.boundary(event.frame + sourceSpan(event)) - clock.position(event.frame);
     return formatFrameDuration(duration, fps);
 }

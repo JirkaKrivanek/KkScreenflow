@@ -520,3 +520,29 @@ test('indexed export maps zoom boundaries and slowdown source lengths to Resolve
     assert.equal(picture.toOutput(4), 10);
     assert.equal(picture.duration, 14);
 });
+
+test('trimmed exports rebase source media, markers and narration in all output modes', async (t) => {
+    const { mock, build, commit } = await setup(t);
+    const anchor = (frame) => ({ frame, retimeOffset: 0 });
+    const extra = { ...marker, id: randomUUID(), frame: 9 };
+    const freeze = { id: randomUUID(), type: 'freeze', frame: 70, durationMs: 200 };
+    const slowdown = { id: randomUUID(), type: 'slowdown', frame: 20, durationFrames: 10, speed: 50 };
+    await commit('markers', { expected: [marker], markers: [extra, marker] });
+    await commit('events', { changes: [freeze, slowdown].map((event) => ({ id: event.id, expected: null, event })) });
+    const left = { start: anchor(30), end: null };
+    await commit('trim', { expected: { start: null, end: null }, trim: left });
+    await build('multitrack', [], 'Left');
+    assert.equal(await mock.timelines[0].GetEndFrame(), 108101);
+    await commit('trim', { expected: left, trim: { ...left, end: anchor(115) } });
+    for (const mode of ['separate', 'multitrack', 'audio-only']) await build(mode, [], mode);
+    for (const timeline of mock.timelines.slice(1)) {
+        assert.equal(await timeline.GetEndFrame(), 108091);
+        assert.deepEqual(timeline.markers.map(([at]) => at), [51]);
+        const original = timeline.items.find((item) => item.mediaPoolItem.id === source.id);
+        assert.equal(original.startFrame, 30);
+        assert.equal(original.recordFrame, 108000);
+        const narration = timeline.items.filter((item) => item.mediaPoolItem.seconds === 1);
+        assert.ok(narration.length);
+        assert.ok(narration.every(({ recordFrame, end }) => recordFrame === 108071 && end === 108091));
+    }
+});

@@ -115,6 +115,10 @@ async function writeTimeline({ project, pool, clip, properties }, timeline, plan
             for (const entry of entries) {
                 await checkCurrent(timeline);
                 const item = await append(pool, assets.get(entry.path), track, start + entry.start, 2);
+                if (plan.exactEnd && Number(await item.GetEnd()) > start + plan.duration) {
+                    check(await item.SetEnd?.(start + plan.duration, false, false), 'timeline-position-failed');
+                    check(Number(await item.GetEnd()) === start + plan.duration, 'timeline-position-failed');
+                }
                 check(Math.abs(Number(await item.GetStart()) - start - entry.start) < 1, 'timeline-position-failed');
             }
         }
@@ -144,7 +148,7 @@ async function writeTimeline({ project, pool, clip, properties }, timeline, plan
             marker.note || labels.marker, marker.note, 1, `screenflow:${marker.id}`), 'timeline-marker-failed');
     }
     const end = Number(await timeline.GetEndFrame());
-    check(Number.isFinite(end) && Math.abs(end - (start + plan.duration)) <= 1, 'timeline-position-failed');
+    check(Number.isFinite(end) && Math.abs(end - (start + plan.duration)) <= (plan.exactEnd ? 0 : 1), 'timeline-position-failed');
 }
 
 module.exports = { writeTimeline };

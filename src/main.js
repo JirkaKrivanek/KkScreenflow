@@ -104,10 +104,10 @@ app.whenReady().then(async () => {
         if (isMainFrame(event) && shortcutScopes.has(context)) activeShortcuts = context;
     });
 
-    const editorProject = registerProjects(mainWindow, settings, isMainFrame, ai);
+    const editorProject = registerProjects(mainWindow, settings, isMainFrame, ai, (...args) => sourceProperties(...args));
     const media = createPreviewMedia();
     mainWindow.webContents.session.protocol.handle(scheme, media.serve);
-    registerResolve(settings, isMainFrame, media, editorProject, ai);
+    const sourceProperties = registerResolve(settings, isMainFrame, media, editorProject, ai);
     mainWindow.once('ready-to-show', () => {
         mainWindow.show();
         mainWindow.setBounds(bounds);

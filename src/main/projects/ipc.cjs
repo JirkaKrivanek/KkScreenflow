@@ -5,14 +5,17 @@ const { createProject, openProject } = require('./projects.cjs');
 const { cloneProject } = require('./clone-project.cjs');
 const { recentProjects, rememberProject, forgetProject } = require('./recents.cjs');
 const { readEditor, editProject } = require('./edit-history.cjs');
-const { createNarrationGeneration } = require('./narration-generation.cjs');
+const { createNarrationGeneration, recordedNarration } = require('./narration-generation.cjs');
+const { openAudioStore } = require('./narration-audio-store.cjs');
+const { createTrimValidation } = require('./trim-validation.cjs');
 
-function registerProjects(mainWindow, settings, isMainFrame, ai) {
+function registerProjects(mainWindow, settings, isMainFrame, ai, sourceProperties) {
     let chosenParent;
     let chosenCloneSource;
     let suggestedCloneParent;
     let activeProject;
     let writingProject = false;
+    const trim = createTrimValidation(sourceProperties);
 
     function handle(channel, operation) {
         ipcMain.handle(channel, async (event, ...args) => {
@@ -120,10 +123,19 @@ function registerProjects(mainWindow, settings, isMainFrame, ai) {
     handle('kk:projects:edit', (id, action, edit) => writeProject(async () => {
         const { directory, versionId } = editorProject(id);
         const project = activeProject;
-        return editorResult(project, await editProject(directory, id, versionId, action, edit));
+        const validate = (before, after, applied) => trim.edit(before, after, applied, async () => {
+            const durations = new Map();
+            if (!ai || !before.events.some(({ type }) => type === 'voiceover')) return durations;
+            const store = await openAudioStore(directory, versionId);
+            for (const { id, duration } of recordedNarration(before, ai.read(), store.items).ready) {
+                durations.set(id, Math.max(durations.get(id) ?? 0, duration));
+            }
+            return durations;
+        });
+        return editorResult(project, await editProject(directory, id, versionId, action, edit, validate));
     }));
     if (ai) {
-        const narration = createNarrationGeneration(ai);
+        const narration = createNarrationGeneration(ai, trim.recording);
         mainWindow.once('closed', narration.close);
         handle('kk:projects:narration-plan', (id, target) => narration.plan(editorProject(id), target));
         handle('kk:projects:narration-start', (id, mode, target) => narration.start(editorProject(id), id, mode, target));

@@ -1,3 +1,4 @@
+const { readTrim, emptyTrim } = require('../../timeline-trim.cjs');
 const path = require('node:path');
 const { ProjectError, isRecord, replaceManifest } = require('./files.cjs');
 const { readVersion } = require('./versions.cjs');
@@ -47,8 +48,10 @@ function editorData(record) {
         .map(({ id, text }) => [id, sourceFingerprint(languages[0], text)]));
     const glossary = glossaryText(record.data.settings?.voiceGlossary);
     const destination = outputBin(record.data.settings?.outputBin);
+    const trim = readTrim(record.data.inputs?.trim);
     return {
         source: sourceClip(record.data.inputs?.sourceClip),
+        ...(trim?.start || trim?.end ? { trim } : {}),
         hasEvents: Boolean(events?.length || markers.length),
         events: editorEvents,
         markers,
@@ -64,6 +67,15 @@ function editorData(record) {
         ...(preferredVoices.length ? { preferredVoices } : {}),
         ...(voiceInstructions.length ? { voiceInstructions } : {}),
     };
+}
+
+function applyTrimEdit(record, { expected, trim }) {
+    const current = editorData(record);
+    const next = readTrim(trim);
+    if (!current.source || !next) throw new ProjectError('invalid-event');
+    if (JSON.stringify(readTrim(expected)) !== JSON.stringify(current.trim ?? emptyTrim)) throw new ProjectError('trim-edit-conflict');
+    record.data.inputs = { ...record.data.inputs, trim: next };
+    return { kind: 'trim', expected: current.trim ?? emptyTrim, trim: next };
 }
 
 function applyOutputBinEdit(record, { expected, bin }) {
@@ -190,7 +202,11 @@ function applySourceEdit(record, edit) {
     record.data.inputs = { ...record.data.inputs };
     if (next) record.data.inputs.sourceClip = next;
     else delete record.data.inputs.sourceClip;
-    return { kind: 'source', expected: current.source, source: next, allowExistingEvents: true };
+    const trim = readTrim(edit.trim) ?? emptyTrim;
+    if (trim.start || trim.end) record.data.inputs.trim = trim;
+    else delete record.data.inputs.trim;
+    return { kind: 'source', expected: current.source, source: next, allowExistingEvents: true,
+        expectedTrim: current.trim, trim };
 }
 
 async function saveEvent(directory, versionId, edit) {
@@ -252,5 +268,5 @@ function applyEventChange(events, edit, source) {
     return { id: edit.id, expected, event: next };
 }
 
-module.exports = { editorData, loadEditor, saveSourceClip, saveEvent, applySourceEdit, applyEventEdit, applyVoicesEdit,
+module.exports = { applyTrimEdit, editorData, loadEditor, saveSourceClip, saveEvent, applySourceEdit, applyEventEdit, applyVoicesEdit,
     applyInstructionsEdit, applyLanguagesEdit, applyMarkersEdit, applyOutputBinEdit, applyDeviceFrameEdit, applyMusicEdit, applyOutputEdit, applyClickStyleEdit, applyClickAppearanceEdit };

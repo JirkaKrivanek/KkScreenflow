@@ -20,7 +20,7 @@
     let {
         clip, media, display, clock, frame, text, platform, shortcuts, onSeek, events, selected, onSelect, onDeselect, onMove, onResize, busy,
         onDragStart, onMovePreview, warnings, voiceoverDurations, markers, snapping, onToggleMarker, onClearMarkers, onToggleSnap,
-        editorLayout, onTrackHeights, canScanScenes, onScanScenes, selectedMarker, onSelectMarker, onMoveMarker, retimeOffset = 0,
+        trimActions, onTrim, editorLayout, onTrackHeights, canScanScenes, onScanScenes, selectedMarker, onSelectMarker, onMoveMarker, retimeOffset = 0,
     } = $props();
     let viewport;
     let ruler;
@@ -207,7 +207,7 @@
             if (!dragPreview && Math.abs(gesture.x - gesture.startX) < 3) return;
             if (!dragPreview) onDragStart();
             const event = gesture.item;
-            if (event.type === 'zoom' && clock.picture) {
+            if (event.type === 'zoom' && clock.retimed) {
                 const edge = gesture.edge;
                 const duration = event.durationFrames / clock.fps;
                 const anchors = edge ? [{ edge, time }] : [{ edge: 'start', time }, { edge: 'end', time: time + duration }];
@@ -314,7 +314,7 @@
         event.currentTarget.focus({ preventScroll: true });
         const bounds = ruler.getBoundingClientRect();
         const edge = (hasSourceRange(item) || item.type === 'freeze') ? event.target.closest('.duration-handle')?.dataset.edge : undefined;
-        const limits = edge && item.type !== 'freeze' && !(item.type === 'zoom' && clock.picture)
+        const limits = edge && item.type !== 'freeze' && !(item.type === 'zoom' && clock.retimed)
             ? sourceRangeLimits(item, events, clock.count) : undefined;
         if (limits && limits.maxDuration < 1) return;
         const ratio = edge === 'end' ? clock.eventEnd(item) / clock.duration : position;
@@ -383,6 +383,16 @@
                 aria-keyshortcuts={shortcutAria('toggleSnap', platform, shortcuts)} onclick={onToggleSnap}>
                 <ActionIcon type="magnet" />
             </button>
+            <span class="tool-divider" aria-hidden="true"></span>
+            {#each ['start', 'reset', 'end'] as side}
+                {@const label = text.trim[side]}
+                <span class="trim-tool" title={side !== 'reset' && trimActions.blocked ? text.trim.blocked : label}>
+                    <button type="button" class="button secondary mode" disabled={busy || !trimActions[side]}
+                        aria-label={label} onclick={() => onTrim(side)}>
+                        <ActionIcon type={`trim-${side}`} />
+                    </button>
+                </span>
+            {/each}
             <span class="tool-divider" aria-hidden="true"></span>
             <button type="button" class="button secondary mode" aria-pressed={markers.some((marker) => marker.frame === frame)} disabled={!clock || busy}
                 aria-label={text.timelineMarker} title={shortcutTitle(text.timelineMarker, 'toggleMarker', platform, shortcuts)}
@@ -508,7 +518,7 @@
                                     {@const span = freezeDraft !== undefined ? voiceoverSpan(freezeDraft / 1000, markerPosition, clock, timelineWidth)
                                         : voiceDuration && moving ? voiceoverSpan(voiceDuration, markerPosition, clock, timelineWidth)
                                         : durationDraft === undefined ? marker.span
-                                            : moving && marker.event.type === 'zoom' && clock.picture
+                                            : moving && marker.event.type === 'zoom' && clock.retimed
                                                 ? voiceoverSpan(durationDraft / clock.fps, markerPosition, clock, timelineWidth)
                                                 : (clock.boundary(previewFrame + durationDraft) / clock.duration - markerPosition) * timelineWidth}
                                     {@const overflow = voiceDuration > 0 && markerPosition * clock.duration + voiceDuration > clock.duration + 1e-8}
@@ -574,6 +584,8 @@
     .duration-feedback { position: fixed; z-index: 3; white-space: nowrap; font-size: 12px; font-weight: 650; }
     .zoom { display: flex; align-items: center; gap: 4px; }
     .zoom .button { min-height: 27px; min-width: 29px; padding: 2px 7px; font-size: 12px; }
+    .trim-tool { display: inline-flex; }
+    .trim-tool .button:disabled { pointer-events: none; }
     .zoom .mode { padding-inline: 5px; }
     .zoom .mode[aria-pressed='true'] { color: var(--accent-text); border-color: var(--accent-text); background: var(--selection); }
     .tool-divider { height: 23px; margin-inline: 3px; border-inline-start: 1px solid var(--border-strong); }

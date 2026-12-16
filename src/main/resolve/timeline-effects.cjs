@@ -68,7 +68,7 @@ function effectSettings(plan, segment, raster, viewport) {
     }
     if (zooms.length) {
         let previous = { x: .5, y: .5, size: 1 };
-        const samples = [[0, previous]];
+        const samples = [[Math.min(0, zooms[0].start), previous]];
         for (const { event, start, end: boundary } of zooms) {
             const end = Math.max(start + 1, Math.min(plan.picture.duration - 1, boundary));
             const target = coordinate(event, raster, event.scale / 100, screenScale);

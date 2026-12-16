@@ -15,7 +15,7 @@
     let {
         clip, media, clock, frame, loading, unavailable, indexPending, text, onDuration, onSeek, onPlaybackFrame,
         raster, display, selected, editing, onGeometry, onPoint, events, clickStyle, clickAppearance, showEffectsPreview, onTogglePreview, scaleControl, projectName,
-        shortcuts, platform, recordings, primaryLanguage, audioSettings, loadAudio, timelineClock, retimeOffset = 0,
+        shortcuts, platform, recordings, visibleEvents, holdForNarration, primaryLanguage, audioSettings, loadAudio, timelineClock, retimeOffset = 0,
     } = $props();
     let video = $state();
     let canvas;
@@ -33,10 +33,10 @@
         : zoomAtFrame(events, timelineClock, frame, retimeOffset));
     let transform = $derived(showEffectsPreview ? zoomTransform(picture, raster, zoomView) : null);
     let reduceMotion = $state(false);
-    let clicks = $derived(events.filter((event) => event.type === 'click'));
+    let clicks = $derived((visibleEvents ?? events).filter((event) => event.type === 'click'));
     let clickPulses = $derived(showEffectsPreview && playing ? clickPulsesAtFrame(clicks, timelineClock, frame, retimeOffset, clickStyle, clickAppearance, reduceMotion) : []);
     const audio = createPreviewAudio((id, language) => loadAudio(id, language));
-    const cues = $derived(showEffectsPreview ? voiceoverCues(events, recordings, primaryLanguage, timelineClock) : []);
+    const cues = $derived(showEffectsPreview ? voiceoverCues(visibleEvents ?? events, recordings, primaryLanguage, timelineClock) : []);
 
     function failVideo() {
         unreadable = true;
@@ -201,6 +201,7 @@
     function playRetimed() {
         const timing = timelineClock;
         const { fps, picture } = timing;
+        const end = holdForNarration ? cues.reduce((last, cue) => Math.max(last, cue.end), timing.duration) : timing.duration;
         const from = outputPosition >= (picture.duration - 1) / fps ? 0 : outputPosition;
         const state = { time: from, origin: performance.now(), frame: -1, segment: null, startingVideo: false };
         retimed = state;
@@ -208,7 +209,7 @@
         function advance(now) {
             if (retimed !== state || !video) return;
             if (timelineClock !== timing) { pause(); return; }
-            state.time = Math.min(timing.duration, from + (now - state.origin) / 1000);
+            state.time = Math.min(end, from + (now - state.origin) / 1000);
             const outputFrame = Math.min(picture.duration - 1, Math.floor(state.time * fps + 1e-8));
             if (state.frame !== outputFrame) {
                 const anchor = picture.fromOutput(outputFrame);
@@ -230,8 +231,12 @@
                 state.segment = segment;
                 onPlaybackFrame(anchor.frame, anchor.retimeOffset);
             }
+            if (state.time >= timing.duration && !video.paused) {
+                video.pause();
+                video.currentTime = clock.seekTime(picture.fromOutput(picture.duration - 1).frame);
+            }
             audio.sync(state.time, true);
-            if (state.time >= timing.duration) pause();
+            if (state.time >= end) pause();
             else state.callback = requestAnimationFrame(advance);
         }
         state.callback = requestAnimationFrame(advance);

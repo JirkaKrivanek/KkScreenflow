@@ -68,6 +68,14 @@
     {:else if type === 'keyboard'}
         <rect x="2.5" y="5" width="19" height="14" rx="2" />
         <path d="M6 9h1m4 0h1m4 0h1M6 13h1m4 0h1m4 0h1M8 16h8" />
+    {:else if type === 'trim-start'}
+        <path d="M7 5v14m0-7h13m-4-4 4 4-4 4" />
+        <path d="M3 9v.01m0 3v.01m0 3v.01" />
+    {:else if type === 'trim-reset'}
+        <path d="M4 5v14m16-14v14M8 12h8m-6-2-2 2 2 2m4-4 2 2-2 2" />
+    {:else if type === 'trim-end'}
+        <path d="M17 5v14m0-7H4m4-4-4 4 4 4" />
+        <path d="M21 9v.01m0 3v.01m0 3v.01" />
     {:else if type === 'magnet'}
         <path d="M4 13V5h5v8a3 3 0 0 0 6 0V5h5v8a8 8 0 0 1-16 0ZM4 9h5m6 0h5" />
     {:else if type === 'marker'}

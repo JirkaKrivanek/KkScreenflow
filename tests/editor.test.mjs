@@ -13,7 +13,7 @@ import zoomEvents from '../src/zoom-event.cjs';
 import deviceFrames from '../src/device-frame.cjs';
 import projectMusic from '../src/project-music.cjs';
 import projectOutput from '../src/project-output.cjs';
-import { editOutputZoom, framesForDuration, outputClock, sourceClock, trimSourceRange } from '../ui/project-editor/source-time.mjs';
+import { editOutputZoom, framesForDuration, outputClock, outputGrid, sourceClock, trimSourceRange } from '../ui/project-editor/source-time.mjs';
 import { zoomAtFrame, zoomTransform } from '../ui/project-editor/zoom-preview.mjs';
 import { draggedValue } from '../ui/project-editor/numeric-drag.mjs';
 import durableHistory from '../src/main/projects/edit-history.cjs';
@@ -481,4 +481,69 @@ test('uses the platform modifier and leaves normal undo inside inputs alone', ()
     assert.equal(shortcutAction({ ...keyboard, metaKey: true, target: { closest: () => ({}) } }, 'darwin'), undefined);
     assert.equal(shortcutLabel('redo', 'darwin'), '⇧⌘Z');
     assert.equal(shortcutLabel('redo', 'win32'), 'Ctrl+Shift+Z');
+});
+
+test('trim boundaries persist separately through reset, undo and redo with edits kept in source frames', async (t) => {
+    const root = await mkdtemp(path.join(tmpdir(), 'screenflow-trim-'));
+    t.after(() => rm(root, { recursive: true, force: true }));
+    const { directory, id } = await projects.createProject(root, 'Example', 'First');
+    const edit = (action, data) => durableHistory.editProject(directory, id, 'v1', action, data);
+    const source = { poolId: 'pool', id: 'clip', name: 'Capture' };
+    const none = { start: null, end: null };
+    const start = { start: { frame: 10, retimeOffset: 0 }, end: null };
+    const both = { ...start, end: { frame: 50, retimeOffset: 0 } };
+    const click = { id: randomUUID(), type: 'click', variant: 'single', frame: 25, point: { x: 10, y: 10 } };
+    await edit('commit', { kind: 'source', expected: null, source });
+    await edit('commit', { kind: 'trim', expected: none, trim: start });
+    await edit('commit', { kind: 'trim', expected: start, trim: both });
+    assert.deepEqual((await edit('undo')).trim, start);
+    assert.deepEqual((await edit('redo')).trim, both);
+    await edit('commit', { kind: 'events', changes: [{ id: click.id, expected: null, event: click }] });
+    await edit('commit', { kind: 'trim', expected: both, trim: none });
+    const reopened = await durableHistory.readEditor(directory, id, 'v1');
+    assert.equal(reopened.trim, undefined);
+    assert.deepEqual(reopened.events, [click]);
+    assert.deepEqual((await edit('undo')).trim, both);
+    assert.deepEqual((await edit('redo')).events, [click]);
+});
+
+test('trim validation permits exact retimed boundaries and rejects cutting or editing through an event', async () => {
+    const { createTrimValidation } = await import('../src/main/projects/trim-validation.cjs');
+    const validator = createTrimValidation(async () => ({ FPS: '10', Frames: '80' }));
+    const anchor = (frame, retimeOffset = 0) => ({ frame, retimeOffset });
+    const data = { source: { poolId: 'pool', id: 'clip' }, markers: [], events: [
+        { id: 'slow', type: 'slowdown', frame: 5, durationFrames: 5, speed: 50 },
+        { id: 'freeze', type: 'freeze', frame: 15, durationMs: 1000 },
+        { id: 'zoom', type: 'zoom', frame: 20, durationFrames: 5 },
+        { id: 'voice', type: 'voiceover', frame: 30, retimeOffset: 0 },
+    ] };
+    const recordings = async () => new Map([['voice', 1.5]]);
+    for (const point of [anchor(5, 1), anchor(15, 5), anchor(21), anchor(44)]) {
+        await assert.rejects(validator.edit(data, { ...data, trim: { start: point, end: null } },
+            { kind: 'trim' }, recordings), { code: 'invalid-timeline-trim' });
+    }
+    const before = { ...data, trim: { start: anchor(15, 10), end: anchor(45) } };
+    await validator.edit(data, before, { kind: 'trim' }, recordings);
+    const zoom = data.events[2];
+    const moved = { ...zoom, frame: 14 };
+    await assert.rejects(validator.edit(before, { ...before, events: data.events.map((event) => event === zoom ? moved : event) },
+        { kind: 'events', changes: [{ expected: zoom, event: moved }] }, recordings), { code: 'invalid-timeline-trim' });
+    await assert.rejects(validator.recording(before, 'voice', 1.6), { code: 'invalid-timeline-trim' });
+    await validator.recording(before, 'voice', 1.5);
+});
+
+test('trimmed playback maps its zero and last frame to the same picture boundaries as export', () => {
+    const fps = 10;
+    const starts = Float64Array.from([0, .1, .2, .4, .45, .5, .61, .7, .8, .9, 1]);
+    const source = sourceClock({ fps, frames: 11 }, { starts, end: 1.1 }, 1.1);
+    const events = [{ id: 'freeze', type: 'freeze', frame: 3, durationMs: 200 }];
+    const grid = outputGrid(source, events, fps);
+    const start = grid.fromOutput(grid.ranges.get('freeze').end);
+    const end = grid.fromOutput(11);
+    const clock = outputClock(source, events, fps, { start, end }, grid);
+    assert.deepEqual(clock.anchorAt(0), start);
+    assert.equal(clock.position(start.frame, start.retimeOffset), 0);
+    assert.equal(grid.toOutput(end.frame, end.retimeOffset) - grid.toOutput(start.frame, start.retimeOffset), clock.picture.duration);
+    const last = clock.anchorAt(clock.duration);
+    assert.equal(Math.round(clock.position(last.frame, last.retimeOffset) * fps), clock.picture.duration - 1);
 });

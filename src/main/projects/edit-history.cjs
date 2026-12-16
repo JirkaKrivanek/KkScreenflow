@@ -5,7 +5,7 @@ const { readProject, manifestName, applyNameEdit } = require('./projects.cjs');
 const { readVersion } = require('./versions.cjs');
 const { readProjectLanguages } = require('../../project-languages.cjs');
 const { applyGlossaryEdit, narrationChanges } = require('./narration-text.cjs');
-const { applySourceEdit, applyEventEdit, applyVoicesEdit, applyInstructionsEdit, applyLanguagesEdit, applyMarkersEdit,
+const { applyTrimEdit, applySourceEdit, applyEventEdit, applyVoicesEdit, applyInstructionsEdit, applyLanguagesEdit, applyMarkersEdit,
     applyOutputBinEdit, applyDeviceFrameEdit, applyMusicEdit, applyOutputEdit, applyClickStyleEdit, applyClickAppearanceEdit, editorData } = require('./editor.cjs');
 
 const historyLimit = 1000;
@@ -47,7 +47,8 @@ function reverseEdit(edit) {
     if (edit?.kind === 'events' && Array.isArray(edit.changes)) {
         return { ...edit, changes: reverseChanges(edit.changes) };
     }
-    if (edit?.kind === 'source') return { ...edit, source: edit.expected, expected: edit.source };
+    if (edit?.kind === 'source') return { ...edit, source: edit.expected, expected: edit.source, trim: edit.expectedTrim };
+    if (edit?.kind === 'trim') return { ...edit, trim: edit.expected, expected: edit.trim };
     if (edit?.kind === 'name') return { ...edit, name: edit.expected, expected: edit.name };
     if (edit?.kind === 'voices') return { ...edit, voices: edit.expected, expected: edit.voices };
     if (edit?.kind === 'instructions') return { ...edit, instructions: edit.expected, expected: edit.instructions };
@@ -69,7 +70,7 @@ async function readEditor(directory, id, versionId) {
     return result(project, version, history);
 }
 
-async function editProject(directory, id, versionId, action, edit) {
+async function editProject(directory, id, versionId, action, edit, validate) {
     const { project, version, allHistory, history } = await load(directory, id, versionId);
     const { entries, cursor } = history;
     if (action === 'undo' && cursor > 0) edit = reverseEdit(entries[cursor - 1]);
@@ -77,8 +78,10 @@ async function editProject(directory, id, versionId, action, edit) {
     else if (action === 'undo' || action === 'redo') return result(project, version, history);
     else if (action !== 'commit') throw new ProjectError('project-operation-failed');
 
+    const before = validate && action === 'commit' ? editorData(version) : null;
     let applied;
     if (edit?.kind === 'name') applied = applyNameEdit(project, edit.expected, edit.name);
+    else if (edit?.kind === 'trim') applied = applyTrimEdit(version, edit);
     else if (edit?.kind === 'source') applied = applySourceEdit(version, edit);
     else if (edit?.kind === 'events') applied = applyEventEdit(version, edit.changes);
     else if (edit?.kind === 'voices') applied = applyVoicesEdit(version, edit);
@@ -96,6 +99,8 @@ async function editProject(directory, id, versionId, action, edit) {
         applied = applyEventEdit(version, narrationChanges(edit, readProjectLanguages(version.data.settings?.languages)));
     }
     else throw new ProjectError('invalid-event');
+
+    if (before) await validate(before, editorData(version), applied);
 
     const next = action === 'commit'
         ? { entries: [...entries.slice(Math.max(0, cursor + 1 - historyLimit), cursor), applied], cursor: Math.min(cursor + 1, historyLimit) }

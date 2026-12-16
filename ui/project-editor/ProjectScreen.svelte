@@ -31,8 +31,9 @@
     import ShortcutHelpDialog from './ShortcutHelpDialog.svelte';
     import EditorWorkspace from './EditorWorkspace.svelte';
     import { compareEvents, eventDurationLabel, longestVoiceovers, neighboringEvents, rasterSize } from './event-layout.mjs';
-    import { sourceClock, outputClock, framesForDuration, editOutputZoom } from './source-time.mjs';
+    import { sourceClock, outputGrid, outputClock, framesForDuration, editOutputZoom } from './source-time.mjs';
     import { hasEditFocus, shortcutAction, shortcutTitle, shortcutAria, shortcutContextKey } from '../shortcuts.mjs';
+    import timelineTrim from '../../src/timeline-trim.cjs';
     import projectEvents from '../../src/project-event.cjs';
     import projectMarkers from '../../src/project-markers.cjs';
     import projectNames from '../../src/project-names.cjs';
@@ -114,7 +115,26 @@
     let display = $state.raw(null);
     let raster = $derived(rasterSize(clip?.resolution, display));
     let events = $state.raw([]);
-    const timelineClock = $derived(outputClock(clock, events, media?.fps));
+    const { emptyTrim, trimBounds, insideRange, visibleAt, outputEventRange } = timelineTrim;
+    let trim = $state.raw(emptyTrim);
+    const trimmed = $derived(Boolean(trim.start || trim.end));
+    const grid = $derived(outputGrid(clock, events, media?.fps));
+    const bounds = $derived(grid && !grid.error ? trimBounds(grid, trim) : null);
+    const timelineClock = $derived(outputClock(clock, events, media?.fps, trim, grid));
+    const hasRetime = (items) => items.some(({ type }) => type === 'freeze' || type === 'slowdown');
+    const retimed = $derived(hasRetime(events));
+    const visibleEvents = $derived(!trimmed || !bounds ? events : events.filter((event) =>
+        visibleAt(outputEventRange(event, grid, timelineClock.fps, retimed).start, bounds)));
+    const visibleMarkers = $derived(!trimmed || !bounds ? markers : markers.filter(markerInTrim));
+    const cutFrame = $derived(bounds ? grid.toOutput(frame, retimeOffset) : 0);
+    const cutBlocked = $derived(Boolean(bounds && events.some((event) => insideRange(cutFrame,
+        outputEventRange(event, grid, timelineClock.fps, retimed, voiceoverDurations.get(event.id))))));
+    const trimReady = $derived(Boolean(bounds && (recordingsLoaded || !events.some(({ type }) => type === 'voiceover'))));
+    const trimActions = $derived({
+        start: trimReady && !cutBlocked && cutFrame > bounds.start && cutFrame < bounds.end,
+        end: trimReady && !cutBlocked && cutFrame > bounds.start && cutFrame < bounds.end,
+        reset: trimmed, blocked: cutBlocked,
+    });
     const previewAnchor = $derived(movePreview ?? keyboardPreview ?? { frame, retimeOffset });
     let markers = $state.raw([]);
     let voices = $state.raw([]);
@@ -174,8 +194,8 @@
     let selectedMarkerId = $state(null);
     const selectedMarker = $derived(markers.find(({ id }) => id === selectedMarkerId));
     const inspection = $derived(selectedMarker ?? selected);
-    const neighbors = $derived(neighboringEvents(events, selected));
-    const markerNeighbors = $derived(neighboringEvents(markers, selectedMarker));
+    const neighbors = $derived(neighboringEvents(visibleEvents, selected));
+    const markerNeighbors = $derived(neighboringEvents(visibleMarkers, selectedMarker));
     const canReveal = $derived(Boolean(inspection && timelineClock && inspection.frame < timelineClock.count
         && timelineClock.position(frame, retimeOffset) !== timelineClock.eventPosition(inspection)));
     let scaleDraft = $state.raw(null);
@@ -214,6 +234,14 @@
     }
 
     $effect(syncShortcutContext);
+
+    $effect(() => {
+        if (trimmed && bounds && !visibleAt(cutFrame, bounds)) {
+            const anchor = grid.fromOutput(Math.max(bounds.start, Math.min(bounds.end - 1, cutFrame)));
+            frame = anchor.frame;
+            retimeOffset = anchor.retimeOffset;
+        }
+    });
 
     $effect(() => {
         if (timelineClock?.retimeError) reportError(timelineClock.retimeError, undefined, { type: 'warning' });
@@ -419,6 +447,7 @@
             dismissTimelineReview();
             clip = value.source;
         }
+        trim = value.trim ?? emptyTrim;
         events = value.events;
         markers = value.markers ?? [];
         voices = value.preferredVoices ?? [];
@@ -450,6 +479,10 @@
             }
             syncEditor(result.value);
             const applied = result.value.applied;
+            if (applied?.kind === 'trim') {
+                if (selected && !visibleEvents.includes(selected) || selectedMarker && !visibleMarkers.includes(selectedMarker)) deselect();
+                placePlayhead(frame, true, retimeOffset);
+            }
             if (applied?.kind === 'markers') {
                 if (markerAtStart?.id === selectedMarkerId) {
                     if (!selectedMarker) selectedMarkerId = null;
@@ -653,7 +686,10 @@
             default:
                 await finishKeyboardStep();
                 if (!clock) return;
-                if (action === 'firstFrame') seek(0);
+                if (action === 'firstFrame') {
+                    const first = timelineClock.anchorAt(0);
+                    seek(first.frame, true, first.retimeOffset);
+                }
                 else if (action === 'lastFrame') {
                     const last = timelineClock.anchorAt(timelineClock.duration);
                     seek(last.frame, true, last.retimeOffset);
@@ -672,9 +708,9 @@
         await finishKeyboardStep();
         await fieldWrites;
         await pendingWrite;
-        if (pending || dialogOpen || (all ? !markers.length : !clock)) return;
+        if (pending || dialogOpen || (all ? !visibleMarkers.length : !clock || !markerInTrim({ frame }))) return;
         const existing = markers.find((marker) => marker.frame === frame);
-        const next = all ? [] : existing ? markers.filter((marker) => marker !== existing)
+        const next = all ? markers.filter((marker) => !visibleMarkers.includes(marker)) : existing ? markers.filter((marker) => marker !== existing)
             : [...markers, makeMarker(crypto.randomUUID(), frame)];
         await commitEdit({ kind: 'markers', expected: markers, markers: next });
     }
@@ -683,12 +719,13 @@
         await finishKeyboardStep();
         await fieldWrites;
         await pendingWrite;
-        if (!active || pending || dialogOpen || !media || !clock || clock.count < 2) return;
+        if (!active || pending || dialogOpen || !media || !clock || !timelineClock || clock.count < 2) return;
         preview?.pause();
         const { url } = media;
         const timing = clock;
-        const first = timing.mediaTime(0);
-        const last = timing.seekTime(timing.count - 1);
+        const origin = timing.mediaTime(0);
+        const first = timing.mediaTime(timelineClock.anchorAt(0).frame);
+        const last = timing.seekTime(timelineClock.anchorAt(timelineClock.duration).frame);
         const controller = new AbortController();
         const { signal } = controller;
         sceneScan = { controller, stage: 'scan', value: 0 };
@@ -697,9 +734,9 @@
                 sceneScan = { controller, stage, value };
             });
             if (!active || signal.aborted || media?.url !== url) return;
-            const frames = times.filter(Number.isFinite).map((time) => timing.nearestFrame(time - first)).filter((frame) => frame > 0);
+            const frames = times.filter(Number.isFinite).map((time) => timing.nearestFrame(time - origin)).filter((frame) => frame > 0);
             const existing = new Set(markers.map(({ frame }) => frame));
-            const found = [...new Set(frames)].filter((frame) => !existing.has(frame)).map((frame) => makeMarker(crypto.randomUUID(), frame));
+            const found = [...new Set(frames)].filter((frame) => !existing.has(frame) && markerInTrim({ frame })).map((frame) => makeMarker(crypto.randomUUID(), frame));
             const added = found.length;
             if (!added) {
                 notify(text.sceneScan.empty);
@@ -727,8 +764,12 @@
     function placePlayhead(target, reveal = true, offset = 0) {
         if (!clock) return;
         preview?.pause();
-        frame = clock.clampFrame(target);
-        retimeOffset = offset;
+        const outputFrame = bounds && grid.toOutput(target, offset);
+        const anchor = trimmed && bounds && !visibleAt(outputFrame, bounds)
+            ? grid.fromOutput(Math.max(bounds.start, Math.min(bounds.end - 1, outputFrame)))
+            : { frame: clock.clampFrame(target), retimeOffset: offset };
+        frame = anchor.frame;
+        retimeOffset = anchor.retimeOffset;
         if (reveal) void timeline?.reveal();
     }
 
@@ -790,7 +831,7 @@
         const origin = timelineClock.position(keyboardStep.frame, keyboardStep.retimeOffset);
         const targetTime = origin + (seconds ? direction : direction / timelineClock.fps);
         const { event, marker } = keyboardStep;
-        const retimedZoom = timelineClock.picture && isZoom(event);
+        const retimedZoom = timelineClock.retimed && isZoom(event);
         const target = retimedZoom ? editOutputZoom(timelineClock, events, event, targetTime)
             : timelineClock.picture || seconds ? timelineClock.nearestAnchor(targetTime)
             : { frame: keyboardStep.frame + direction, retimeOffset: 0 };
@@ -833,7 +874,7 @@
 
     async function moveEvent(event, target, offset = 0) {
         if (!clock || pending) return;
-        const position = timelineClock.picture && isZoom(event)
+        const position = timelineClock.retimed && isZoom(event)
             ? editOutputZoom(timelineClock, events, event, timelineClock.position(target, offset))
             : { frame: shiftedFrame(event, target, clock.count, events), retimeOffset: offset };
         const next = { ...event, ...position, retimeOffset: position.retimeOffset || undefined };
@@ -859,7 +900,7 @@
             await pendingWrite;
             const current = markers.find((marker) => marker.id === id);
             if (!current || Object.entries(values).every(([key, value]) => current[key] === value)) return false;
-            if (values.frame !== undefined && (!clock || markers.some((marker) => marker.id !== id && marker.frame === values.frame))) return false;
+            if (values.frame !== undefined && (!clock || !markerInTrim({ frame: values.frame }) || markers.some((marker) => marker.id !== id && marker.frame === values.frame))) return false;
             const next = markers.map((marker) => marker === current ? { ...marker, ...values } : marker);
             return commitEdit({ kind: 'markers', expected: markers, markers: next });
         });
@@ -886,6 +927,20 @@
         return pendingWrite;
     }
 
+    function markerInTrim(marker) {
+        return !trimmed || !bounds || visibleAt(grid.toOutput(marker.frame), bounds);
+    }
+
+    async function changeTrim(side) {
+        await finishKeyboardStep();
+        await fieldWrites;
+        await pendingWrite;
+        if (pending || dialogOpen || !trimActions[side]) return;
+        preview?.pause();
+        const next = side === 'reset' ? emptyTrim : { ...trim, [side]: grid.fromOutput(cutFrame) };
+        await commitEdit({ kind: 'trim', expected: trim, trim: next });
+    }
+
     function commitChanges(changes) {
         if (changes.length) return commitEdit({ kind: 'events', changes });
     }
@@ -904,7 +959,7 @@
             const next = { ...event, ...values };
             if (values.frame !== undefined && values.frame !== event.frame && !Object.hasOwn(values, 'retimeOffset')) {
                 delete next.retimeOffset;
-                if (isZoom(event) && timelineClock.picture) Object.assign(next, editOutputZoom(timelineClock, events, event, timelineClock.position(values.frame)));
+                if (isZoom(event) && timelineClock.retimed) Object.assign(next, editOutputZoom(timelineClock, events, event, timelineClock.position(values.frame)));
             }
             if (values.point) next.point = { ...event.point, ...values.point };
             return commitEvent(event, next);
@@ -973,7 +1028,7 @@
             return;
         }
         if (type !== zoomType) return;
-        const outputLimits = timelineClock.picture && zoomOutputLimits(base, events, timelineClock.picture);
+        const outputLimits = timelineClock.retimed && zoomOutputLimits(base, events, timelineClock.picture);
         const insertion = outputLimits ? {
             previous: outputLimits.previous,
             available: outputLimits.end - outputLimits.start,
@@ -1226,15 +1281,15 @@
     </header>
 
     {#snippet eventsPane()}
-        <EventList {events} {selected} {clock} {text} {warnings} canAdd={Boolean(clock && raster && !pending)} {aiReady}
+        <EventList events={visibleEvents} {selected} {clock} {text} {warnings} canAdd={Boolean(clock && raster && !pending)} {aiReady}
             onAdd={addEvent} onSelect={selectEvent} onDeselect={deselect} />
     {/snippet}
     {#snippet previewPane()}
         <SourcePreview bind:this={preview} projectName={project.name} {clip} {media} {clock} {timelineClock}
             frame={previewAnchor.frame} retimeOffset={previewAnchor.retimeOffset} {text} {indexPending}
             {display} {raster} {platform} {shortcuts} selected={!movePreview && !keyboardPreview ? selected : null}
-            {events} {clickStyle} {clickAppearance} {showEffectsPreview} {onTogglePreview} {scaleControl} editing={Boolean(pending)}
-            {recordings} primaryLanguage={languages[0]} audioSettings={aiOptions?.audio} loadAudio={loadNarrationAudio}
+            {events} {visibleEvents} {clickStyle} {clickAppearance} {showEffectsPreview} {onTogglePreview} {scaleControl} editing={Boolean(pending)}
+            {recordings} holdForNarration={Boolean(trim.start && !trim.end)} primaryLanguage={languages[0]} audioSettings={aiOptions?.audio} loadAudio={loadNarrationAudio}
             loading={previewLoading} unavailable={previewUnavailable}
             onDuration={(duration) => mediaDuration = duration} onSeek={seek}
             onGeometry={(size) => display = size} onPoint={(point) => editFields(selected.id, { point })}
@@ -1295,7 +1350,7 @@
                 onNavigate={navigateEvent} onReveal={revealEvent} onRemove={removeEvent}>
                 {#key inspecting.id}
                     {#if isZoom(inspecting)}
-                        <ZoomInspector event={inspecting} {events} clock={timelineClock} {raster} {text}
+                        <ZoomInspector event={inspecting} {events} clock={timelineClock?.retimed ? timelineClock : clock} {raster} {text}
                             onEdit={(values) => editFields(inspecting.id, values)}
                             onScalePreview={(scale) => previewScale(inspecting.id, scale)} />
                     {:else}
@@ -1330,7 +1385,7 @@
     {#snippet timelinePane()}
         {#key media?.url}
             <SourceTimeline bind:this={timeline} {clip} {media} {display} clock={timelineClock} {frame} {retimeOffset} {text} {platform} {shortcuts}
-                {events} {markers} {snapping} {selected} {selectedMarker} warnings={timelineWarnings} {voiceoverDurations} busy={Boolean(pending)}
+                events={visibleEvents} markers={visibleMarkers} {trimActions} onTrim={changeTrim} {snapping} {selected} {selectedMarker} warnings={timelineWarnings} {voiceoverDurations} busy={Boolean(pending)}
                 onToggleMarker={() => changeMarkers()} onClearMarkers={() => changeMarkers(true)}
                 canScanScenes={Boolean(media && clock?.count > 1)} onScanScenes={scanSourceScenes}
                 {editorLayout} onTrackHeights={(changes) => onLayoutChange({ ...editorLayout, ...changes })}

@@ -62,6 +62,7 @@ function registerResolve(settings, isMainFrame, media, editorProject, ai) {
         if (isMainFrame(event)) media.close(token);
     });
     app.once('will-quit', () => bridge.close());
+    return timelines.sourceProperties;
 }
 
 module.exports = { registerResolve };
