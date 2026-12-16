@@ -30,7 +30,7 @@
     import SourceTimeline from './SourceTimeline.svelte';
     import ShortcutHelpDialog from './ShortcutHelpDialog.svelte';
     import EditorWorkspace from './EditorWorkspace.svelte';
-    import { compareEvents, eventDurationLabel, longestVoiceovers, neighboringEvents, rasterSize } from './event-layout.mjs';
+    import { compareEvents, eventDurationLabel, eventJumpAnchor, longestVoiceovers, neighboringEvents, rasterSize } from './event-layout.mjs';
     import { sourceClock, outputGrid, outputClock, framesForDuration, editOutputZoom } from './source-time.mjs';
     import { hasEditFocus, shortcutAction, shortcutTitle, shortcutAria, shortcutContextKey } from '../shortcuts.mjs';
     import timelineTrim from '../../src/timeline-trim.cjs';
@@ -196,8 +196,8 @@
     const inspection = $derived(selectedMarker ?? selected);
     const neighbors = $derived(neighboringEvents(visibleEvents, selected));
     const markerNeighbors = $derived(neighboringEvents(visibleMarkers, selectedMarker));
-    const canReveal = $derived(Boolean(inspection && timelineClock && inspection.frame < timelineClock.count
-        && timelineClock.position(frame, retimeOffset) !== timelineClock.eventPosition(inspection)));
+    const revealAnchor = $derived(eventJumpAnchor(inspection, timelineClock, frame, retimeOffset, voiceoverDurations.get(inspection?.id)));
+    const canReveal = $derived(Boolean(revealAnchor));
     let scaleDraft = $state.raw(null);
     let scaleControl = $derived(makeScaleControl(selected));
     let pendingWrite;
@@ -664,7 +664,9 @@
         if (action === 'previousEvent' || action === 'nextEvent' || action === 'revealEvent') {
             if (!inspection) return;
             event.preventDefault();
-            if (action === 'revealEvent') await revealEvent();
+            if (action === 'revealEvent') {
+                if (!event.repeat) await revealEvent();
+            }
             else await navigateEvent(action === 'previousEvent' ? 'previous' : 'next');
             return;
         }
@@ -804,7 +806,7 @@
 
     async function revealEvent() {
         await finishKeyboardStep();
-        if (canReveal) jumpToEvent(inspection);
+        if (revealAnchor) placePlayhead(revealAnchor.frame, true, revealAnchor.retimeOffset);
     }
 
     function jumpToEvent(event) {

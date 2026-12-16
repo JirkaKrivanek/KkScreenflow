@@ -20,7 +20,7 @@ import { draggedValue } from '../ui/project-editor/numeric-drag.mjs';
 import durableHistory from '../src/main/projects/edit-history.cjs';
 import { retainedBins, visibleRows, scrollAnchors } from '../ui/project-editor/media-tree.mjs';
 import { shortcutAction, shortcutLabel } from '../ui/shortcuts.mjs';
-import { eventDurationLabel, eventLanes, eventTracks, fitPicture, longestVoiceovers, markerBox, rasterSize, videoPoint } from '../ui/project-editor/event-layout.mjs';
+import { eventDurationLabel, eventJumpAnchor, eventLanes, eventTracks, fitPicture, longestVoiceovers, markerBox, rasterSize, videoPoint } from '../ui/project-editor/event-layout.mjs';
 import { voiceoverCues } from '../ui/project-editor/preview-audio.mjs';
 import { nearestBoundary, pickSnap, sourceSnapPoints } from '../ui/project-editor/timeline-snapping.mjs';
 
@@ -155,6 +155,46 @@ test('new speed changes preserve duration and short spans use compact timeline b
     const box = markerBox(position, span, 300, event.type);
     assert.ok(Math.abs(box.left - 93) < 1e-8);
     assert.ok(Math.abs(box.width - 15) < 1e-8);
+});
+
+test('playhead jumps to the nearer event boundary, then alternates', () => {
+    const source = sourceClock({ fps: 10, frames: 100 }, null, 10);
+    const zoom = { id: 'zoom', type: 'zoom', frame: 20, durationFrames: 20 };
+    const clock = outputClock(source, [zoom], 10);
+    const jump = (event, frame, duration) => eventJumpAnchor(event, clock, frame, 0, duration)?.frame;
+
+    assert.equal(jump(zoom, 5), 20);
+    assert.equal(jump(zoom, 30), 20);
+    assert.equal(jump(zoom, 37), 40);
+    assert.equal(jump(zoom, 70), 40);
+    assert.equal(jump(zoom, 20), 40);
+    assert.equal(jump(zoom, 40), 20);
+    assert.equal(jump({ type: 'click', frame: 20 }, 40), 20);
+    assert.equal(jump({ type: 'click', frame: 20 }, 20), undefined);
+    assert.equal(jump({ frame: 20 }, 40), 20);
+    assert.equal(jump({ type: 'voiceover', frame: 35 }, 40, 1.2), 35);
+    assert.equal(jump({ type: 'voiceover', frame: 35 }, 35, 1.2), 47);
+    assert.equal(jump({ type: 'voiceover', frame: 35 }, 35), undefined);
+    assert.equal(jump({ type: 'voiceover', frame: 95 }, 95, 1.2), 99);
+    assert.equal(jump({ type: 'voiceover', frame: 95 }, 99, 1.2), 95);
+    assert.equal(jump({ ...zoom, frame: 90, durationFrames: 10 }, 95), 90);
+});
+
+test('playhead boundary jumps use output timing for freezes, speed changes, and trimmed ranges', () => {
+    const source = sourceClock({ fps: 10, frames: 100 }, null, 10);
+    const freeze = { id: 'freeze', type: 'freeze', frame: 20, durationMs: 2000 };
+    const speed = { id: 'speed', type: 'slowdown', frame: 40, durationFrames: 10, speed: 50 };
+    const events = [freeze, speed];
+    const grid = outputGrid(source, events, 10);
+    const trim = { start: null, end: { frame: 20, retimeOffset: 16 } };
+    const clock = outputClock(source, events, 10);
+    const cropped = outputClock(source, events, 10, trim, grid);
+
+    assert.deepEqual(eventJumpAnchor(freeze, clock, 20, 15), { frame: 20, retimeOffset: 20 });
+    assert.deepEqual(eventJumpAnchor(freeze, clock, 20, 20), { frame: 20, retimeOffset: 0 });
+    assert.deepEqual(eventJumpAnchor(speed, clock, 46, 0), { frame: 50, retimeOffset: 0 });
+    assert.deepEqual(eventJumpAnchor(freeze, cropped, 20, 0), { frame: 20, retimeOffset: 15 });
+    assert.deepEqual(eventJumpAnchor(freeze, cropped, 20, 15), { frame: 20, retimeOffset: 0 });
 });
 
 test('editor output time lengthens the ruler and keeps independent click anchors in the same held frame', () => {

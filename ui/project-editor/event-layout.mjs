@@ -75,19 +75,42 @@ export function voiceoverSpan(duration, position, clock, width) {
     return Math.max(0, Math.min(duration / clock.duration, 1 - position) * width);
 }
 
+function eventEndTime(event, clock, start, voiceoverDuration) {
+    if (event.type === 'voiceover' && voiceoverDuration > 0) return Math.min(clock.duration, start + voiceoverDuration);
+    if (hasSourceRange(event) || (event.type === 'freeze' && clock.picture)) {
+        return clock.eventEnd?.(event) ?? clock.boundary(event.frame + sourceSpan(event));
+    }
+    return start;
+}
+
+export function eventJumpAnchor(event, clock, frame, retimeOffset, voiceoverDuration) {
+    if (!event || !clock || event.frame >= clock.count) return null;
+    const position = (anchor) => clock.position(anchor.frame, anchor.retimeOffset);
+    const current = clock.position(frame, retimeOffset);
+    const start = clock.eventPosition(event);
+    const first = clock.nearestAnchor(start);
+    const firstTime = position(first);
+    const end = Math.min(clock.duration, eventEndTime(event, clock, start, voiceoverDuration));
+    if (!(end > start)) return current === firstTime ? null : first;
+
+    const last = clock.nearestAnchor(end);
+    const lastTime = position(last);
+    if (current === firstTime) return firstTime === lastTime ? null : last;
+    if (current === lastTime) return first;
+    return Math.abs(current - start) <= Math.abs(current - end) + 1e-8 ? first : last;
+}
+
 export function eventLanes(events, clock, width, voiceoverDurations) {
     if (!clock || !width) return { markers: [], lanes: 1 };
     const sorted = events.filter((event) => event.frame < clock.count)
         .sort(compareEvents);
     const laneEnds = [];
     const markers = sorted.map((event) => {
-        const position = (clock.eventPosition?.(event) ?? clock.position(event.frame)) / clock.duration;
-        const frames = sourceSpan(event);
+        const start = clock.eventPosition?.(event) ?? clock.position(event.frame);
+        const position = start / clock.duration;
         const voiceoverDuration = event.type === 'voiceover' ? voiceoverDurations?.get(event.id) ?? 0 : 0;
-        const hasRange = hasSourceRange(event) || (event.type === 'freeze' && clock.picture);
-        const span = voiceoverDuration ? voiceoverSpan(voiceoverDuration, position, clock, width)
-            : hasRange ? Math.max(0, ((clock.eventEnd?.(event) ?? clock.boundary(event.frame + frames)) / clock.duration - position) * width)
-                : 0;
+        const end = eventEndTime(event, clock, start, voiceoverDuration);
+        const span = Math.max(0, (end / clock.duration - position) * width);
         const box = markerBox(position, span, width, event.type);
         let lane = laneEnds.findIndex((previous) => box.left - previous >= 3);
         if (lane === -1) lane = laneEnds.length;

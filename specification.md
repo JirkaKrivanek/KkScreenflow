@@ -90,7 +90,7 @@ Kolečko nebo svislé gesto nad levým popiskem **Záznam** mění výšku zázn
 
 Magnet je ve výchozím stavu vypnutý a jeho nastavení se pamatuje. Při tažení přichytává přehrávací hlavu a události ke značkám, k bodovým událostem a k začátkům i koncům viditelných rozsahů. U celého rozsahu může přitáhnout kterýkoli jeho konec. Přichycení má krátkou toleranci v obrazových bodech, zobrazuje svislou vodicí čáru a respektuje meze časové osy i pravidla událostí. Podržení S stav magnetu dočasně obrátí. V jeho dosahu má magnet přednost před zaokrouhlením Shiftem.
 
-Hlavička inspektoru vybrané události zobrazuje název události a vpravo akce v pořadí oko, koš a navigační šipky. Dělítka oddělují oko, koš a dvojici šipek. Oko přesune přehrávací hlavu na snímek události a je neaktivní, pokud na něm už stojí nebo snímek leží mimo klip. Koš odstraní událost jako jeden krok Zpět. Šipky vyberou předchozí nebo následující událost stejného typu a přesunou přehrávací hlavu na její snímek. Na začátku a konci skupiny zůstává příslušná šipka viditelná a je neaktivní.
+Hlavička inspektoru vybrané události zobrazuje název události a vpravo akce v pořadí oko, koš a navigační šipky. Dělítka oddělují oko, koš a dvojici šipek. Oko a klávesa E přesunou přehrávací hlavu na bodovou událost nebo značku. U události s délkou skočí na bližší okraj na výstupní časové ose a dál střídají začátek a konec. Při stejné vzdálenosti má přednost začátek. Konec mimo viditelný klip zastoupí poslední dostupný snímek. Koš odstraní událost jako jeden krok Zpět. Šipky vyberou předchozí nebo následující událost stejného typu a přesunou přehrávací hlavu na její snímek. Na začátku a konci skupiny zůstává příslušná šipka viditelná a je neaktivní.
 
 ### Klávesové zkratky
 
@@ -103,7 +103,7 @@ Hlavička inspektoru vybrané události zobrazuje název události a vpravo akce
 | Přehrát nebo pozastavit náhled | Mezerník | Mezerník | Editor |
 | První nebo poslední snímek | Home / End | Home / End | Editor |
 | Předchozí nebo následující událost stejného typu | ⌘← / ⌘→ | Ctrl+← / Ctrl+→ | Editor |
-| Přejít na snímek vybrané události | E | E | Editor |
+| Přejít na snímek nebo mezi okraji události | E | E | Editor |
 | Posun hlavy po snímcích | Svislé rolování | Svislé rolování | Obraz náhledu |
 | Posun hlavy po sekundách | Shift + rolování | Shift + rolování | Obraz náhledu |
 | Přiblížit časovou osu | I | I | Editor |

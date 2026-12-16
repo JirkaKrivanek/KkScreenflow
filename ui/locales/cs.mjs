@@ -118,7 +118,7 @@ export default {
                 lastFrame: 'Poslední snímek',
                 previousEvent: 'Předchozí událost stejného typu nebo značka',
                 nextEvent: 'Následující událost stejného typu nebo značka',
-                revealEvent: 'Přejít na snímek vybrané události nebo značky',
+                revealEvent: 'Přejít na snímek značky nebo přepínat mezi okraji vybrané události',
                 zoomIn: 'Přiblížit časovou osu',
                 zoomOut: 'Oddálit časovou osu',
                 zoomFit: 'Přizpůsobit osu klipu',

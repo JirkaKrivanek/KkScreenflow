@@ -20,7 +20,7 @@ Kk Screenflow helps you create multilingual video tutorials from a screen record
 
 Kk Screenflow is a **DaVinci Resolve Studio** plugin for turning screen recordings into video tutorials. Use it to time click highlights, zooms, and voiceovers, then build editable Resolve timelines in multiple languages from the same recording.
 
-**Version 0.42.2** · [Download as ZIP](https://github.com/JirkaKrivanek/KkScreenflow/archive/refs/heads/main.zip) · [Detailed specification (Czech)](specification.md)
+**Version 0.42.3** · [Download as ZIP](https://github.com/JirkaKrivanek/KkScreenflow/archive/refs/heads/main.zip) · [Detailed specification (Czech)](specification.md)
 
 Use the three controls next to the timeline magnet to trim everything before the playhead, reset both boundaries, or trim everything from the playhead onward. The visible timeline starts at zero. Cuts can land at event boundaries or in gaps between events, including gaps around recorded voiceovers. The source recording, hidden events, and markers remain in the project version, and each cut or reset supports Undo and Redo. Resolve timelines use the visible range in every output mode. A right trim also caps audio at that boundary. With only a left trim, a longer voiceover can still extend the final frame.
 
@@ -61,7 +61,7 @@ Select a **Speed change** event and enter **Playback speed (%)** from 1 to 1600.
 
 Deselect the current event to open the project inspector. Its icon tabs group the project name and Resolve output bin under **Project**, preferred AI voices under **Voices**, voice instructions and the project glossary under **Instructions**, and primary and additional project languages under **Languages**. Hover over an icon to see its label. Use the Left and Right Arrow keys to switch tabs when an icon has focus. Screenflow remembers the last selected tab across projects and when you reopen the plugin.
 
-Click an event in the event list or on the timeline to select it and open its inspector while keeping the playhead in place. Press **E** or click the eye in the inspector to jump to the selected event.
+Click an event in the event list or on the timeline to select it and open its inspector while keeping the playhead in place. Press **E** or click the eye in the inspector to jump to the selected event. For an event with a duration, the playhead jumps to its nearer boundary and then alternates between its start and end. If both boundaries are equally close, it jumps to the start first.
 
 The editor defaults are **Z** for Undo, **Shift+Z** for Redo, and **I**, **O**, and **F** to zoom in, zoom out, and fit the source timeline. **Shift+S** toggles snapping. Hold **S** to temporarily invert snapping while dragging. Use **⌘+←/→** on macOS or **Ctrl+←/→** on Windows to select the previous or next event of the same type.
 

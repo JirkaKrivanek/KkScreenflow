@@ -118,7 +118,7 @@ export default {
                 lastFrame: 'Last frame',
                 previousEvent: 'Previous event of the same type or marker',
                 nextEvent: 'Next event of the same type or marker',
-                revealEvent: 'Go to the selected event or marker frame',
+                revealEvent: 'Go to the marker frame or jump between the selected event’s boundaries',
                 zoomIn: 'Zoom in on the timeline',
                 zoomOut: 'Zoom out on the timeline',
                 zoomFit: 'Fit the timeline to the clip',
