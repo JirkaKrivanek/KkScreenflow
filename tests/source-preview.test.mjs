@@ -64,12 +64,23 @@ test('thumbnail layout keeps pixel spacing and retimes its source samples with z
 test('click effects follow source frames and distinguish single, double and long clicks', () => {
     const clock = sourceClock({ fps: 100 }, null, 2);
     const clicks = ['single', 'double', 'long'].map((variant) => ({ id: variant, variant, frame: 10, point: { x: 1, y: 1 } }));
-    const at = (frame) => clickPulsesAtFrame(clicks, clock, frame);
+    clicks[0].style = 'spark';
+    const at = (frame) => clickPulsesAtFrame(clicks, clock, frame, 0, 'ring');
     assert.deepEqual(at(9), []);
     assert.deepEqual(at(10).map(({ id, progress }) => [id, progress]), [['single/0', 0], ['double/0', 0], ['long/0', 0]]);
-    assert.deepEqual(at(35).map(({ id }) => id), ['single/0', 'double/0', 'double/0.18', 'long/0']);
-    assert.deepEqual(at(80).map(({ id, long }) => [id, long]), [['long/0', true]]);
+    assert.deepEqual(at(35).map(({ id }) => id), ['single/0', 'double/0', 'double/0.19', 'long/0']);
+    assert.deepEqual(at(90).map(({ id }) => id), ['long/0']);
+    assert.ok(at(20)[0].layers.some(({ name }) => name === 'Diamond'));
+    assert.ok(at(20)[1].layers.some(({ name }) => name === 'Ring'));
     assert.deepEqual(at(100), []);
+});
+
+test('click preview combines each appearance override with the project settings', () => {
+    const clock = sourceClock({ fps: 30 }, null, 2);
+    const click = { id: 'preview', variant: 'single', frame: 2, point: { x: 10, y: 10 }, appearance: { alpha: 35 } };
+    const [pulse] = clickPulsesAtFrame([click], clock, 5, 0, 'expand', { size: 150, color: '#FF8040', softEdge: .01 });
+    assert.deepEqual(pulse.appearance, { size: 150, color: '#FF8040', alpha: 35, softEdge: .01 });
+    assert.deepEqual(pulse.layers.at(-1).color, [255, 128, 64]);
 });
 
 test('serves byte ranges for an authorized clip and revokes its preview URL', async (t) => {

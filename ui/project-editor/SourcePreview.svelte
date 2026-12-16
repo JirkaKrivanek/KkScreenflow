@@ -14,7 +14,7 @@
 
     let {
         clip, media, clock, frame, loading, unavailable, indexPending, text, onDuration, onSeek, onPlaybackFrame,
-        raster, display, selected, editing, onGeometry, onPoint, events, showEffectsPreview, onTogglePreview, scaleControl, projectName,
+        raster, display, selected, editing, onGeometry, onPoint, events, clickStyle, clickAppearance, showEffectsPreview, onTogglePreview, scaleControl, projectName,
         shortcuts, platform, recordings, primaryLanguage, audioSettings, loadAudio, timelineClock, retimeOffset = 0,
     } = $props();
     let video = $state();
@@ -32,8 +32,9 @@
         ? { to: { ...selected, scale: scaleControl.preview } }
         : zoomAtFrame(events, timelineClock, frame, retimeOffset));
     let transform = $derived(showEffectsPreview ? zoomTransform(picture, raster, zoomView) : null);
+    let reduceMotion = $state(false);
     let clicks = $derived(events.filter((event) => event.type === 'click'));
-    let clickPulses = $derived(showEffectsPreview && playing ? clickPulsesAtFrame(clicks, timelineClock, frame, retimeOffset) : []);
+    let clickPulses = $derived(showEffectsPreview && playing ? clickPulsesAtFrame(clicks, timelineClock, frame, retimeOffset, clickStyle, clickAppearance, reduceMotion) : []);
     const audio = createPreviewAudio((id, language) => loadAudio(id, language));
     const cues = $derived(showEffectsPreview ? voiceoverCues(events, recordings, primaryLanguage, timelineClock) : []);
 
@@ -55,6 +56,10 @@
     }
 
     onMount(() => {
+        const motionPreference = window.matchMedia('(prefers-reduced-motion: reduce)');
+        const updateMotion = () => reduceMotion = motionPreference.matches;
+        updateMotion();
+        motionPreference.addEventListener('change', updateMotion);
         let resizeFrame;
         const observer = new ResizeObserver(() => {
             cancelAnimationFrame(resizeFrame);
@@ -68,6 +73,7 @@
         return () => {
             pause();
             observer.disconnect();
+            motionPreference.removeEventListener('change', updateMotion);
             canvas.removeEventListener('wheel', scrubWheel);
             cancelAnimationFrame(resizeFrame);
             audio.clear();

@@ -44,6 +44,9 @@
         <circle cx="12" cy="12" r="9" />
         <ellipse cx="12" cy="12" rx="4" ry="9" />
         <path d="M3 12h18" />
+    {:else if type === 'tap'}
+        <circle cx="12" cy="12" r="3" />
+        <path d="M12 2v3m0 14v3M2 12h3m14 0h3" />
     {:else if type === 'music'}
         <path d="M9 17V6l11-3v11M9 9l11-3" />
         <ellipse cx="6" cy="17.5" rx="3" ry="2.5" />

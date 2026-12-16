@@ -5,17 +5,18 @@
     import { shortcutTitle, shortcutAria } from '../shortcuts.mjs';
 
     let { event, title, duration, removeLabel, previousLabel, nextLabel, neighbors, text, busy, canReveal, platform, shortcuts,
-        onNavigate, onReveal, onRemove, children } = $props();
+        onNavigate, onReveal, onRemove, children, toolbar, section } = $props();
     let content = $state();
     const eventId = $derived(event.id);
 
     $effect(() => {
         void eventId;
+        void section;
         if (content) content.scrollTop = 0;
     });
 </script>
 
-<EditorPanel title={title ?? eventLabel(event, text)} wrapHeader={Boolean(duration)} scroll bind:content>
+<EditorPanel title={title ?? eventLabel(event, text)} wrapHeader={Boolean(duration)} scroll {toolbar} bind:content>
     {#snippet titleAddon()}
         {#if duration}<span class="duration-pill" title={text.eventDuration(duration)}>{duration}</span>{/if}
     {/snippet}

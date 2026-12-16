@@ -1,3 +1,5 @@
+const { resolveClickAppearance } = require('../../click-appearance.cjs');
+const { resolveClickStyle } = require('../../click-event.cjs');
 const { ResolveError } = require('./bridge.cjs');
 const { outputNames } = require('../../timeline-output.cjs');
 const { normalizeDeviceFrame } = require('../../device-frame.cjs');
@@ -37,7 +39,10 @@ function planTimelines(data, recordings, properties, base, mode, starts) {
     // Once retimed, durationFrames is already expressed in output frames.
     const retimed = data.events.some(({ type }) => type === 'freeze' || type === 'slowdown');
     const effects = data.events.filter(({ type }) => type === 'zoom' || type === 'click').map((event) => {
-        if (!starts?.length || retimed || event.type !== 'zoom') return event;
+        if (event.type === 'click') {
+            return { ...event, style: resolveClickStyle(event, data.clickStyle), appearance: resolveClickAppearance(event, data.clickAppearance) };
+        }
+        if (!starts?.length || retimed) return event;
         const end = event.frame + event.durationFrames;
         if (end > starts.length) throw new ResolveError('timeline-event-outside-source');
         return { ...event, durationFrames: Math.max(1, picture.toOutput(end) - picture.toOutput(event.frame)) };

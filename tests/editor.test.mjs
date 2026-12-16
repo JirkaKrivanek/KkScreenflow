@@ -34,7 +34,8 @@ test('allows an approved source change, keeps existing events, and rejects stale
 
     const source = { poolId: 'pool', id: 'clip', name: 'Capture.mov' };
     assert.deepEqual(await editor.loadEditor(directory, 'v1'), {
-        source: null, hasEvents: true, events: [], markers: [], languages: ['en', 'cs'],
+        source: null, hasEvents: true, events: [], markers: [], languages: ['en', 'cs'], clickStyle: 'expand',
+        clickAppearance: { size: 100, color: '#C0C0C0', alpha: 80, softEdge: 0 },
         frame: deviceFrames.normalizeDeviceFrame(),
         music: projectMusic.normalizeProjectMusic(),
         output: projectOutput.normalizeProjectOutput(),

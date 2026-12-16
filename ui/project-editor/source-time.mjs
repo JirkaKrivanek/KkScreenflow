@@ -35,7 +35,7 @@ export function sourceClock(media, index, mediaDuration) {
     }
 
     return {
-        duration, count, indexed: Boolean(starts), clampFrame,
+        duration, count, fps, indexed: Boolean(starts), clampFrame,
         starts: starts?.length === count ? starts : starts?.slice(0, count),
         gridCount: media.frames || count,
         position: (frame) => timestamp(frame) - start,
@@ -59,7 +59,7 @@ export function outputClock(source, events, rate) {
         && frame < source.count && (durationFrames === undefined || frame + durationFrames <= source.count));
     const picture = changes.length && Number.isFinite(fps) && fps > 0 ? retime.indexedPicturePlan(changes, source.starts ? source.gridCount : source.count, fps, source.starts) : null;
     if (!picture || picture.error) {
-        return { ...source, retimeError: picture?.error,
+        return { ...source, fps: Number.isFinite(fps) && fps > 0 ? fps : source.fps, retimeError: picture?.error,
             anchorAt: (time) => ({ frame: source.frameAt(time), retimeOffset: 0 }),
             nearestAnchor: (time) => ({ frame: source.nearestFrame(time), retimeOffset: 0 }),
             eventPosition: (event) => source.position(event.frame),

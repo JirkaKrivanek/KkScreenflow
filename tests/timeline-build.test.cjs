@@ -318,10 +318,10 @@ test('retiming maps markers and voiceovers across a hold and slowdown, and Fusio
     assert.equal(plan.tracks[0].lanes[0][0].start, 66);
     const settings = effectSettings(plan, plan.picture.segments[0], { width: 1920, height: 1080 });
     assert.match(settings, /ZoomCenter = XYPath/u);
-    assert.match(settings, /Click2RingMask = EllipseMask/u);
-    assert.match(settings, /Click2RingMask = EllipseMask[^\n]*Width = Input \{ SourceOp = "Click2RingDiameter", Source = "Value" \}, Height = Input \{ SourceOp = "Click2RingDiameter", Source = "Value" \}/u);
-    assert.match(settings, /Click1EchoOpacity = BezierSpline/u);
-    assert.match(settings, /Click2Core = Merge/u);
+    assert.match(settings, /Click2DiskMask = EllipseMask/u);
+    assert.match(settings, /Click2DiskMask = EllipseMask[^\n]*Width = Input \{ SourceOp = "Click2DiskDiameter", Source = "Value" \}, Height = Input \{ SourceOp = "Click2DiskDiameter", Source = "Value" \}/u);
+    assert.match(settings, /Click1DiskEdgeOpacity = BezierSpline/u);
+    assert.match(settings, /Click2Disk = Merge/u);
     assert.match(settings, /MediaSource = Input \{ Value = FuID \{ "Timeline"/u);
     assert.match(settings, /MediaOut1 = MediaOut/u);
 });
@@ -331,9 +331,52 @@ test('exported long click preserves its hold and horizontal and vertical size ev
         { type: 'click', frame: 2, variant: 'long', point: { x: 540, y: 960 } },
     ], markers: [] }, [], video, 'Demo', 'separate');
     const settings = effectSettings(plan, plan.picture.segments[0], { width: 1080, height: 1920 });
-    assert.match(settings, /Click1RingDiameter = BezierSpline[^\n]*\[2\] = \{ 0\.027,[^\n]*\[12\] = \{ 0\.027,[^\n]*\[25\] = \{ 0\.113,/u);
-    assert.match(settings, /Click1RingMask = EllipseMask[^\n]*Width = Input \{ SourceOp = "Click1RingDiameter"[^\n]*Height = Input \{ SourceOp = "Click1RingDiameter"/u);
-    assert.doesNotMatch(settings, /Click2Core = Merge/u);
+    const diameter = settings.split('\n').find((line) => line.startsWith('Click1DiskDiameter ='));
+    const key = (frame) => Number(diameter.match(new RegExp(`\\[${frame}\\] = \\{ ([0-9.]+),`))?.[1]);
+    assert.ok(key(4) > key(2));
+    assert.equal(key(4), key(12));
+    assert.ok(key(13) > key(12));
+    assert.match(settings, /Click1DiskMask = EllipseMask[^\n]*Width = Input \{ SourceOp = "Click1DiskDiameter"[^\n]*Height = Input \{ SourceOp = "Click1DiskDiameter"/u);
+    assert.doesNotMatch(settings, /Click2Disk = Merge/u);
+});
+
+test('export resolves the project click style and generates all five native Fusion graphs', () => {
+    const styles = [undefined, 'pulse', 'ring', 'spark', 'burst', 'expand'];
+    const events = styles.map((style, index) => ({
+        type: 'click', variant: 'single', frame: 2 + index * 20, point: { x: 700, y: 300 }, style,
+    }));
+    const [plan] = planTimelines({ languages: ['en'], events, markers: [], clickStyle: 'ring' },
+        [], video, 'Styles', 'separate');
+    assert.deepEqual(plan.effects.map(({ style }) => style), ['ring', ...styles.slice(1)]);
+    const settings = effectSettings(plan, plan.picture.segments[0], { width: 1920, height: 1080 });
+    for (const [index, node, type] of [
+        [1, 'RingHole', 'EllipseMask'], [2, 'CoreMask', 'EllipseMask'], [3, 'RingHole', 'EllipseMask'],
+        [4, 'DiamondMask', 'RectangleMask'], [4, 'Ray1Center', 'XYPath'], [5, 'Drop7Mask', 'EllipseMask'],
+        [6, 'DiskMask', 'EllipseMask'],
+    ]) assert.ok(settings.includes(`Click${index}${node} = ${type}`));
+    assert.match(settings, /Click3RingHole = EllipseMask[^\n]*FuID \{ "Subtract" \}/u);
+    assert.doesNotMatch(settings, /Click6CoreMask/u);
+});
+
+test('click appearance scales the masks and applies opacity after compositing both pulses', () => {
+    const clickAppearance = { size: 200, color: '#0040FF', alpha: 35, softEdge: .02 };
+    const click = { type: 'click', variant: 'double', style: 'ring', frame: 2, point: { x: 700, y: 300 } };
+    const events = [click, { ...click, frame: 30, variant: 'single', appearance: { size: 10, alpha: 0 } }];
+    const [plan] = planTimelines({ languages: ['en'], events, markers: [], clickAppearance },
+        [], video, 'Appearance', 'separate');
+    assert.deepEqual(plan.effects.map(({ appearance }) => appearance),
+        [clickAppearance, { ...clickAppearance, size: 10, alpha: 0 }]);
+    const settings = effectSettings(plan, plan.picture.segments[0], { width: 1920, height: 1080 });
+    const readNode = (name) => settings.split('\n').find((line) => line.startsWith(`${name} = `));
+    const diameter = (name, frame) => Number(readNode(name).split(`[${frame}] = { `)[1].split(',')[0]);
+    assert.ok(Math.abs(diameter('Click1RingDiameter', 2) / diameter('Click3RingDiameter', 30) - 20) < .001);
+    for (const mask of ['Click1RingMask', 'Click1RingHole']) {
+        assert.match(readNode(mask), /SoftEdge = Input \{ Value = 0\.02 \}/u);
+    }
+    assert.match(readNode('Click1RingColor'), /TopLeftRed = Input \{ Value = 0 \}.*TopLeftGreen = Input \{ Value = 0\.2509804 \}.*TopLeftBlue = Input \{ Value = 1 \}/u);
+    assert.match(readNode('Click2RingEdge'), /Background = Input \{ SourceOp = "Click1Ring"/u);
+    assert.match(readNode('ClickEvent1'), /Foreground = Input \{ SourceOp = "Click2Ring".*Blend = Input \{ Value = 0\.35 \}/u);
+    assert.match(readNode('ClickEvent2'), /Blend = Input \{ Value = 0 \}/u);
 });
 
 test('removed languages never require WAVs and cached audio remains usable after the preferred voice is removed', async (t) => {
@@ -407,7 +450,7 @@ test('clicks and narration inside a freeze start at their saved output offset', 
     const hold = plan.picture.segments.find(({ speed }) => speed === 0);
     assert.deepEqual([hold.start, hold.end], [10, 70]);
     const settings = effectSettings(plan, hold, { width: 1920, height: 1080 });
-    assert.match(settings, /Click1RingOpacity = BezierSpline[^\n]*\[29\] = \{ 0,[^\n]*\[30\] = \{ 0\.94/u);
+    assert.match(settings, /Click1DiskOpacity = BezierSpline[^\n]*\[29\] = \{ 0,[^\n]*\[30\] = \{ 0\.1487109/u);
 });
 
 test('a stale WAV is described per language and only skipped after the same issues are explicitly approved', async (t) => {
@@ -447,10 +490,10 @@ test('variable-rate screen capture aligns Fusion masks, clicks, holds, zooms and
         assert.equal(plan.picture.toOutput(anchor.frame, anchor.retimeOffset), frame);
     }
     const [first, hold, last] = plan.picture.segments.map(s => effectSettings(plan, s, { width: 2752, height: 2064 }));
-    assert.match(first, /Click1CoreOpacity = BezierSpline[^\n]*\[1\] = \{ 1,/u);
-    assert.match(hold, /Click2CoreOpacity = BezierSpline[^\n]*\[8\] = \{ 1,/u);
-    assert.match(last, /Click1CoreOpacity = BezierSpline[^\n]*\[-2\] = \{ 1,/u);
-    assert.match(last, /Click2CoreOpacity = BezierSpline[^\n]*\[5\] = \{ 1,/u);
+    assert.match(first, /Click1DiskOpacity = BezierSpline[^\n]*\[1\] = \{ 0\.1487109,/u);
+    assert.match(hold, /Click2DiskOpacity = BezierSpline[^\n]*\[8\] = \{ 0\.1487109,/u);
+    assert.match(last, /Click1DiskOpacity = BezierSpline[^\n]*\[-2\] = \{ 0\.1487109,/u);
+    assert.match(last, /Click2DiskOpacity = BezierSpline[^\n]*\[5\] = \{ 0\.1487109,/u);
     assert.match(hold, /MaskWidth = Input \{ Value = 2752 \}, MaskHeight = Input \{ Value = 2064 \}/u);
     assert.match(hold, /Background \{ Inputs = \{ UseFrameFormatSettings = Input \{ Value = 0 \}, Width = Input \{ Value = 2752 \}, Height = Input \{ Value = 2064 \}/u);
     assert.match(hold, /Center = Input \{ Value = \{ 0.0870276, 0.9299903 \}/u);

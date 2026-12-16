@@ -6,7 +6,7 @@ const { readVersion } = require('./versions.cjs');
 const { readProjectLanguages } = require('../../project-languages.cjs');
 const { applyGlossaryEdit, narrationChanges } = require('./narration-text.cjs');
 const { applySourceEdit, applyEventEdit, applyVoicesEdit, applyInstructionsEdit, applyLanguagesEdit, applyMarkersEdit,
-    applyOutputBinEdit, applyDeviceFrameEdit, applyMusicEdit, applyOutputEdit, editorData } = require('./editor.cjs');
+    applyOutputBinEdit, applyDeviceFrameEdit, applyMusicEdit, applyOutputEdit, applyClickStyleEdit, applyClickAppearanceEdit, editorData } = require('./editor.cjs');
 
 const historyLimit = 1000;
 
@@ -58,6 +58,8 @@ function reverseEdit(edit) {
     if (edit?.kind === 'output-bin') return { ...edit, bin: edit.expected, expected: edit.bin };
     if (edit?.kind === 'device-frame') return { ...edit, frame: edit.expected, expected: edit.frame };
     if (edit?.kind === 'music') return { ...edit, music: edit.expected, expected: edit.music };
+    if (edit?.kind === 'click-style') return { ...edit, clickStyle: edit.expected, expected: edit.clickStyle };
+    if (edit?.kind === 'click-appearance') return { ...edit, clickAppearance: edit.expected, expected: edit.clickAppearance };
     if (edit?.kind === 'output') return { ...edit, output: edit.expected, expected: edit.output };
     throw new ProjectError('project-operation-failed');
 }
@@ -87,6 +89,8 @@ async function editProject(directory, id, versionId, action, edit) {
     else if (edit?.kind === 'output-bin') applied = applyOutputBinEdit(version, edit);
     else if (edit?.kind === 'device-frame') applied = applyDeviceFrameEdit(version, edit);
     else if (edit?.kind === 'music') applied = applyMusicEdit(version, edit);
+    else if (edit?.kind === 'click-style') applied = applyClickStyleEdit(version, edit);
+    else if (edit?.kind === 'click-appearance') applied = applyClickAppearanceEdit(version, edit);
     else if (edit?.kind === 'output') applied = applyOutputEdit(version, edit);
     else if (edit?.kind === 'narration-texts' && action === 'commit') {
         applied = applyEventEdit(version, narrationChanges(edit, readProjectLanguages(version.data.settings?.languages)));

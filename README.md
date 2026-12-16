@@ -20,7 +20,7 @@ Kk Screenflow helps you create multilingual video tutorials from a screen record
 
 Kk Screenflow is a **DaVinci Resolve Studio** plugin for turning screen recordings into video tutorials. Use it to time click highlights, zooms, and voiceovers, then build editable Resolve timelines in multiple languages from the same recording.
 
-**Version 0.37.0** · [Download as ZIP](https://github.com/JirkaKrivanek/KkScreenflow/archive/refs/heads/main.zip) · [Detailed specification (Czech)](specification.md)
+**Version 0.39.0** · [Download as ZIP](https://github.com/JirkaKrivanek/KkScreenflow/archive/refs/heads/main.zip) · [Detailed specification (Czech)](specification.md)
 
 For variable-frame-rate recordings, exports use source video timestamps when available. Click highlights are rendered at the source resolution before zooming. Rebuild any existing timelines to apply these fixes.
 
@@ -36,6 +36,14 @@ For variable-frame-rate recordings, exports use source video timestamps when ava
 | Windows | `%PROGRAMDATA%\Blackmagic Design\DaVinci Resolve\Support\Workflow Integration Plugins\com.kkscreenflow.resolve` |
 
 Media Pool access requires `WorkflowIntegration.node`. The plugin looks for it next to `main.js` and in `Developer/Workflow Integrations/Examples/SamplePlugin/` within the Resolve Studio installation. Use the module that matches your Resolve version and system architecture.
+
+## Click styles
+
+In the project inspector, open **Interactions** and set **Default click style**. Existing and new projects start with **6 · Expand** until a default is saved. Choose from **1 · Pulse**, **2 · Thick ring**, **3 · Spark**, **5 · Burst**, and **6 · Expand**.
+
+The same tab sets **Size** (10–200%, default 100%), **Color** (silver, `#C0C0C0`), **Opacity** (0–100%, default 80%), and **Soft Edge** (0–0.2, default 0). Soft Edge feathers the Fusion mask contours. The double-check button clears individual overrides in one undoable edit so all clicks on the source timeline follow the project settings.
+
+Select a single, double, or long click and open its **Click effect** tab to set individual overrides. Any setting without an override follows the project. **Use project settings** clears the selected click's overrides. The editor preview shows the chosen appearance. When you build a timeline, Resolve generates editable Fusion nodes with the opacity applied to the entire effect.
 
 ## Create your first tutorial
 

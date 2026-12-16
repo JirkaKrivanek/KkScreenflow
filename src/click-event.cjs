@@ -1,4 +1,12 @@
+const { readClickAppearance, sameClickAppearance } = require('./click-appearance.cjs');
+
 const clickVariants = ['single', 'double', 'long'];
+const clickStyles = Object.freeze(['pulse', 'ring', 'spark', 'burst', 'expand']);
+const defaultClickStyle = 'expand';
+
+const isClickStyle = (value) => clickStyles.includes(value);
+const normalizeClickStyle = (value) => isClickStyle(value) ? value : defaultClickStyle;
+const resolveClickStyle = (event, projectStyle) => event.style ?? normalizeClickStyle(projectStyle);
 
 function isEventId(id) {
     return typeof id === 'string' && /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/iu.test(id);
@@ -6,15 +14,20 @@ function isEventId(id) {
 
 function readClickEvent(value) {
     if (!value || value.type !== 'click' || !isEventId(value.id) || !clickVariants.includes(value.variant)) return null;
-    const { frame, point } = value;
+    const { frame, point, style } = value;
+    const appearance = readClickAppearance(value.appearance);
+    if (!appearance && value.appearance !== undefined) return null;
+    if (style !== undefined && !isClickStyle(style)) return null;
     if (![frame, point?.x, point?.y].every((part) => Number.isSafeInteger(part) && part >= 0)) return null;
-    return { id: value.id, type: 'click', variant: value.variant, frame, point: { x: point.x, y: point.y } };
+    return { id: value.id, type: 'click', variant: value.variant, frame, point: { x: point.x, y: point.y },
+        ...(style === undefined ? {} : { style }),
+        ...(appearance && Object.keys(appearance).length ? { appearance } : {}) };
 }
 
 function sameClickEvent(left, right) {
     if (!left || !right) return left === right;
-    return left.id === right.id && left.variant === right.variant && left.frame === right.frame
-        && left.point.x === right.point.x && left.point.y === right.point.y;
+    return left.id === right.id && left.variant === right.variant && left.style === right.style && left.frame === right.frame
+        && sameClickAppearance(left.appearance, right.appearance) && left.point.x === right.point.x && left.point.y === right.point.y;
 }
 
-module.exports = { clickVariants, isEventId, readClickEvent, sameClickEvent };
+module.exports = { clickVariants, clickStyles, isClickStyle, normalizeClickStyle, resolveClickStyle, isEventId, readClickEvent, sameClickEvent };

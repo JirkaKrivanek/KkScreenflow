@@ -67,9 +67,9 @@ test('source clicks share the screen transform, and zoom centers the framed targ
         { type: 'zoom', frame: 10, durationFrames: 8, point, scale: 100 },
     ];
     const settings = composition(portrait, frame, events);
-    assert.match(node(settings, 'Click1CoreMask'), /Center = Input \{ Value = \{ 0\.0005208, 0\.0003472 \}/u);
+    assert.match(node(settings, 'Click1DiskMask'), /Center = Input \{ Value = \{ 0\.0005208, 0\.0003472 \}/u);
     for (const [name, source] of [
-        ['Screen', 'Click1Core'], ['Display', 'Screen'], ['Housing', 'Display'], ['Device', 'Housing'],
+        ['ClickEvent1', 'Click1Disk'], ['Screen', 'ClickEvent1'], ['Display', 'Screen'], ['Housing', 'Display'], ['Device', 'Housing'],
         ['Zoom', 'Device'], ['MediaOut1', 'Zoom'],
     ]) assert.ok(node(settings, name).includes(`SourceOp = "${source}"`));
     const key = (axis, time) => parseFloat(node(settings, 'Zoom_' + axis).split(`[${time}] = { `)[1]);
@@ -84,7 +84,7 @@ test('missing and disabled frames preserve unframed exports', () => {
     const events = [{ type: 'click', variant: 'single', frame: 2, point: { x: 700, y: 260 } }];
     const original = composition(landscape, undefined, events);
     assert.equal(composition(landscape, { ...frame, enabled: false }, events, landscape), original);
-    assert.match(node(original, 'MediaOut1'), /SourceOp = "Click1Core"/u);
+    assert.match(node(original, 'MediaOut1'), /SourceOp = "ClickEvent1"/u);
 });
 
 test('a reduced recording scales the frame and click highlights before the animated zoom', () => {
@@ -104,7 +104,7 @@ test('a reduced recording scales the frame and click highlights before the anima
             close(control(node(settings, 'Screen'), 'Size'), screenScale);
             close(control(node(settings, 'DeviceMask'), 'Width'), .8);
         } else {
-            assert.match(node(settings, 'ContentScale'), /SourceOp = "Click1Core"/u);
+            assert.match(node(settings, 'ContentScale'), /SourceOp = "ClickEvent1"/u);
         }
         assert.ok(node(settings, 'Zoom').includes(`SourceOp = "${enabled ? 'Device' : 'ContentScale'}"`));
         const key = (axis, time) => parseFloat(node(settings, 'Zoom_' + axis).split(`[${time}] = { `)[1]);

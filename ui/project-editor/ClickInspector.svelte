@@ -4,20 +4,20 @@
     import EventPointFields from './EventPointFields.svelte';
     const { clickVariants } = clickEventModel;
 
-    let { event, clock, raster, text, onEdit } = $props();
+    let { event, clock, raster, text, disabled, onEdit } = $props();
 </script>
 
 <div class="form">
     <label>
         <span>{text.clickType}</span>
-        <select value={event.variant}
+        <select value={event.variant} {disabled}
             onchange={(change) => onEdit({ variant: change.currentTarget.value })}>
             {#each clickVariants as variant (variant)}
                 <option value={variant}>{text.clickVariants[variant]}</option>
             {/each}
         </select>
     </label>
-    <EventNumber label={text.sourceFrame} min={1} max={clock?.count} value={event.frame + 1} disabled={!clock}
+    <EventNumber label={text.sourceFrame} min={1} max={clock?.count} value={event.frame + 1} disabled={disabled || !clock}
         onChange={(value) => onEdit({ frame: value - 1 })} />
     <EventPointFields point={event.point} {raster} onEdit={(point) => onEdit({ point })} />
     {#if clock && event.frame >= clock.count}

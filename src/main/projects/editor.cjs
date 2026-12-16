@@ -1,7 +1,8 @@
 const path = require('node:path');
 const { ProjectError, isRecord, replaceManifest } = require('./files.cjs');
 const { readVersion } = require('./versions.cjs');
-const { isEventId } = require('../../click-event.cjs');
+const { isEventId, isClickStyle, normalizeClickStyle } = require('../../click-event.cjs');
+const { normalizeClickAppearance, readClickAppearance } = require('../../click-appearance.cjs');
 const { readEvent, sameEvent, validateZoomSequence } = require('../../project-event.cjs');
 const { upgradeStoredZoom } = require('../../zoom-event.cjs');
 const { readPreferredVoices } = require('../../project-voices.cjs');
@@ -52,6 +53,8 @@ function editorData(record) {
         events: editorEvents,
         markers,
         languages,
+        clickStyle: normalizeClickStyle(record.data.settings?.clickStyle),
+        clickAppearance: normalizeClickAppearance(record.data.settings?.clickAppearance),
         frame: normalizeDeviceFrame(record.data.settings?.frame),
         music: normalizeProjectMusic(record.data.settings?.music),
         output: normalizeProjectOutput(record.data.settings?.output),
@@ -80,6 +83,25 @@ function applyDeviceFrameEdit(record, { expected, frame }) {
     if (!isDeepStrictEqual(current, base)) throw new ProjectError('device-frame-conflict');
     record.data.settings = { ...record.data.settings, frame: next };
     return { kind: 'device-frame', expected: current, frame: next };
+}
+
+function applyClickStyleEdit(record, { expected, clickStyle }) {
+    const current = normalizeClickStyle(record.data.settings?.clickStyle);
+    if (!isClickStyle(expected) || !isClickStyle(clickStyle)) throw new ProjectError('invalid-click-style');
+    if (current !== expected) throw new ProjectError('click-style-conflict');
+    record.data.settings = { ...record.data.settings, clickStyle };
+    return { kind: 'click-style', expected: current, clickStyle };
+}
+
+function applyClickAppearanceEdit(record, { expected, clickAppearance }) {
+    const current = normalizeClickAppearance(record.data.settings?.clickAppearance);
+    const baseline = readClickAppearance(expected);
+    const next = readClickAppearance(clickAppearance);
+    if (!baseline || !next) throw new ProjectError('invalid-click-appearance');
+    if (!isDeepStrictEqual(current, normalizeClickAppearance(baseline))) throw new ProjectError('click-appearance-conflict');
+    const appearance = normalizeClickAppearance(next);
+    record.data.settings = { ...record.data.settings, clickAppearance: appearance };
+    return { kind: 'click-appearance', expected: current, clickAppearance: appearance };
 }
 
 function applyMusicEdit(record, { expected, music }) {
@@ -215,6 +237,10 @@ function applyEventChange(events, edit, source) {
     } else if (next) {
         events[index] = { ...events[index], ...next };
         if (!Object.hasOwn(next, 'retimeOffset')) delete events[index].retimeOffset;
+        if (next.type === 'click') {
+            if (!Object.hasOwn(next, 'style')) delete events[index].style;
+            if (!Object.hasOwn(next, 'appearance')) delete events[index].appearance;
+        }
         if (next.type === 'voiceover') {
             for (const field of ['voice', 'instructionId', 'customInstructions', 'translations']) {
                 if (!Object.hasOwn(next, field)) delete events[index][field];
@@ -227,4 +253,4 @@ function applyEventChange(events, edit, source) {
 }
 
 module.exports = { editorData, loadEditor, saveSourceClip, saveEvent, applySourceEdit, applyEventEdit, applyVoicesEdit,
-    applyInstructionsEdit, applyLanguagesEdit, applyMarkersEdit, applyOutputBinEdit, applyDeviceFrameEdit, applyMusicEdit, applyOutputEdit };
+    applyInstructionsEdit, applyLanguagesEdit, applyMarkersEdit, applyOutputBinEdit, applyDeviceFrameEdit, applyMusicEdit, applyOutputEdit, applyClickStyleEdit, applyClickAppearanceEdit };

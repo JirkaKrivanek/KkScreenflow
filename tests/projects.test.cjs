@@ -122,3 +122,64 @@ test('recent projects persist, update their order and keep a single entry per pr
     assert.equal((await openProject(first.directory)).id, first.id);
     assert.deepEqual(rememberProject(reopened, first).map(({ id }) => id), [first.id, second.id]);
 });
+
+test('click styles persist with inherited defaults and event overrides through undo and redo', async (t) => {
+    const root = await temporaryDirectory(t);
+    const { directory, id } = await createProject(root, 'Click styles', 'First version');
+    const read = () => readEditor(directory, id, 'v1');
+    const apply = (action, edit) => editProject(directory, id, 'v1', action, edit);
+    const commit = (kind, edit) => apply('commit', { kind, ...edit });
+    assert.equal((await read()).clickStyle, 'expand');
+    await assert.rejects(commit('click-style', { expected: 'expand', clickStyle: 'stamp' }), { code: 'invalid-click-style' });
+    await commit('click-style', { expected: 'expand', clickStyle: 'ring' });
+    await assert.rejects(commit('click-style', { expected: 'expand', clickStyle: 'pulse' }), { code: 'click-style-conflict' });
+    assert.equal((await apply('undo')).clickStyle, 'expand');
+    assert.equal((await apply('redo')).clickStyle, 'ring');
+
+    await commit('source', { expected: null, source: { poolId: 'pool', id: 'clip', name: 'Capture' } });
+    const event = { type: 'click', id: '12345678-0000-0000-0000-000000000001', variant: 'long', frame: 2, point: { x: 3, y: 4 } };
+    const update = (expected, next) => commit('events', { changes: [{ id: event.id, expected, event: next }] });
+    await update(null, event);
+    const override = { ...event, style: 'spark' };
+    await update(event, override);
+    assert.deepEqual((await read()).events, [override]);
+    await assert.rejects(update(event, { ...event, style: 'pulse' }), { code: 'event-edit-conflict' });
+    assert.deepEqual((await apply('undo')).events, [event]);
+    assert.deepEqual((await apply('redo')).events, [override]);
+    await update(override, event);
+    const stored = await readVersion(directory, 'v1');
+    assert.deepEqual(stored.data.events, [event]);
+    assert.equal(stored.data.settings.clickStyle, 'ring');
+});
+
+test('click appearance defaults and bulk reset preserve unrelated events and support undo', async (t) => {
+    const root = await temporaryDirectory(t);
+    const { directory, id } = await createProject(root, 'Click appearance', 'First version');
+    const apply = (action, edit) => editProject(directory, id, 'v1', action, edit);
+    const commit = (kind, edit) => apply('commit', { kind, ...edit });
+    const baseline = { size: 100, color: '#C0C0C0', alpha: 80, softEdge: 0 };
+    assert.deepEqual((await readEditor(directory, id, 'v1')).clickAppearance, baseline);
+    for (const invalid of [{ size: 9 }, { size: 201 }, { softEdge: .201 }, { alpha: -1 }, { color: 'other' }]) {
+        await assert.rejects(commit('click-appearance', { expected: baseline, clickAppearance: { ...baseline, ...invalid } }),
+            { code: 'invalid-click-appearance' });
+    }
+    const updated = { size: 150, color: '#FE8020', alpha: 25, softEdge: .2 };
+    assert.deepEqual((await commit('click-appearance', { expected: baseline, clickAppearance: updated })).clickAppearance, updated);
+    await assert.rejects(commit('click-appearance', { expected: baseline, clickAppearance: updated }), { code: 'click-appearance-conflict' });
+    assert.deepEqual((await apply('undo')).clickAppearance, baseline);
+    assert.deepEqual((await apply('redo')).clickAppearance, updated);
+
+    await commit('source', { expected: null, source: { poolId: 'pool', id: 'clip', name: 'Capture' } });
+    const click = { type: 'click', variant: 'double', frame: 5, retimeOffset: 3, point: { x: 3, y: 4 } };
+    const first = { ...click, id: '23456789-0000-0000-0000-000000000001', style: 'ring', appearance: { size: 120 } };
+    const second = { ...click, id: '23456789-0000-0000-0000-000000000002', appearance: { color: '#00AA33', alpha: 0 } };
+    const freeze = { id: '23456789-0000-0000-0000-000000000003', type: 'freeze', frame: 5, durationMs: 300 };
+    await commit('events', { changes: [first, second, freeze].map((event) => ({ id: event.id, expected: null, event })) });
+    const reset = [first, second].map(({ id }) => ({ ...click, id }));
+    const cleared = await commit('events', { changes: reset.map((event, index) => ({ id: event.id, expected: [first, second][index], event })) });
+    assert.deepEqual(cleared.events, [...reset, freeze]);
+    assert.deepEqual((await apply('undo')).events, [first, second, freeze]);
+    assert.deepEqual((await apply('redo')).events, [...reset, freeze]);
+    const stored = await readVersion(directory, 'v1');
+    assert.deepEqual(stored.data.events, [...reset, freeze]);
+});

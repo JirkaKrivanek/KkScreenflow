@@ -9,6 +9,7 @@
     import InstructionLibrary from '../components/voice-instructions/InstructionLibrary.svelte';
     import MarkdownField from '../components/voice-instructions/MarkdownField.svelte';
     import DeviceFrameFields from './DeviceFrameFields.svelte';
+    import ClickAppearanceFields from './ClickAppearanceFields.svelte';
     import ProjectMusicFields from './ProjectMusicFields.svelte';
     import ProjectOutputFields from './ProjectOutputFields.svelte';
 
@@ -17,11 +18,11 @@
         languages, canAddLanguage, onAddLanguage, onRemoveLanguage,
         glossary, onGlossary, onPrimary, outputBin, onChooseBin, onClearBin, selectedTab, onSelectTab,
         deviceFrame, onEditFrame, onChooseFrameColor, music, onEditMusic, onChooseMusic,
-        output, onEditOutput, onChooseBackground,
+        output, onEditOutput, onChooseBackground, clickStyle, clickAppearance, canApplyClick, onClickStyle, onClickAppearance, onApplyClick,
     } = $props();
     const id = $props.id();
     const nameId = `${id}-name`;
-    const tabIcons = { project: 'folder', voices: 'wave', instructions: 'document', languages: 'globe', frame: 'device', output: 'output', music: 'music' };
+    const tabIcons = { project: 'folder', voices: 'wave', instructions: 'document', languages: 'globe', frame: 'device', output: 'output', music: 'music', interactions: 'tap' };
     const tabs = $derived(preferences.projectInspectorTabs.map((id) => ({
         id, icon: tabIcons[id], label: text.projectInspectorTabs[id],
     })));
@@ -159,6 +160,18 @@
                 {:else if tab.id === 'output'}
                     <ProjectOutputFields {output} contentScale={deviceFrame.contentScale} text={text.output} disabled={busy}
                         onEdit={onEditOutput} onScale={(value) => onEditFrame('contentScale', value)} {onChooseBackground} />
+                {:else if tab.id === 'interactions'}
+                    <section>
+                        <header>
+                            <h3>{text.clickAppearance.effect}</h3>
+                            <button class="icon" type="button" disabled={busy || !canApplyClick} onclick={onApplyClick}
+                                title={text.clickAppearance.applyAll} aria-label={text.clickAppearance.applyAll}>
+                                <VoiceActionIcon type="all" />
+                            </button>
+                        </header>
+                        <ClickAppearanceFields {text} style={clickStyle} values={clickAppearance}
+                            disabled={busy} onStyle={onClickStyle} onChange={onClickAppearance} />
+                    </section>
                 {:else if tab.id === 'music'}
                     <ProjectMusicFields {music} text={text.music} disabled={busy} onEdit={onEditMusic} onChooseSource={onChooseMusic} />
                 {/if}

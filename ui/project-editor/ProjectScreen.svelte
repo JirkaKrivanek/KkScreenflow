@@ -7,6 +7,8 @@
     import InstructionEditor from '../components/voice-instructions/InstructionEditor.svelte';
     import EventList from './EventList.svelte';
     import EventInspectorPanel from './EventInspectorPanel.svelte';
+    import IconTabs from '../components/IconTabs.svelte';
+    import ClickAppearanceFields from './ClickAppearanceFields.svelte';
     import ClickInspector from './ClickInspector.svelte';
     import ZoomInspector from './ZoomInspector.svelte';
     import NarrationInspector from './NarrationInspector.svelte';
@@ -15,6 +17,8 @@
     import ProjectInspector from './ProjectInspector.svelte';
     import FrameColorDialog from './FrameColorDialog.svelte';
     import deviceFrames from '../../src/device-frame.cjs';
+    import clickEventModel from '../../src/click-event.cjs';
+    import clickAppearanceModel from '../../src/click-appearance.cjs';
     import projectMusic from '../../src/project-music.cjs';
     import projectOutput from '../../src/project-output.cjs';
     import ProjectLanguagePicker from './ProjectLanguagePicker.svelte';
@@ -47,6 +51,7 @@
         snapping, onToggleSnapping, projectInspectorTab, onProjectInspectorTabChange,
         frameColorTab, onFrameColorTabChange,
     } = $props();
+    const clickInspectorId = $props.id();
     setContext(shortcutContextKey, () => ({ platform, shortcuts }));
     const { sameEvent, shiftedFrame, containsFrame, canOffsetEvent } = projectEvents;
     const { makeMarker, shiftedMarkerFrame } = projectMarkers;
@@ -115,6 +120,14 @@
     let glossary = $state('');
     let outputBin = $state.raw(null);
     let deviceFrame = $state.raw(deviceFrames.normalizeDeviceFrame());
+    let clickStyle = $state(clickEventModel.normalizeClickStyle());
+    let clickAppearance = $state.raw(clickAppearanceModel.normalizeClickAppearance());
+    let clickInspectorTab = $state('click');
+    const clickInspectorTabs = $derived([
+        { id: 'click', icon: 'tap', label: text.clickAppearance.click },
+        { id: 'effect', icon: 'sliders', label: text.clickAppearance.effect },
+    ]);
+    const hasClickOverride = (event) => event.type === 'click' && Boolean(event.style || event.appearance);
     let music = $state.raw(projectMusic.normalizeProjectMusic());
     let output = $state.raw(projectOutput.normalizeProjectOutput());
     let sourceHashes = $state.raw({});
@@ -411,6 +424,8 @@
         glossary = value.glossary ?? '';
         outputBin = value.outputBin ?? null;
         deviceFrame = deviceFrames.normalizeDeviceFrame(value.frame);
+        clickStyle = clickEventModel.normalizeClickStyle(value.clickStyle);
+        clickAppearance = clickAppearanceModel.normalizeClickAppearance(value.clickAppearance);
         music = projectMusic.normalizeProjectMusic(value.music);
         output = projectOutput.normalizeProjectOutput(value.output);
         sourceHashes = value.sourceHashes ?? {};
@@ -498,6 +513,39 @@
         if (value) await editDeviceFrame(field, value);
         await tick();
         trigger?.focus();
+    }
+
+    function editClickStyle(value) {
+        fieldWrites = fieldWrites.then(async () => {
+            await pendingWrite;
+            return value === clickStyle || commitEdit({ kind: 'click-style', expected: clickStyle, clickStyle: value });
+        });
+        return fieldWrites;
+    }
+
+    function editClickAppearance(field, value) {
+        fieldWrites = fieldWrites.then(async () => {
+            await pendingWrite;
+            if (clickAppearance[field] === value) return true;
+            return commitEdit({ kind: 'click-appearance', expected: clickAppearance, clickAppearance: { ...clickAppearance, [field]: value } });
+        });
+        return fieldWrites;
+    }
+
+    function editEventClickAppearance(id, field, value) {
+        return editFields(id, (event) => ({
+            appearance: { ...event.appearance, [field]: value === clickAppearance[field] ? undefined : value },
+        }));
+    }
+
+    function applyClickToAll() {
+        fieldWrites = fieldWrites.then(async () => {
+            await pendingWrite;
+            return commitChanges(events.filter(hasClickOverride).map((event) => ({
+                id: event.id, expected: event, event: { ...event, style: undefined, appearance: undefined },
+            })));
+        });
+        return fieldWrites;
     }
 
     function editMusic(field, value) {
@@ -845,11 +893,12 @@
         return commitChanges([{ id: (next ?? previous).id, expected: previous, event: next }]);
     }
 
-    function editFields(id, values) {
+    function editFields(id, change) {
         fieldWrites = fieldWrites.then(async () => {
             await pendingWrite;
             const event = events.find((entry) => entry.id === id);
             if (!event) return;
+            const values = typeof change === 'function' ? change(event) : change;
             const next = { ...event, ...values };
             if (values.frame !== undefined && values.frame !== event.frame && !Object.hasOwn(values, 'retimeOffset')) {
                 delete next.retimeOffset;
@@ -1174,7 +1223,7 @@
         <SourcePreview bind:this={preview} projectName={project.name} {clip} {media} {clock} {timelineClock}
             frame={previewAnchor.frame} retimeOffset={previewAnchor.retimeOffset} {text} {indexPending}
             {display} {raster} {platform} {shortcuts} selected={!movePreview && !keyboardPreview ? selected : null}
-            {events} {showEffectsPreview} {onTogglePreview} {scaleControl} editing={Boolean(pending)}
+            {events} {clickStyle} {clickAppearance} {showEffectsPreview} {onTogglePreview} {scaleControl} editing={Boolean(pending)}
             {recordings} primaryLanguage={languages[0]} audioSettings={aiOptions?.audio} loadAudio={loadNarrationAudio}
             loading={previewLoading} unavailable={previewUnavailable}
             onDuration={(duration) => mediaDuration = duration} onSeek={seek}
@@ -1194,6 +1243,41 @@
                         onMove={(target) => moveMarker(inspecting, target)} />
                 {/key}
             </EventInspectorPanel>
+        {:else if selected?.type === 'click'}
+            {@const inspecting = selected}
+            <EventInspectorPanel event={inspecting} {neighbors} {text} {platform} {shortcuts} {canReveal} busy={Boolean(pending)}
+                section={clickInspectorTab}
+                onNavigate={navigateEvent} onReveal={revealEvent} onRemove={removeEvent}>
+                {#snippet toolbar()}
+                    <IconTabs id={clickInspectorId} label={text.clickAppearance.click} tabs={clickInspectorTabs}
+                        selected={clickInspectorTab} onSelect={(tab) => clickInspectorTab = tab} />
+                {/snippet}
+                {#key inspecting.id}
+                    {#each clickInspectorTabs as tab (tab.id)}
+                        <div role="tabpanel" id={`${clickInspectorId}-panel-${tab.id}`}
+                            aria-labelledby={`${clickInspectorId}-tab-${tab.id}`} hidden={clickInspectorTab !== tab.id} tabindex="0">
+                            {#if clickInspectorTab === tab.id}
+                                {#if tab.id === 'click'}
+                                    <ClickInspector event={inspecting} {clock} {raster} {text} disabled={Boolean(pending)}
+                                        onEdit={(values) => editFields(inspecting.id, values)} />
+                                {:else}
+                                    <ClickAppearanceFields {text} style={inspecting.style} disabled={Boolean(pending)}
+                                        values={clickAppearanceModel.resolveClickAppearance(inspecting, clickAppearance)}
+                                        inherited={text.clickStyle.inherited(text.clickStyle.options[clickStyle])}
+                                        onStyle={(style) => editFields(inspecting.id, { style })}
+                                        onChange={(field, value) => editEventClickAppearance(inspecting.id, field, value)} />
+                                    {#if hasClickOverride(inspecting)}
+                                        <button class="button secondary reset-click" type="button" disabled={Boolean(pending)}
+                                            onclick={() => editFields(inspecting.id, { style: undefined, appearance: undefined })}>
+                                            {text.clickAppearance.reset}
+                                        </button>
+                                    {/if}
+                                {/if}
+                            {/if}
+                        </div>
+                    {/each}
+                {/key}
+            </EventInspectorPanel>
         {:else if selected}
             {@const inspecting = selected}
             <EventInspectorPanel event={inspecting} {neighbors} {text} {platform} {shortcuts} {canReveal} busy={Boolean(pending)}
@@ -1204,9 +1288,6 @@
                         <ZoomInspector event={inspecting} {events} clock={timelineClock} {raster} {text}
                             onEdit={(values) => editFields(inspecting.id, values)}
                             onScalePreview={(scale) => previewScale(inspecting.id, scale)} />
-                    {:else if inspecting.type === 'click'}
-                        <ClickInspector event={inspecting} {clock} {raster} {text}
-                            onEdit={(values) => editFields(inspecting.id, values)} />
                     {:else}
                         <NarrationInspector event={inspecting} {clock} {text} {voices} {availableKeys} busy={Boolean(pending)}
                             {projectInstructions} {appInstructions} {instructionText}
@@ -1222,6 +1303,8 @@
                 selectedTab={projectInspectorTab} onSelectTab={onProjectInspectorTabChange}
                 {deviceFrame} onEditFrame={editDeviceFrame} onChooseFrameColor={(field, trigger) => frameColorField = { field, trigger }}
                 {output} onEditOutput={editOutput} onChooseBackground={(trigger) => backgroundPickerTrigger = trigger}
+                {clickStyle} {clickAppearance} canApplyClick={events.some(hasClickOverride)}
+                onClickStyle={editClickStyle} onClickAppearance={editClickAppearance} onApplyClick={applyClickToAll}
                 {music} onEditMusic={editMusic} onChooseMusic={(trigger) => musicPickerTrigger = trigger}
                 onRename={renameProject} onAdd={() => showVoicePicker = true}
                 {outputBin} onChooseBin={() => showOutputBinPicker = true} onClearBin={() => changeOutputBin(null)}
@@ -1339,6 +1422,7 @@
 {/if}
 
 <style>
+    .reset-click { margin-block-start: 8px; min-height: 31px; padding: 4px 8px; font-size: 12px; }
     .build-mode { display: grid; gap: 7px; color: var(--text); font-size: 13px; font-weight: 600; }
     .build-mode select {
         width: 100%;
