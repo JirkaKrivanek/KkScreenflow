@@ -522,7 +522,7 @@
                                                 ? voiceoverSpan(durationDraft / clock.fps, markerPosition, clock, timelineWidth)
                                                 : (clock.boundary(previewFrame + durationDraft) / clock.duration - markerPosition) * timelineWidth}
                                     {@const overflow = voiceDuration > 0 && markerPosition * clock.duration + voiceDuration > clock.duration + 1e-8}
-                                    {@const box = markerBox(markerPosition, span, timelineWidth)}
+                                    {@const box = markerBox(markerPosition, span, timelineWidth, marker.event.type)}
                                     {@const warning = warnings.get(marker.event.id)}
                                     {@const invalid = Boolean(warning)}
                                     {@const details = voiceDuration ? ` · ${text.durationValue(voiceDuration)}${overflow ? ` · ${text.voiceoverPastSource}` : ''}` : ''}

@@ -13,9 +13,10 @@ export function neighboringEvents(events, selected) {
     return position < 0 ? {} : { previous: siblings[position - 1], next: siblings[position + 1] };
 }
 
-export function markerBox(position, span, trackWidth) {
+export function markerBox(position, span, trackWidth, type) {
     const padding = 7;
-    const width = Math.min(trackWidth, Math.max(42, span + padding * 2));
+    const minWidth = type === 'slowdown' && span > 0 ? 0 : 42;
+    const width = Math.min(trackWidth, Math.max(minWidth, span + padding * 2));
     const left = Math.max(0, Math.min(trackWidth - width, position * trackWidth - (span ? padding : width / 2)));
     return { left, width };
 }
@@ -87,7 +88,7 @@ export function eventLanes(events, clock, width, voiceoverDurations) {
         const span = voiceoverDuration ? voiceoverSpan(voiceoverDuration, position, clock, width)
             : hasRange ? Math.max(0, ((clock.eventEnd?.(event) ?? clock.boundary(event.frame + frames)) / clock.duration - position) * width)
                 : 0;
-        const box = markerBox(position, span, width);
+        const box = markerBox(position, span, width, event.type);
         let lane = laneEnds.findIndex((previous) => box.left - previous >= 3);
         if (lane === -1) lane = laneEnds.length;
         laneEnds[lane] = box.left + box.width;
