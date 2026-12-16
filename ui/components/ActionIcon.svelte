@@ -51,6 +51,8 @@
     {:else if type === 'device'}
         <rect x="3" y="5" width="18" height="14" rx="3" />
         <rect x="6" y="8" width="12" height="8" rx="1" />
+    {:else if type === 'output'}
+        <path d="M12 3h7a2 2 0 0 1 2 2v7M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M10 14l6-6m-5 0h5v5" />
     {:else if type === 'down'}
         <path d="m6 9 6 6 6-6"/>
     {:else if type === 'regenerate'}

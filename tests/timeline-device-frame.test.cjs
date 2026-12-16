@@ -83,7 +83,7 @@ test('missing and disabled frames preserve unframed exports', () => {
     assert.equal(composition(landscape, undefined), null);
     const events = [{ type: 'click', variant: 'single', frame: 2, point: { x: 700, y: 260 } }];
     const original = composition(landscape, undefined, events);
-    assert.equal(composition(landscape, { ...frame, enabled: false }, events, portrait), original);
+    assert.equal(composition(landscape, { ...frame, enabled: false }, events, landscape), original);
     assert.match(node(original, 'MediaOut1'), /SourceOp = "Click1Core"/u);
 });
 
@@ -117,20 +117,33 @@ test('a reduced recording scales the frame and click highlights before the anima
 test('zoom animates on the timeline canvas when the device and timeline orientations differ', () => {
     const point = { x: 360, y: 600 };
     const events = [{ type: 'zoom', frame: 0, durationFrames: 8, point, scale: 200 }];
-    for (const [source, viewport, width, height] of [
-        [portrait, { width: 1920, height: 1080 }, 2560, 1440],
-        [landscape, { width: 1080, height: 1920 }, 1440, 2560],
+    for (const [source, viewport] of [
+        [portrait, { width: 1920, height: 1080 }],
+        [landscape, { width: 1080, height: 1920 }],
     ]) {
         const settings = composition(source, frame, events, viewport);
-        const canvas = node(settings, 'Viewport');
-        assert.match(canvas, /Crop .*SourceOp = "Device"/u);
-        assert.equal(control(canvas, 'KeepCentered'), 1);
-        assert.equal(control(canvas, 'XSize'), width);
-        assert.equal(control(canvas, 'YSize'), height);
-        assert.match(node(settings, 'Zoom'), /SourceOp = "Viewport"/u);
+        const fit = Math.min(viewport.width / source.width, viewport.height / source.height);
+        const canvas = node(settings, 'OutputCanvas');
+        assert.equal(control(canvas, 'Width'), viewport.width);
+        assert.equal(control(canvas, 'Height'), viewport.height);
+        assert.equal(control(canvas, 'TopLeftAlpha'), 0);
+        assert.match(node(settings, 'FitOutput'), /Merge .*SourceOp = "Device"/u);
+        close(control(node(settings, 'FitOutput'), 'Size'), fit);
+        assert.match(node(settings, 'Zoom'), /SourceOp = "FitOutput"/u);
         const target = axis => parseFloat(node(settings, 'Zoom_' + axis).split('[8] = { ')[1]);
-        close(target('x') + 2 * (800 / 960) * (point.x + .5 - source.width / 2) / width, .5);
-        close(target('y') - 2 * (800 / 960) * (point.y + .5 - source.height / 2) / height, .5);
+        close(target('x') + 2 * (800 / 960) * fit * (point.x + .5 - source.width / 2) / viewport.width, .5);
+        close(target('y') - 2 * (800 / 960) * fit * (point.y + .5 - source.height / 2) / viewport.height, .5);
         assert.equal(composition(source, frame, events, source), composition(source, frame, events));
+    }
+});
+
+test('an unframed recording is contained in the output canvas even with no events', () => {
+    const square = { width: 1080, height: 1080 };
+    for (const percentage of [100, 75]) {
+        const settings = composition(landscape, { contentScale: percentage }, [], square);
+        assert.equal(control(node(settings, 'OutputCanvas'), 'Width'), 1080);
+        assert.equal(control(node(settings, 'OutputCanvas'), 'Height'), 1080);
+        close(control(node(settings, 'FitOutput'), 'Size') * landscape.width, 1080 * percentage / 100);
+        assert.match(node(settings, 'FitOutput'), /SourceOp = "MediaIn1"/u);
     }
 });

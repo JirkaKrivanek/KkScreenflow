@@ -10,16 +10,18 @@
     import MarkdownField from '../components/voice-instructions/MarkdownField.svelte';
     import DeviceFrameFields from './DeviceFrameFields.svelte';
     import ProjectMusicFields from './ProjectMusicFields.svelte';
+    import ProjectOutputFields from './ProjectOutputFields.svelte';
 
     let { name, voices, availableKeys, text, busy, onRename, onAdd, onApply, onRemove,
         instructions, instructionText, canApplyInstruction, instructionActions,
         languages, canAddLanguage, onAddLanguage, onRemoveLanguage,
         glossary, onGlossary, onPrimary, outputBin, onChooseBin, onClearBin, selectedTab, onSelectTab,
         deviceFrame, onEditFrame, onChooseFrameColor, music, onEditMusic, onChooseMusic,
+        output, onEditOutput, onChooseBackground,
     } = $props();
     const id = $props.id();
     const nameId = `${id}-name`;
-    const tabIcons = { project: 'folder', voices: 'wave', instructions: 'document', languages: 'globe', frame: 'device', music: 'music' };
+    const tabIcons = { project: 'folder', voices: 'wave', instructions: 'document', languages: 'globe', frame: 'device', output: 'output', music: 'music' };
     const tabs = $derived(preferences.projectInspectorTabs.map((id) => ({
         id, icon: tabIcons[id], label: text.projectInspectorTabs[id],
     })));
@@ -154,6 +156,9 @@
                 {:else if tab.id === 'frame'}
                     <DeviceFrameFields frame={deviceFrame} text={text.deviceFrame} disabled={busy}
                         onEdit={onEditFrame} onChooseColor={onChooseFrameColor} />
+                {:else if tab.id === 'output'}
+                    <ProjectOutputFields {output} contentScale={deviceFrame.contentScale} text={text.output} disabled={busy}
+                        onEdit={onEditOutput} onScale={(value) => onEditFrame('contentScale', value)} {onChooseBackground} />
                 {:else if tab.id === 'music'}
                     <ProjectMusicFields {music} text={text.music} disabled={busy} onEdit={onEditMusic} onChooseSource={onChooseMusic} />
                 {/if}

@@ -20,7 +20,8 @@
     }
 </script>
 
-<div class="tabs" class:labeled={showLabels} role="tablist" aria-label={label} data-shortcut-scope="native" bind:this={tabList}>
+<div class="tabs" class:labeled={showLabels} role="tablist" aria-label={label} data-shortcut-scope="native"
+    style:--tab-count={tabs.length} bind:this={tabList}>
     {#each tabs as tab, index (tab.id)}
         <button type="button" role="tab" id={`${id}-tab-${tab.id}`}
             aria-controls={`${id}-panel-${tab.id}`} aria-selected={selected === tab.id}
@@ -44,7 +45,7 @@
     button {
         display: grid;
         place-items: center;
-        width: clamp(24px, calc((100% - 5px) / 6), 27px);
+        width: clamp(24px, calc((100% + 1px) / var(--tab-count) - 1px), 27px);
         height: 28px;
         padding: 0;
         border: 1px solid transparent;

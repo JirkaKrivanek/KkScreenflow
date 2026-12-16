@@ -16,6 +16,7 @@
     import FrameColorDialog from './FrameColorDialog.svelte';
     import deviceFrames from '../../src/device-frame.cjs';
     import projectMusic from '../../src/project-music.cjs';
+    import projectOutput from '../../src/project-output.cjs';
     import ProjectLanguagePicker from './ProjectLanguagePicker.svelte';
     import VoicePicker from '../settings/VoicePicker.svelte';
     import HistoryIcon from './HistoryIcon.svelte';
@@ -85,8 +86,10 @@
     let showOutputBinPicker = $state(false);
     let frameColorField = $state.raw(null);
     let musicPickerTrigger = $state.raw(null);
+    let backgroundPickerTrigger = $state.raw(null);
     let dialogOpen = $derived(showWarning || showPicker || showOutputBinPicker || showTimelineDialog || showVoicePicker
-        || showLanguagePicker || instructionEditor || publishInstruction || showTranslations || generation || showShortcutHelp || sceneScan || frameColorField || musicPickerTrigger);
+        || showLanguagePicker || instructionEditor || publishInstruction || showTranslations || generation || showShortcutHelp
+        || sceneScan || frameColorField || musicPickerTrigger || backgroundPickerTrigger);
     let allowExistingEvents = false;
     let preview;
     let timeline = $state();
@@ -113,6 +116,7 @@
     let outputBin = $state.raw(null);
     let deviceFrame = $state.raw(deviceFrames.normalizeDeviceFrame());
     let music = $state.raw(projectMusic.normalizeProjectMusic());
+    let output = $state.raw(projectOutput.normalizeProjectOutput());
     let sourceHashes = $state.raw({});
     let recordings = $state.raw({});
     let recordingsLoaded = $state(false);
@@ -408,6 +412,7 @@
         outputBin = value.outputBin ?? null;
         deviceFrame = deviceFrames.normalizeDeviceFrame(value.frame);
         music = projectMusic.normalizeProjectMusic(value.music);
+        output = projectOutput.normalizeProjectOutput(value.output);
         sourceHashes = value.sourceHashes ?? {};
         languages = projectLanguages.readProjectLanguages(value.languages);
         if (value.history) history = value.history;
@@ -509,6 +514,24 @@
         const trigger = musicPickerTrigger;
         musicPickerTrigger = null;
         if (source) await editMusic('source', source);
+        await tick();
+        trigger?.focus();
+    }
+
+    function editOutput(field, value) {
+        fieldWrites = fieldWrites.then(async () => {
+            await pendingWrite;
+            const next = projectOutput.normalizeProjectOutput({ ...output, [field]: value });
+            if (JSON.stringify(next) === JSON.stringify(output)) return true;
+            return commitEdit({ kind: 'output', expected: output, output: next });
+        });
+        return fieldWrites;
+    }
+
+    async function finishBackgroundPicker(source) {
+        const trigger = backgroundPickerTrigger;
+        backgroundPickerTrigger = null;
+        if (source) await editOutput('background', source);
         await tick();
         trigger?.focus();
     }
@@ -1198,6 +1221,7 @@
             <ProjectInspector name={project.name} {text} {voices} {availableKeys} busy={Boolean(pending)}
                 selectedTab={projectInspectorTab} onSelectTab={onProjectInspectorTabChange}
                 {deviceFrame} onEditFrame={editDeviceFrame} onChooseFrameColor={(field, trigger) => frameColorField = { field, trigger }}
+                {output} onEditOutput={editOutput} onChooseBackground={(trigger) => backgroundPickerTrigger = trigger}
                 {music} onEditMusic={editMusic} onChooseMusic={(trigger) => musicPickerTrigger = trigger}
                 onRename={renameProject} onAdd={() => showVoicePicker = true}
                 {outputBin} onChooseBin={() => showOutputBinPicker = true} onClearBin={() => changeOutputBin(null)}
@@ -1245,11 +1269,14 @@
     <SourceClipDialog editorId={project.id} {resolve} {text} closeLabel={dialogs.close}
         {requestError} onResult={sourcePicked} />
 {:else if showOutputBinPicker}
-    <SourceClipDialog editorId={project.id} {resolve} {text} closeLabel={dialogs.close} binsOnly currentBin={outputBin}
+    <SourceClipDialog editorId={project.id} {resolve} {text} closeLabel={dialogs.close} mode="bins" currentBin={outputBin}
         {requestError} onResult={finishOutputBin} />
 {:else if musicPickerTrigger}
-    <SourceClipDialog editorId={project.id} {resolve} {text} closeLabel={dialogs.close} audioOnly currentMusic={music.source}
+    <SourceClipDialog editorId={project.id} {resolve} {text} closeLabel={dialogs.close} mode="audio" currentMedia={music.source}
         {requestError} onResult={finishMusicPicker} />
+{:else if backgroundPickerTrigger}
+    <SourceClipDialog editorId={project.id} {resolve} {text} closeLabel={dialogs.close} mode="background" currentMedia={output.background}
+        {requestError} onResult={finishBackgroundPicker} />
 {:else if frameColorField}
     <FrameColorDialog title={text.deviceFrame[frameColorField.field]} value={deviceFrame[frameColorField.field]}
         projectColors={deviceFrames.deviceFrameColors.map((field) => deviceFrame[field])}

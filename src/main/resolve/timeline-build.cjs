@@ -139,7 +139,15 @@ function namesFor(plans, existing, removals) {
     });
 }
 
-function createTimelineBuilder({ activeMediaPool, selectedSource, selectedMusic, editorProject, ai, settings, findBin }) {
+async function backgroundTimelineId(existing, background) {
+    if (!background) return undefined;
+    for (const { id, timeline } of existing) {
+        const item = await timeline.GetMediaPoolItem?.();
+        if (await item?.GetMediaId?.() === background.id) return id;
+    }
+}
+
+function createTimelineBuilder({ activeMediaPool, selectedSource, selectedMusic, selectedBackground, editorProject, ai, settings, findBin }) {
     async function readProject(id, poolId, clipId) {
         const { directory, versionId } = editorProject(id);
         const data = await loadEditor(directory, versionId);
@@ -149,12 +157,15 @@ function createTimelineBuilder({ activeMediaPool, selectedSource, selectedMusic,
 
     return {
         async getBuildHistory(projectId, poolId, clipId) {
-            const { directory } = await readProject(projectId, poolId, clipId);
+            const { directory, data } = await readProject(projectId, poolId, clipId);
             const current = await activeMediaPool();
             if (current.poolId !== poolId) throw new ResolveError('source-changed');
             const log = openBuildStore(directory, poolId, projectId, settings).read();
             const owned = new Set(log.timelines.map(({ id }) => id));
-            return (await allTimelines(current.project)).filter(({ id }) => owned.has(id)).map(({ id, name }) => ({ id, name }));
+            const existing = await allTimelines(current.project);
+            const background = data.output?.background;
+            const dependency = background?.poolId === poolId ? await backgroundTimelineId(existing, background) : undefined;
+            return existing.filter(({ id }) => id !== dependency && owned.has(id)).map(({ id, name }) => ({ id, name }));
         },
         async buildTimelines(poolId, clipId, baseName, request) {
             const base = displayName(baseName);
@@ -162,6 +173,7 @@ function createTimelineBuilder({ activeMediaPool, selectedSource, selectedMusic,
             if (!outputModes.includes(request?.mode)) throw new ResolveError('invalid-timeline-mode');
             const { directory, versionId, data } = await readProject(request.projectId, poolId, clipId);
             const output = await selectedSource(poolId, clipId);
+            const background = data.output.background ? await selectedBackground(data.output.background, output) : undefined;
             const music = data.music?.source ? {
                 settings: data.music, item: await selectedMusic(data.music.source, output),
             } : undefined;
@@ -186,7 +198,8 @@ function createTimelineBuilder({ activeMediaPool, selectedSource, selectedMusic,
                     recordings.push({ frame, retimeOffset, language, duration, path: await store.voice(recording.bytes, language) });
                 }
                 if (issues.length) {
-                    const approval = fingerprint([request.projectId, versionId, poolId, clipId, choice?.id, base, request.mode, data.languages, issues]);
+                    const approval = fingerprint([request.projectId, versionId, poolId, clipId, choice?.id, base, request.mode,
+                        data.languages, data.output, issues]);
                     if (request.voiceoverApproval !== approval) return { voiceoverReview: { issues, approval } };
                     skippedVoiceovers = issues.length;
                 }
@@ -205,9 +218,11 @@ function createTimelineBuilder({ activeMediaPool, selectedSource, selectedMusic,
             }
             const paths = [...new Set([...recordings.map((row) => row.path), ...plans.flatMap(({ silence }) => silence ? [silence] : [])])];
             const existing = await allTimelines(output.project);
+            const dependency = background?.kind === 'timeline' ? await backgroundTimelineId(existing, background) : undefined;
             const owned = new Set(index.timelines.map(({ id }) => id));
             const approved = new Set(Array.isArray(request.remove) ? request.remove.filter((id) => typeof id === 'string') : []);
-            const removals = new Map(existing.filter(({ id }) => owned.has(id) && approved.has(id)).map((entry) => [entry.id, entry]));
+            const removals = new Map(existing.filter(({ id }) => id !== dependency && owned.has(id) && approved.has(id))
+                .map((entry) => [entry.id, entry]));
             const names = namesFor(plans, existing, removals);
             const staged = [];
             const added = [];
@@ -228,8 +243,8 @@ function createTimelineBuilder({ activeMediaPool, selectedSource, selectedMusic,
             const label = new Intl.DisplayNames(language, { type: 'language' });
             const labels = {
                 languages: Object.fromEntries(data.languages.map((code) => [code, `${label.of(code)} (${code.toUpperCase()})`])),
-                ...(language === 'cs' ? { source: 'Zvuk záznamu', padding: 'Délka videa (ticho)', music: 'Podkladová hudba', marker: 'Značka' }
-                    : { source: 'Source audio', padding: 'Video length (silence)', music: 'Background music', marker: 'Marker' }),
+                ...(language === 'cs' ? { source: 'Zvuk záznamu', padding: 'Délka videa (ticho)', music: 'Podkladová hudba', background: 'Pozadí', marker: 'Značka' }
+                    : { source: 'Source audio', padding: 'Video length (silence)', music: 'Background music', background: 'Background', marker: 'Marker' }),
             };
             async function checkCurrent(timeline) {
                 const active = await activeMediaPool();
@@ -249,7 +264,7 @@ function createTimelineBuilder({ activeMediaPool, selectedSource, selectedMusic,
                     const timeline = await output.pool.CreateEmptyTimeline(`Screenflow ${randomUUID()}`);
                     if (!timeline) throw new ResolveError('timeline-create-failed');
                     added.push(timeline);
-                    await writeTimeline(output, timeline, plan, assets, checkCurrent, labels, music);
+                    await writeTimeline(output, timeline, plan, assets, checkCurrent, labels, music, background);
                     if (destination) {
                         await checkCurrent(timeline);
                         const item = await timeline.GetMediaPoolItem?.();

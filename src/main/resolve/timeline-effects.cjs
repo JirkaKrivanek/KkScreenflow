@@ -72,6 +72,10 @@ function addClickPulse(tools, background, { event, frame, length }, segment, ras
     return background;
 }
 
+function needsOutputCanvas(raster, viewport) {
+    return viewport && (viewport.width !== raster.width || viewport.height !== raster.height);
+}
+
 function effectSettings(plan, segment, raster, viewport) {
     const zooms = outputZooms(plan.effects, plan.picture);
     const clicks = plan.effects.filter(({ type }) => type === 'click').flatMap((event) => {
@@ -82,24 +86,42 @@ function effectSettings(plan, segment, raster, viewport) {
             .map((frame) => ({ event, frame, length }));
     });
     const scale = contentScale(plan);
-    if (!plan.frame?.enabled && scale === 1 && !zooms.some(({ start }) => start < segment.end) && !clicks.length) return null;
+    const fitOutput = needsOutputCanvas(raster, viewport);
+    if (!fitOutput && !plan.frame?.enabled && scale === 1 && !zooms.some(({ start }) => start < segment.end) && !clicks.length) return null;
     const tools = [tool('MediaIn1', 'MediaIn', { MediaSource: value('FuID { "Timeline" }') })];
     let last = 'MediaIn1';
     for (const [index, { event, frame, length }] of clicks.entries()) {
         last = addClickPulse(tools, last, { event, frame, length }, segment, raster, index + 1);
     }
     let x = clicks.length * clickGraphSpacing;
-    let screenScale = { x: 1, y: 1 };
+    let screenSize = scale;
     if (plan.frame?.enabled) {
-        const device = addDeviceFrame(tools, last, plan.frame, raster, x, viewport);
+        const device = addDeviceFrame(tools, last, plan.frame, raster, x);
         last = device.foreground;
-        screenScale = device.screenScale;
+        screenSize = device.scale;
         x = device.x;
-    } else if (scale < 1) {
+    } else if (!fitOutput && scale < 1) {
         x += 140;
         tools.push(tool('ContentScale', 'Transform', { Input: linked(last), Size: value(fixed(scale)), Edges: value(0) }, x));
         last = 'ContentScale';
-        screenScale = { x: scale, y: scale };
+    }
+    const screenScale = { x: screenSize, y: screenSize };
+    if (fitOutput) {
+        const { width, height } = viewport;
+        const fit = Math.min(width / raster.width, height / raster.height);
+        // Give the zoom a transparent canvas at the target resolution. Merge
+        // positions the source pixels against that canvas before any zoom.
+        x += 140;
+        tools.push(tool('OutputCanvas', 'Background', {
+            UseFrameFormatSettings: value(0), Width: value(width), Height: value(height), TopLeftAlpha: value(0),
+        }, x, 60));
+        tools.push(tool('FitOutput', 'Merge', {
+            Background: linked('OutputCanvas'), Foreground: linked(last),
+            Size: value(fixed(fit * (plan.frame?.enabled ? 1 : scale))),
+        }, x));
+        last = 'FitOutput';
+        screenScale.x *= fit * raster.width / width;
+        screenScale.y *= fit * raster.height / height;
     }
     if (zooms.length) {
         let previous = { x: .5, y: .5, size: 1 };
@@ -130,7 +152,6 @@ function effectSettings(plan, segment, raster, viewport) {
 }
 
 async function applyEffects(item, plan, segment, raster, viewport) {
-    if (!plan.effects.length && !plan.frame?.enabled && contentScale(plan) === 1) return;
     if (!raster?.width || !raster.height) throw new ResolveError('timeline-effects-failed');
     const settings = effectSettings(plan, segment, raster, viewport);
     if (!settings) return;

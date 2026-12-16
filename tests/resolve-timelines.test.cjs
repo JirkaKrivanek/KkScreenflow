@@ -23,10 +23,12 @@ function fixture() {
     const video = { 'File Path': '/source.mov', 'Video Codec': 'H.264', FPS: '30', Frames: '140', Duration: '00:00:04:20' };
     const rootClip = media('root-clip', 'Capture.mov', video);
     const nestedClip = media('nested-clip', 'Capture.mov', video);
-    const still = media('still', 'Still.png', { ...video, Frames: '1' });
+    const still = media('still', 'Still.png', { ...video, Frames: '1', Type: 'Still' });
     const audio = media('audio', 'Audio.wav', { ...video, 'Video Codec': '' });
+    const timeline = media('timeline', 'Nested', { Type: 'Timeline' });
+    const compound = media('compound', 'Group', { Type: 'Compound' });
     const nested = [nestedClip];
-    const folders = bin('Master', [rootClip, still, audio], [bin('Empty', []), bin('Project', [], [bin('Recordings', nested)])]);
+    const folders = bin('Master', [rootClip, still, audio, timeline, compound], [bin('Empty', []), bin('Project', [], [bin('Recordings', nested)])]);
     const names = ['Capture', 'Capture (2)'];
     const created = [];
     let activePool = 'working-pool';
@@ -57,7 +59,7 @@ test('lists nested video files and creates a new timeline with only the selected
     const { adapter, nestedClip, created } = fixture();
     const { poolId, root } = await adapter.readSourceTree();
     assert.deepEqual(root.clips.map(({ id, selectable }) => [id, selectable]), [
-        ['root-clip', true], ['still', false], ['audio', false],
+        ['root-clip', true], ['still', false], ['audio', false], ['timeline', false], ['compound', false],
     ]);
     assert.deepEqual(root.folders.map(({ id }) => id), ['bin-Project']);
     assert.equal(root.folders[0].folders[0].clips[0].id, 'nested-clip');
@@ -65,6 +67,14 @@ test('lists nested video files and creates a new timeline with only the selected
     assert.deepEqual(await adapter.createTimeline(poolId, 'nested-clip', 'capture'), { name: 'capture (3)' });
     assert.deepEqual(await adapter.createTimeline(poolId, 'nested-clip', 'capture'), { name: 'capture (4)' });
     assert.deepEqual(created.map(({ clips }) => clips), [[nestedClip], [nestedClip]]);
+});
+
+test('the background picker accepts pictures, videos, timelines and compounds while omitting audio', async () => {
+    const { adapter } = fixture();
+    const { root } = await adapter.readSourceTree('background');
+    assert.deepEqual(root.clips.map(({ id, selectable }) => [id, selectable]), [
+        ['root-clip', true], ['still', true], ['timeline', true], ['compound', true],
+    ]);
 });
 
 test('rejects a stale clip and a switched Resolve project before creating a timeline', async () => {

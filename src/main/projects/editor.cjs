@@ -12,6 +12,7 @@ const { sourceFingerprint, glossaryText, swapPrimary } = require('./narration-te
 const { readMarkers } = require('../../project-markers.cjs');
 const { readDeviceFrame, normalizeDeviceFrame } = require('../../device-frame.cjs');
 const { readProjectMusic, normalizeProjectMusic } = require('../../project-music.cjs');
+const { readProjectOutput, normalizeProjectOutput } = require('../../project-output.cjs');
 
 function sourceClip(value) {
     if (!isRecord(value)) return null;
@@ -53,6 +54,7 @@ function editorData(record) {
         languages,
         frame: normalizeDeviceFrame(record.data.settings?.frame),
         music: normalizeProjectMusic(record.data.settings?.music),
+        output: normalizeProjectOutput(record.data.settings?.output),
         ...(Object.keys(sourceHashes).length ? { sourceHashes } : {}),
         ...(glossary ? { glossary } : {}),
         ...(destination ? { outputBin: destination } : {}),
@@ -88,6 +90,16 @@ function applyMusicEdit(record, { expected, music }) {
     if (!isDeepStrictEqual(current, baseline)) throw new ProjectError('project-music-conflict');
     record.data.settings = { ...record.data.settings, music: next };
     return { kind: 'music', expected: current, music: next };
+}
+
+function applyOutputEdit(record, { expected, output }) {
+    const current = normalizeProjectOutput(record.data.settings?.output);
+    const base = readProjectOutput(expected);
+    const next = readProjectOutput(output);
+    if (!base || !next) throw new ProjectError('invalid-project-output');
+    if (!isDeepStrictEqual(current, base)) throw new ProjectError('project-output-conflict');
+    record.data.settings = { ...record.data.settings, output: next };
+    return { kind: 'output', expected: current, output: next };
 }
 
 function applyMarkersEdit(record, { expected, markers }) {
@@ -215,4 +227,4 @@ function applyEventChange(events, edit, source) {
 }
 
 module.exports = { editorData, loadEditor, saveSourceClip, saveEvent, applySourceEdit, applyEventEdit, applyVoicesEdit,
-    applyInstructionsEdit, applyLanguagesEdit, applyMarkersEdit, applyOutputBinEdit, applyDeviceFrameEdit, applyMusicEdit };
+    applyInstructionsEdit, applyLanguagesEdit, applyMarkersEdit, applyOutputBinEdit, applyDeviceFrameEdit, applyMusicEdit, applyOutputEdit };

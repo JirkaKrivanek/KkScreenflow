@@ -3,7 +3,7 @@
     import deviceFrames from '../../src/device-frame.cjs';
 
     let { frame, text, disabled, onEdit, onChooseColor } = $props();
-    const { contentScaleRange, deviceFrameLimits } = deviceFrames;
+    const { deviceFrameLimits } = deviceFrames;
 </script>
 
 {#snippet measure(field)}
@@ -20,8 +20,6 @@
 {/snippet}
 
 <div class="frame-fields">
-    <EventNumber label={text.contentScale} min={contentScaleRange.min} max={contentScaleRange.max} step={0.1} inputStep={0.01}
-        value={frame.contentScale} {disabled} onChange={(value) => onEdit('contentScale', value)} />
     <label class="enabled">
         <input type="checkbox" checked={frame.enabled} {disabled}
             onchange={(event) => onEdit('enabled', event.currentTarget.checked)} />

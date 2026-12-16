@@ -5,7 +5,9 @@
     import { retainedBins, visibleRows, scrollAnchors } from './media-tree.mjs';
     import { matchBinding, shortcutContextKey } from '../shortcuts.mjs';
 
-    let { editorId, resolve, text, closeLabel, onResult, requestError, binsOnly = false, audioOnly = false, currentBin, currentMusic } = $props();
+    let { editorId, resolve, text, closeLabel, onResult, requestError, mode = 'video', currentBin, currentMedia } = $props();
+    const binsOnly = $derived(mode === 'bins');
+    const pickerText = $derived({ bins: text.outputBin, audio: text.music, background: text.output }[mode]);
     let frame;
     let viewport = $state();
     let loading = $state(true);
@@ -14,7 +16,7 @@
     let expanded = $state.raw(new Set());
     const root = $derived(binsOnly && tree?.root ? { folders: [tree.root] } : tree?.root);
     let rows = $derived(visibleRows(root, expanded));
-    const title = $derived(binsOnly ? text.outputBin.choose : audioOnly ? text.music.choose : text.chooseClip);
+    const title = $derived(pickerText?.choose ?? text.chooseClip);
     let selected = $state('');
     let active = $state('');
     const rowElements = new Map();
@@ -53,7 +55,7 @@
                 if (mounted) reportFailure('plugin-restart-required');
                 return;
             }
-            const result = await resolve.openSourcePicker(editorId, binsOnly ? 'bins' : audioOnly ? 'audio' : 'video');
+            const result = await resolve.openSourcePicker(editorId, mode);
             if (!mounted || finishing) return;
             if (result.error) {
                 reportFailure(result.error);
@@ -64,8 +66,8 @@
             expanded = retainedBins(root, tree.view.expanded);
             if (binsOnly && tree.root && !tree.view.anchors.length) expanded.add(tree.root.id);
             if (binsOnly && currentBin?.poolId === tree.poolId) selected = `bin:${currentBin.id}`;
-            if (audioOnly && currentMusic?.poolId === tree.poolId) {
-                selected = rows.find((row) => !row.folder && row.item.id === currentMusic.id)?.key ?? '';
+            if (currentMedia?.poolId === tree.poolId) {
+                selected = rows.find((row) => !row.folder && row.item.selectable && row.item.id === currentMedia.id)?.key ?? '';
             }
         } catch (failure) {
             if (mounted) reportFailure(requestError(failure, 'media-pool-failed'));
@@ -218,13 +220,13 @@
                 {/each}
             </div>
         {:else}
-            <p class="message" role="status">{audioOnly ? text.music.empty : text.emptyMediaPool}</p>
+            <p class="message" role="status">{pickerText?.empty ?? text.emptyMediaPool}</p>
         {/if}
     {/if}
 
     {#snippet actions()}
         <button class="button primary" type="button" disabled={!rows.some(({ key }) => key === selected) || finishing}
-            onclick={() => finish(true)}>{binsOnly ? text.outputBin.select : audioOnly ? text.music.select : text.selectClip}</button>
+            onclick={() => finish(true)}>{pickerText?.select ?? text.selectClip}</button>
     {/snippet}
 </DialogFrame>
 

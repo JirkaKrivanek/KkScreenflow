@@ -1,6 +1,7 @@
 const { displayName } = require('../../project-names.cjs');
 const { ResolveError } = require('./bridge.cjs');
 const { createTimelineBuilder } = require('./timeline-build.cjs');
+const { backgroundKind } = require('./timeline-background.cjs');
 
 async function* mediaItems(folder) {
     if (!folder) return;
@@ -31,10 +32,11 @@ async function mediaTree(folder, mode, parents = []) {
         const properties = await clip.GetClipProperty();
         const mediaId = await clip.GetMediaId();
         if (mode === 'audio' && (!mediaId || !isAudioFile(properties))) continue;
+        if (mode === 'background' && (!mediaId || !backgroundKind(properties))) continue;
         clips.push({
             id: mediaId || `item:${index}`,
             name: await clip.GetName(),
-            selectable: Boolean(mediaId && (mode === 'audio' || isVideoFile(properties))),
+            selectable: Boolean(mediaId && (mode === 'audio' || mode === 'background' || isVideoFile(properties))),
             duration: properties?.Duration ?? '',
             resolution: properties?.Resolution ?? '',
         });
@@ -108,7 +110,19 @@ function createResolveTimelines(getResolve, editorProject, ai, settings) {
         throw new ResolveError('timeline-music-unavailable');
     }
 
-    const builder = createTimelineBuilder({ activeMediaPool, selectedSource, selectedMusic, editorProject, ai, settings, findBin });
+    async function selectedBackground(source, current) {
+        if (source.poolId === current.poolId) {
+            for await (const item of mediaItems(await current.pool.GetRootFolder())) {
+                if (await item.GetMediaId() !== source.id) continue;
+                const kind = backgroundKind(await item.GetClipProperty());
+                if (kind) return { item, kind, id: source.id };
+                break;
+            }
+        }
+        throw new ResolveError('timeline-background-unavailable');
+    }
+
+    const builder = createTimelineBuilder({ activeMediaPool, selectedSource, selectedMusic, selectedBackground, editorProject, ai, settings, findBin });
     return {
         getBuildHistory: builder.getBuildHistory,
         async sourceProperties(poolId, clipId) {

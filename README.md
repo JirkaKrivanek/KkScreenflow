@@ -20,7 +20,7 @@ Kk Screenflow helps you create multilingual video tutorials from a screen record
 
 Kk Screenflow is a **DaVinci Resolve Studio** plugin for turning screen recordings into video tutorials. Use it to time click highlights, zooms, and voiceovers, then build editable Resolve timelines in multiple languages from the same recording.
 
-**Version 0.36.4** · [Download as ZIP](https://github.com/JirkaKrivanek/KkScreenflow/archive/refs/heads/main.zip) · [Detailed specification (Czech)](specification.md)
+**Version 0.37.0** · [Download as ZIP](https://github.com/JirkaKrivanek/KkScreenflow/archive/refs/heads/main.zip) · [Detailed specification (Czech)](specification.md)
 
 For variable-frame-rate recordings, exports use source video timestamps when available. Click highlights are rendered at the source resolution before zooming. Rebuild any existing timelines to apply these fixes.
 
@@ -47,9 +47,11 @@ Media Pool access requires `WorkflowIntegration.node`. The plugin looks for it n
 
 Deselect the current event to open the project inspector. Its icon tabs group the project name and Resolve output bin under **Project**, preferred AI voices under **Voices**, voice instructions and the project glossary under **Instructions**, and primary and additional project languages under **Languages**. Hover over an icon to see its label. Use the Left and Right Arrow keys to switch tabs when an icon has focus. Screenflow remembers the last selected tab across projects and when you reopen the plugin.
 
-Open the **Frame** tab and set **Content size (%)** to control how much room the recording occupies in the generated timeline. For example, 90% scales the recording and any device bezel to 90% of their full size, leaving space around them. The timeline and its output match the source video's pixel dimensions. Click highlights stay anchored to the recording, and zooms can move the margins out of the picture.
+Open the **Output** tab to match the source video or choose 480p, 720p, 1080p, or 4K UHD in landscape, portrait, or square. Square output uses the preset's shorter side for both dimensions. **Content size (%)** controls how much space the recording and optional device bezel occupy. At 100% the entire recording fits, centered and touching the edges along one axis. A lower percentage shrinks it around the center. Click highlights stay anchored to the recording, and zooms can take the picture past the output edges.
 
-Enable **Add frame to timeline** to add the optional device bezel. The starting design has a dark bezel, thin silver outer line, rounded corners, and an inner line set to zero width. The outer and inner corner radii are independent, and each line has its own width and color. Their dimensions are percentages of the shorter side of the source recording. Resolve builds the frame and screen mask in Fusion.
+Choose a picture, video, timeline, or compound clip from the Resolve Media Pool as the visual background. It fills the canvas on the first video track, under the recording. Pictures span the output, and moving backgrounds repeat as needed and are trimmed at the end. The recording's audio, voiceovers, and background music use their own audio tracks.
+
+On the **Frame** tab, enable **Add frame to timeline** to add the optional device bezel. The starting design has a dark bezel, thin silver outer line, rounded corners, and an inner line set to zero width. The outer and inner corner radii are independent, and each line has its own width and color. Their dimensions are percentages of the shorter side of the source recording. Resolve builds the frame and screen mask in Fusion.
 
 The frame color dialog offers project colors, preset swatches, all 48 colors from the macOS pencil palette, and RGB sliders with numeric input. Selecting a pencil or swatch applies the color and closes the dialog. For RGB or HEX input, select OK to apply the new value. The project palette shows the current bezel and both line colors, with duplicate values shown once. The dialog keeps a consistent size as you switch tabs and adapts to the plugin window. Kk Screenflow remembers the last color dialog tab across sessions.
 

@@ -2,7 +2,7 @@ const { fixed, value, linked, tool } = require('./fusion-tools.cjs');
 
 // Build from the screen outwards, so that each line occupies its full width
 // outside the preceding shape. Only the outermost layer needs transparency.
-function addDeviceFrame(tools, foreground, frame, raster, x, viewport) {
+function addDeviceFrame(tools, foreground, frame, raster, x) {
     const { width, height } = raster;
     const { innerLineWidth, outerLineWidth, bezelWidth, innerRadius, outerRadius } = frame;
     const border = innerLineWidth + bezelWidth + outerLineWidth;
@@ -41,26 +41,7 @@ function addDeviceFrame(tools, foreground, frame, raster, x, viewport) {
         layer('Housing', 'OuterLine', frame.outerLineColor, border - outerLineWidth, Math.max(0, outerRadius - outerLineWidth));
     }
     layer('Device', 'Canvas', null, border, outerRadius);
-    // Fusion crops Transform output at the input bounds. Pad the unzoomed
-    // device to the timeline aspect first, retaining source pixels 1:1.
-    const aspect = viewport?.width / viewport?.height;
-    const screenScale = { x: scale, y: scale };
-    if (Number.isFinite(aspect) && aspect > 0) {
-        const padX = Math.max(0, Math.round((height * aspect - width) / 2));
-        const padY = Math.max(0, Math.round((width / aspect - height) / 2));
-        if (padX || padY) {
-            const canvasWidth = width + 2 * padX;
-            const canvasHeight = height + 2 * padY;
-            x += 140;
-            tools.push(tool('Viewport', 'Crop', {
-                Input: linked(foreground), XSize: value(canvasWidth), YSize: value(canvasHeight), KeepCentered: value(1),
-            }, x));
-            foreground = 'Viewport';
-            screenScale.x *= width / canvasWidth;
-            screenScale.y *= height / canvasHeight;
-        }
-    }
-    return { foreground, screenScale, x };
+    return { foreground, scale, x };
 }
 
 module.exports = { addDeviceFrame };

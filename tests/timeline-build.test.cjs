@@ -14,6 +14,7 @@ const { createResolveTimelines } = require('../src/main/resolve/timelines.cjs');
 const { planTimelines } = require('../src/main/resolve/timeline-plan.cjs');
 const { effectSettings } = require('../src/main/resolve/timeline-effects.cjs');
 const { normalizeDeviceFrame } = require('../src/device-frame.cjs');
+const { normalizeProjectOutput } = require('../src/project-output.cjs');
 
 const video = { 'File Path': '/capture.mov', 'Video Codec': 'H.264', FPS: '30', Frames: '120', Resolution: '1920x1080', 'Audio Ch': '2' };
 const source = { poolId: 'pool', id: 'source', name: 'Capture' };
@@ -59,7 +60,7 @@ function fakeResolve() {
     let activeFolder = root;
     function createTimeline(name) {
         const id = randomUUID();
-        const mediaItem = makeMedia(`timeline:${id}`, {});
+        const mediaItem = { ...makeMedia(`timeline:${id}`, { Type: 'Timeline' }), durationFrames: 40 };
         media.push(mediaItem);
         if (activeFolder !== root && !forceTimelineInRoot) destinations.set(mediaItem, activeFolder);
         const tracks = { video: ['V1'], audio: ['A1'] };
@@ -128,11 +129,15 @@ function fakeResolve() {
         },
         AppendToTimeline: async ([info]) => {
             if (fail) return [];
-            const row = { ...info, end: info.recordFrame + (info.mediaPoolItem.seconds ? Math.ceil(info.mediaPoolItem.seconds * 30) : info.endFrame - info.startFrame),
+            const length = info.endFrame === undefined
+                ? (info.mediaPoolItem.durationFrames ?? Math.ceil(info.mediaPoolItem.seconds * 30))
+                : info.endFrame - info.startFrame;
+            const row = { ...info, end: info.recordFrame + length,
                 GetStart: async () => row.recordFrame, GetEnd: async () => row.end,
                 GetMediaPoolItem: async () => info.mediaPoolItem,
                 SetSpeed: async ({ Percentage }) => { row.speed = Percentage; return true; },
                 SetEnd: async (end) => { row.end = end; return true; },
+                SetProperty: async (key, value) => { row[key] = value; return true; },
                 ImportFusionComp: async (file) => { row.fusion = await fs.readFile(file, 'utf8'); return {}; },
             };
             selected.items.push(row);
@@ -253,6 +258,34 @@ test('replacement only removes owned approved timelines and retires only their u
     assert.deepEqual(await Promise.all(mock.timelines.map((timeline) => timeline.GetName())), ['Manual', 'Demo']);
     assert.deepEqual(mock.deletedMedia, [recordings[1].id]);
     assert.equal(await fs.stat(await recordings[1].GetClipProperty('File Path')).then((info) => info.isFile()), true);
+});
+
+test('output settings build a square video and loop a selected timeline under the recording without deleting it', async (t) => {
+    const { mock, build, commit, adapter, project } = await setup(t);
+    await build('multitrack');
+    const background = mock.timelines[0];
+    const defaults = normalizeProjectOutput();
+    const output = { format: '1080p', orientation: 'square', background: { id: background.mediaItem.id, poolId: source.poolId, name: 'Demo' } };
+    await assert.rejects(commit('output', { expected: defaults, output: { ...output, orientation: 'invalid' } }),
+        { code: 'invalid-project-output' });
+    assert.deepEqual((await commit('output', { expected: defaults, output })).output, output);
+    assert.deepEqual(await adapter.getBuildHistory(project.id, source.poolId, source.id), []);
+    await build('audio-only', [background.id]);
+    assert.equal(mock.timelines[0], background);
+    const [main, audio] = mock.timelines.slice(1);
+    assert.equal(await main.GetSetting('timelineResolutionWidth'), '1080');
+    assert.equal(await main.GetSetting('timelineOutputResolutionHeight'), '1080');
+    assert.deepEqual(main.tracks.video, ['Pozadí', '']);
+    const layers = main.items.filter(({ mediaType }) => mediaType === 1);
+    const backgrounds = layers.filter(({ trackIndex }) => trackIndex === 1);
+    assert.deepEqual(backgrounds.map(({ recordFrame, end }) => [recordFrame - 108000, end - 108000]),
+        [[0, 40], [40, 80], [80, 120], [120, 125]]);
+    assert.ok(backgrounds.every(item => item.mediaPoolItem === background.mediaItem && item.Scaling === 3));
+    const recordings = layers.filter(({ trackIndex }) => trackIndex === 2);
+    assert.equal(recordings.length, 2);
+    assert.ok(recordings.every(({ fusion }) => /OutputCanvas = Background/u.test(fusion)));
+    assert.deepEqual(audio.tracks.video, []);
+    assert.ok(audio.items.every(({ mediaType }) => mediaType === 2));
 });
 
 test('a failed replacement keeps the previous timeline intact', async (t) => {

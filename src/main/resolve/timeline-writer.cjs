@@ -1,6 +1,8 @@
 const { ResolveError } = require('./bridge.cjs');
 const { applyEffects } = require('./timeline-effects.cjs');
 const { finishMusicClip } = require('./timeline-music.cjs');
+const { writeBackground } = require('./timeline-background.cjs');
+const { outputRaster } = require('../../project-output.cjs');
 
 function check(value, code = 'timeline-create-failed') {
     if (!value) throw new ResolveError(code);
@@ -50,21 +52,22 @@ async function addSegment(pool, clip, segment, start, track, mediaType) {
     return item;
 }
 
-async function writeTimeline({ project, pool, clip, properties }, timeline, plan, assets, checkCurrent, labels, music) {
+async function writeTimeline({ project, pool, clip, properties }, timeline, plan, assets, checkCurrent, labels, music, background) {
     check(await project.SetCurrentTimeline(timeline));
     const resolution = String(properties.Resolution ?? '').match(/(\d+)\s*[x×]\s*(\d+)/iu);
     const raster = resolution && { width: Number(resolution[1]), height: Number(resolution[2]) };
     if (plan.video) check(raster?.width > 0 && raster.height > 0, 'timeline-resolution-mismatch');
+    const viewport = plan.video ? outputRaster(plan.output, raster) : undefined;
     const rate = String(plan.rate);
     const matchesRate = async () => Math.abs(Number(await timeline.GetSetting('timelineFrameRate')) - plan.fps) <= .005;
     const rateMismatch = !await matchesRate();
-    const resolutionMismatch = plan.video && !await matchesRaster(timeline, raster);
+    const resolutionMismatch = plan.video && !await matchesRaster(timeline, viewport);
     if (rateMismatch || resolutionMismatch) {
         const settings = { useCustomSettings: '1' };
         if (rateMismatch) settings.timelineFrameRate = rate;
         if (resolutionMismatch) {
-            settings.timelineResolutionWidth = String(raster.width);
-            settings.timelineResolutionHeight = String(raster.height);
+            settings.timelineResolutionWidth = String(viewport.width);
+            settings.timelineResolutionHeight = String(viewport.height);
             settings.timelineOutputResMatchTimelineRes = '1';
         }
         if (typeof timeline.SetSettings === 'function') {
@@ -73,7 +76,7 @@ async function writeTimeline({ project, pool, clip, properties }, timeline, plan
             for (const [key, value] of Object.entries(settings)) await timeline.SetSetting(key, value);
         }
         check(await matchesRate(), 'timeline-rate-mismatch');
-        if (plan.video) check(await matchesRaster(timeline, raster), 'timeline-resolution-mismatch');
+        if (plan.video) check(await matchesRaster(timeline, viewport), 'timeline-resolution-mismatch');
     }
     const start = Number(await timeline.GetStartFrame());
     check(Number.isSafeInteger(start), 'timeline-position-failed');
@@ -82,7 +85,15 @@ async function writeTimeline({ project, pool, clip, properties }, timeline, plan
         : Boolean(properties['Audio Codec'] && properties['Audio Codec'] !== 'None');
     let nextAudio = 1;
     await checkCurrent(timeline);
-    if (plan.video && !await timeline.GetTrackCount('video')) check(await timeline.AddTrack('video'));
+    const videoTrack = background && plan.video ? 2 : 1;
+    if (plan.video) {
+        const videoTracks = await timeline.GetTrackCount('video');
+        for (let index = videoTracks; index < videoTrack; index++) check(await timeline.AddTrack('video'));
+        if (background) {
+            check(await timeline.SetTrackName('video', 1, labels.background), 'timeline-background-failed');
+            await writeBackground(pool, timeline, background, start, plan.duration, checkCurrent);
+        }
+    }
     if (sourceHasAudio) {
         await addTrack(timeline, nextAudio, labels.source);
         nextAudio += 1;
@@ -91,8 +102,8 @@ async function writeTimeline({ project, pool, clip, properties }, timeline, plan
         if (segment.start >= plan.duration || (!plan.video && !sourceHasAudio)) break;
         await checkCurrent(timeline);
         if (plan.video) {
-            const item = await addSegment(pool, clip, segment, start, 1, 1);
-            await applyEffects(item, plan, segment, raster, raster);
+            const item = await addSegment(pool, clip, segment, start, videoTrack, 1);
+            await applyEffects(item, plan, segment, raster, viewport);
         }
         if (sourceHasAudio && segment.speed) await addSegment(pool, clip, segment, start, 1, 2);
     }

@@ -12,6 +12,7 @@ import projectMarkers from '../src/project-markers.cjs';
 import zoomEvents from '../src/zoom-event.cjs';
 import deviceFrames from '../src/device-frame.cjs';
 import projectMusic from '../src/project-music.cjs';
+import projectOutput from '../src/project-output.cjs';
 import { editOutputZoom, framesForDuration, outputClock, sourceClock, trimSourceRange } from '../ui/project-editor/source-time.mjs';
 import { zoomAtFrame, zoomTransform } from '../ui/project-editor/zoom-preview.mjs';
 import { draggedValue } from '../ui/project-editor/numeric-drag.mjs';
@@ -36,6 +37,7 @@ test('allows an approved source change, keeps existing events, and rejects stale
         source: null, hasEvents: true, events: [], markers: [], languages: ['en', 'cs'],
         frame: deviceFrames.normalizeDeviceFrame(),
         music: projectMusic.normalizeProjectMusic(),
+        output: projectOutput.normalizeProjectOutput(),
     });
     await assert.rejects(editor.saveSourceClip(directory, 'v1', { expected: null, source }), { code: 'source-has-events' });
     await editor.saveSourceClip(directory, 'v1', { expected: null, source, allowExistingEvents: true });
