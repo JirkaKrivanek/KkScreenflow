@@ -2,7 +2,7 @@
     import { onMount, tick } from 'svelte';
     import EditorPanel from './EditorPanel.svelte';
     import SourceThumbnails from './SourceThumbnails.svelte';
-    import { editOutputZoom, formatFrameDuration, formatFrameTime, rulerTicks, trimSourceRange } from './source-time.mjs';
+    import { draggedPlayheadAnchor, editOutputZoom, formatFrameDuration, formatFrameTime, rulerTicks, trimSourceRange } from './source-time.mjs';
     import { eventTracks, eventLabel, markerBox, voiceoverSpan } from './event-layout.mjs';
     import { shortcutTitle, shortcutAria } from '../shortcuts.mjs';
     import projectEvents from '../../src/project-event.cjs';
@@ -49,18 +49,28 @@
     let heldSnapKey;
     let gesture = $state.raw(null);
     let dragPreview = $state.raw(null);
+    let dragHead = $state.raw(null);
     let durationFeedback = $state.raw(null);
     let keyboardPreview = $state.raw(null);
     let positionPreview = $derived(dragPreview ?? keyboardPreview);
-    let previewFrame = $derived(positionPreview?.frame ?? frame);
-    let previewPosition = $derived(clock ? clock.position(previewFrame, positionPreview?.retimeOffset ?? (positionPreview ? 0 : retimeOffset)) / clock.duration : 0);
+    let itemPosition = $derived(clock && positionPreview ? clock.position(positionPreview.frame, positionPreview.retimeOffset) / clock.duration : 0);
+    let headPreview = $derived(dragHead ?? keyboardPreview);
+    let headFrame = $derived(headPreview?.frame ?? frame);
+    let previewPosition = $derived(clock ? clock.position(headFrame, headPreview?.retimeOffset ?? (headPreview ? 0 : retimeOffset)) / clock.duration : 0);
     let headTime = $derived(clock?.picture ? formatFrameDuration(previewPosition * clock.duration, clock.fps) || '00:00.000'
-        : formatFrameTime(clock, previewFrame));
+        : formatFrameTime(clock, headFrame));
     let autoscroll;
     let wheelResize;
 
     export function isDraggingEvent() {
         return Boolean(gesture || dragPreview);
+    }
+
+    export function setDragFollow(enabled) {
+        if (!clock || !gesture?.playhead || !dragHead) return;
+        const time = clock.position(dragHead.frame, dragHead.retimeOffset);
+        const eventTime = clock.position(dragPreview.frame, dragPreview.retimeOffset);
+        gesture.playhead = { time, offset: enabled ? time - eventTime : null };
     }
 
     export function holdSnap(key) {
@@ -201,11 +211,25 @@
             : shiftedFrame(gesture.item, frame, clock.count, events);
     }
 
+    function previewItem(edit) {
+        dragPreview = { id: gesture.item.id, ...edit };
+        const anchor = { frame: edit.frame, retimeOffset: edit.retimeOffset ?? 0 };
+        dragHead = gesture.marker ? anchor : draggedPlayheadAnchor(clock, clock.position(anchor.frame, anchor.retimeOffset),
+            gesture.playhead, dragHead ?? { frame, retimeOffset });
+        onMovePreview(dragHead.frame, dragHead.retimeOffset);
+    }
+
     function updatePointer() {
         const time = pointerTime();
         if (gesture.item) {
             if (!dragPreview && Math.abs(gesture.x - gesture.startX) < 3) return;
-            if (!dragPreview) onDragStart();
+            if (!dragPreview) {
+                const follow = onDragStart(!gesture.marker);
+                if (!gesture.marker) {
+                    const time = clock.position(frame, retimeOffset);
+                    gesture.playhead = { time, offset: follow ? time - clock.eventPosition(gesture.item) : null };
+                }
+            }
             const event = gesture.item;
             if (event.type === 'zoom' && clock.retimed) {
                 const edge = gesture.edge;
@@ -229,8 +253,7 @@
                 const edit = snapZoom ?? editOutputZoom(clock, events, event, position, edge);
                 if (dragPreview?.frame !== edit.frame || dragPreview?.retimeOffset !== edit.retimeOffset
                     || dragPreview?.durationFrames !== edit.durationFrames) {
-                    dragPreview = { id: event.id, ...edit };
-                    onMovePreview(edit.frame, edit.retimeOffset);
+                    previewItem(edit);
                 }
                 if (edge) durationFeedback = { left: Math.max(4, Math.min(window.innerWidth - 104, gesture.x + 12)),
                     top: Math.max(4, gesture.y - 32), seconds: edit.durationFrames / clock.fps };
@@ -251,8 +274,7 @@
                     seconds = clock.boundary(trim.frame + trim.durationFrames) - clock.position(trim.frame);
                 }
                 if (dragPreview?.frame !== trim.frame || dragPreview?.durationFrames !== trim.durationFrames || dragPreview?.durationMs !== trim.durationMs) {
-                    dragPreview = { id: event.id, ...trim };
-                    onMovePreview(trim.frame);
+                    previewItem(trim);
                 }
                 const left = Math.max(4, Math.min(window.innerWidth - 104, gesture.x + 12));
                 const top = Math.max(4, gesture.y - 32);
@@ -263,8 +285,7 @@
                 const frame = moveTarget(anchor.frame);
                 const offset = frame === anchor.frame && !gesture.marker && canOffsetEvent(event) ? anchor.retimeOffset : 0;
                 if (dragPreview?.frame !== frame || dragPreview?.retimeOffset !== offset) {
-                    dragPreview = { id: event.id, frame, retimeOffset: offset };
-                    onMovePreview(frame, offset);
+                    previewItem({ frame, retimeOffset: offset });
                 }
             }
         } else {
@@ -350,6 +371,7 @@
             updatePointer();
         }
         const target = dragPreview;
+        const playhead = gesture.playhead;
         gesture = undefined;
         snapGuide = null;
         durationFeedback = null;
@@ -362,12 +384,13 @@
                 }
                 else if (marker) await onMoveMarker(original, target.frame);
                 else if (target.durationFrames !== undefined) await onResize(original, { frame: target.frame, durationFrames: target.durationFrames,
-                    ...(target.retimeOffset !== undefined ? { retimeOffset: target.retimeOffset || undefined } : {}) });
-                else if (target.durationMs !== undefined) await onResize(original, { durationMs: target.durationMs });
-                else await onMove(original, target.frame, target.retimeOffset);
+                    ...(target.retimeOffset !== undefined ? { retimeOffset: target.retimeOffset || undefined } : {}) }, playhead);
+                else if (target.durationMs !== undefined) await onResize(original, { durationMs: target.durationMs }, playhead);
+                else await onMove(original, target.frame, target.retimeOffset, playhead);
             }
         } finally {
             dragPreview = null;
+            dragHead = null;
             if (target?.frame !== undefined) onMovePreview(null);
         }
     }
@@ -440,7 +463,7 @@
                   <div class="ruler" bind:this={ruler} class:interactive={clock}
                     role="slider" tabindex={clock ? 0 : -1} aria-label={timeLabel}
                     aria-disabled={!clock} aria-valuemin="0" aria-valuemax={clock ? (clock.picture?.duration ?? clock.count) - 1 : 0}
-                    aria-valuenow={clock?.picture ? Math.round(previewPosition * clock.picture.duration) : previewFrame} aria-valuetext={headTime}
+                    aria-valuenow={clock?.picture ? Math.round(previewPosition * clock.picture.duration) : headFrame} aria-valuetext={headTime}
                     onpointerdown={start}>
                     <div class="ruler-ticks" aria-hidden="true">
                         {#each ticks as tick (tick.time)}
@@ -459,13 +482,13 @@
                         {#each visibleMarkers as marker (marker.id)}
                             {@const moving = positionPreview?.id === marker.id}
                             {@const picked = moving || selectedMarker?.id === marker.id}
-                            {@const markerFrame = moving ? previewFrame : marker.frame}
+                            {@const markerFrame = moving ? positionPreview.frame : marker.frame}
                             {@const position = clock.position(marker.frame) / clock.duration}
                             {@const note = marker.note.trim()}
                             {@const label = `${text.markerTitle} · ${text.eventFrame(markerFrame + 1)}${note ? ` · ${note}` : ''}`}
                             <button type="button" class="ruler-marker" class:highlighted={marker.highlighted}
                                 aria-pressed={picked} title={label} aria-label={label}
-                                style:left={`${(moving ? previewPosition : position) * 100}%`}
+                                style:left={`${(moving ? itemPosition : position) * 100}%`}
                                 onpointerdown={(event) => startItem(event, marker, position, true)}
                                 onclick={(event) => { if (event.detail === 0) onSelectMarker(marker); }}>
                                 <svg viewBox="0 0 20 20" aria-hidden="true">
@@ -517,20 +540,20 @@
                                     {@const picked = positionPreview ? moving : selected?.id === marker.event.id}
                                     {@const durationDraft = moving ? dragPreview?.durationFrames : undefined}
                                     {@const freezeDraft = moving ? dragPreview?.durationMs : undefined}
-                                    {@const markerPosition = moving ? previewPosition : marker.position}
+                                    {@const markerPosition = moving ? itemPosition : marker.position}
                                     {@const voiceDuration = marker.voiceoverDuration}
                                     {@const span = freezeDraft !== undefined ? voiceoverSpan(freezeDraft / 1000, markerPosition, clock, timelineWidth)
                                         : voiceDuration && moving ? voiceoverSpan(voiceDuration, markerPosition, clock, timelineWidth)
                                         : durationDraft === undefined ? marker.span
                                             : moving && marker.event.type === 'zoom' && clock.retimed
                                                 ? voiceoverSpan(durationDraft / clock.fps, markerPosition, clock, timelineWidth)
-                                                : (clock.boundary(previewFrame + durationDraft) / clock.duration - markerPosition) * timelineWidth}
+                                                : (clock.boundary(positionPreview.frame + durationDraft) / clock.duration - markerPosition) * timelineWidth}
                                     {@const overflow = voiceDuration > 0 && markerPosition * clock.duration + voiceDuration > clock.duration + 1e-8}
                                     {@const box = markerBox(markerPosition, span, timelineWidth, marker.event.type)}
                                     {@const warning = warnings.get(marker.event.id)}
                                     {@const invalid = Boolean(warning)}
                                     {@const details = voiceDuration ? ` · ${text.durationValue(voiceDuration)}${overflow ? ` · ${text.voiceoverPastSource}` : ''}` : ''}
-                                    {@const label = `${eventLabel(marker.event, text)} · ${text.eventFrame((moving ? previewFrame : marker.event.frame) + 1)}${details}${warning ? ` · ${warning}` : ''}`}
+                                    {@const label = `${eventLabel(marker.event, text)} · ${text.eventFrame((moving ? positionPreview.frame : marker.event.frame) + 1)}${details}${warning ? ` · ${warning}` : ''}`}
                                     <button type="button" class="event-marker" data-type={marker.event.type} class:chosen={picked} class:invalid
                                         class:interval={span > 0}
                                         style:left={`${box.left}px`} style:width={`${box.width}px`}
@@ -570,7 +593,7 @@
                         {/each}
                     </div>
                     <div class="playhead" aria-hidden="true" style:left={`${position * 100}%`}
-                        style:transform={positionPreview ? `translateX(${(previewPosition - position) * width * scale}px)` : undefined}></div>
+                        style:transform={headPreview ? `translateX(${(previewPosition - position) * timelineWidth}px)` : undefined}></div>
                 {/if}
             </div>
         </div>

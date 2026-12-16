@@ -31,7 +31,7 @@
     import ShortcutHelpDialog from './ShortcutHelpDialog.svelte';
     import EditorWorkspace from './EditorWorkspace.svelte';
     import { compareEvents, eventDurationLabel, eventJumpAnchor, longestVoiceovers, neighboringEvents, rasterSize } from './event-layout.mjs';
-    import { sourceClock, outputGrid, outputClock, framesForDuration, editOutputZoom } from './source-time.mjs';
+    import { sourceClock, outputGrid, outputClock, framesForDuration, editOutputZoom, draggedPlayheadAnchor } from './source-time.mjs';
     import { hasEditFocus, shortcutAction, shortcutTitle, shortcutAria, shortcutContextKey } from '../shortcuts.mjs';
     import timelineTrim from '../../src/timeline-trim.cjs';
     import projectEvents from '../../src/project-event.cjs';
@@ -205,6 +205,8 @@
     const arrowsDown = new Set();
     const keyboardSettleMs = 100;
     let keyboardStep;
+    let heldRevealKey;
+    let revealUsedForDrag = false;
     let keyboardTimer;
     let active = false;
 
@@ -470,7 +472,7 @@
         }
     }
 
-    async function applyEdit(action, edit) {
+    async function applyEdit(action, edit, dragPlayhead) {
         const selectionAtStart = selectedId;
         const markerAtStart = selectedMarker;
         try {
@@ -500,7 +502,10 @@
             if (applied?.kind === 'events') {
                 const { expected: previous, event: next } = applied.changes[0];
                 const moved = previous && (previous.frame !== next?.frame || previous.retimeOffset !== next?.retimeOffset);
-                if (selectedId === selectionAtStart && next && (!previous || (!selectedMarker && moved))) selectAndJumpToEvent(next);
+                if (next && dragPlayhead) {
+                    finishEventDrag(next, dragPlayhead, selectedId === selectionAtStart && selectedMarker?.id === markerAtStart?.id);
+                }
+                else if (selectedId === selectionAtStart && next && (!previous || (!selectedMarker && moved))) selectAndJumpToEvent(next);
                 if (applied.changes.some(({ id, event }) => id === selectedId && !event)) selectedId = null;
             }
             return true;
@@ -647,6 +652,15 @@
             timeline?.holdSnap(shortcutKey(event));
             return;
         }
+        if (action === 'revealEvent') {
+            event.preventDefault();
+            if (!heldRevealKey && !event.repeat) {
+                heldRevealKey = shortcutKey(event);
+                revealUsedForDrag = Boolean(timeline?.isDraggingEvent());
+                timeline?.setDragFollow(true);
+            }
+            return;
+        }
         if (timeline?.isDraggingEvent()) return;
         if (action === 'undo' || action === 'redo') {
             event.preventDefault();
@@ -661,13 +675,10 @@
             else await removeEvent();
             return;
         }
-        if (action === 'previousEvent' || action === 'nextEvent' || action === 'revealEvent') {
+        if (action === 'previousEvent' || action === 'nextEvent') {
             if (!inspection) return;
             event.preventDefault();
-            if (action === 'revealEvent') {
-                if (!event.repeat) await revealEvent();
-            }
-            else await navigateEvent(action === 'previousEvent' ? 'previous' : 'next');
+            await navigateEvent(action === 'previousEvent' ? 'previous' : 'next');
             return;
         }
         if (action === 'togglePlayback') {
@@ -787,6 +798,21 @@
         jumpToEvent(event);
     }
 
+    function startEventDrag(followable) {
+        preview?.pause();
+        if (!heldRevealKey) return false;
+        revealUsedForDrag = true;
+        return followable;
+    }
+
+    function finishEventDrag(event, playhead, select = true) {
+        if (select) selectEvent(event);
+        if (!timelineClock) return;
+        const anchor = draggedPlayheadAnchor(timelineClock, timelineClock.eventPosition(event), playhead, { frame, retimeOffset });
+        placePlayhead(anchor.frame, false, anchor.retimeOffset);
+        movePreview = null;
+    }
+
     function selectMarker(marker, reveal = true) {
         selectedId = null;
         selectedMarkerId = marker.id;
@@ -855,11 +881,27 @@
         timeline?.showKeyboardPosition(keyboardStep.frame, (event ?? marker)?.id, keyboardStep.retimeOffset);
     }
 
-    function releaseArrow(event) {
+    function clearRevealKey() {
+        heldRevealKey = undefined;
+        revealUsedForDrag = false;
+        timeline?.setDragFollow(false);
+    }
+
+    function releaseShortcut(event) {
         const key = shortcutKey(event);
         timeline?.releaseSnap(key);
+        if (key === heldRevealKey) {
+            const reveal = inspection && !revealUsedForDrag && !timeline?.isDraggingEvent() && !dialogOpen && !hasEditFocus(event);
+            clearRevealKey();
+            if (reveal) void revealEvent();
+        }
         if (!arrowsDown.delete(key) || arrowsDown.size) return;
         keyboardTimer = setTimeout(finishKeyboardStep, keyboardSettleMs);
+    }
+
+    function blurEditor() {
+        clearRevealKey();
+        void finishKeyboardStep();
     }
 
     async function finishKeyboardStep() {
@@ -881,17 +923,17 @@
         }
     }
 
-    async function moveEvent(event, target, offset = 0) {
+    async function moveEvent(event, target, offset = 0, dragPlayhead) {
         if (!clock || pending) return;
         const position = timelineClock.retimed && isZoom(event)
             ? editOutputZoom(timelineClock, events, event, timelineClock.position(target, offset))
             : { frame: shiftedFrame(event, target, clock.count, events), retimeOffset: offset };
         const next = { ...event, ...position, retimeOffset: position.retimeOffset || undefined };
-        if (sameEvent(event, next)) {
+        if (!dragPlayhead && sameEvent(event, next)) {
             selectEvent(event);
             return;
         }
-        await commitEvent(event, next);
+        await commitEvent(event, next, dragPlayhead);
     }
 
     async function moveMarker(marker, target) {
@@ -926,10 +968,10 @@
         }
     }
 
-    function commitEdit(edit) {
+    function commitEdit(edit, dragPlayhead) {
         if (pending) return false;
         pending = 'editing';
-        pendingWrite = applyEdit('commit', edit).finally(() => {
+        pendingWrite = applyEdit('commit', edit, dragPlayhead).finally(() => {
             pending = '';
             pendingWrite = undefined;
         });
@@ -950,16 +992,19 @@
         await commitEdit({ kind: 'trim', expected: trim, trim: next });
     }
 
-    function commitChanges(changes) {
-        if (changes.length) return commitEdit({ kind: 'events', changes });
+    function commitChanges(changes, dragPlayhead) {
+        if (changes.length) return commitEdit({ kind: 'events', changes }, dragPlayhead);
     }
 
-    function commitEvent(previous, next) {
-        if (sameEvent(previous, next)) return;
-        return commitChanges([{ id: (next ?? previous).id, expected: previous, event: next }]);
+    function commitEvent(previous, next, dragPlayhead) {
+        if (sameEvent(previous, next)) {
+            if (dragPlayhead) finishEventDrag(next, dragPlayhead);
+            return;
+        }
+        return commitChanges([{ id: (next ?? previous).id, expected: previous, event: next }], dragPlayhead);
     }
 
-    function editFields(id, change) {
+    function editFields(id, change, dragPlayhead) {
         fieldWrites = fieldWrites.then(async () => {
             await pendingWrite;
             const event = events.find((entry) => entry.id === id);
@@ -971,7 +1016,7 @@
                 if (isZoom(event) && timelineClock.retimed) Object.assign(next, editOutputZoom(timelineClock, events, event, timelineClock.position(values.frame)));
             }
             if (values.point) next.point = { ...event.point, ...values.point };
-            return commitEvent(event, next);
+            return commitEvent(event, next, dragPlayhead);
         });
         return fieldWrites;
     }
@@ -994,10 +1039,8 @@
         };
     }
 
-    async function resizeEvent(event, trim) {
-        await editFields(event.id, trim);
-        const updated = events.find((entry) => entry.id === event.id);
-        if (updated) selectAndJumpToEvent(updated);
+    function resizeEvent(event, trim, dragPlayhead) {
+        return editFields(event.id, trim, dragPlayhead);
     }
 
     async function removeEvent() {
@@ -1242,7 +1285,7 @@
 
 </script>
 
-<svelte:window onkeydown={shortcut} onkeyup={releaseArrow} onblur={finishKeyboardStep}
+<svelte:window onkeydown={shortcut} onkeyup={releaseShortcut} onblur={blurEditor}
     onpointerdowncapture={finishKeyboardStep} />
 <svelte:document onfocusin={syncShortcutContext} onfocusout={() => queueMicrotask(syncShortcutContext)} />
 
@@ -1398,7 +1441,7 @@
                 onToggleMarker={() => changeMarkers()} onClearMarkers={() => changeMarkers(true)}
                 canScanScenes={Boolean(media && clock?.count > 1)} onScanScenes={scanSourceScenes}
                 {editorLayout} onTrackHeights={(changes) => onLayoutChange({ ...editorLayout, ...changes })}
-                onToggleSnap={() => onToggleSnapping(!snapping)} onDragStart={() => preview?.pause()}
+                onToggleSnap={() => onToggleSnapping(!snapping)} onDragStart={startEventDrag}
                 onMovePreview={(target, offset = 0) => movePreview = target === null ? null : { frame: target, retimeOffset: offset }}
                 onSelectMarker={selectMarker} onMoveMarker={moveMarker}
                 onSeek={placePlayhead} onSelect={selectEvent} onDeselect={deselect} onMove={moveEvent} onResize={resizeEvent} />

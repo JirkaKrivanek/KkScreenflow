@@ -14,7 +14,7 @@ import zoomEvents from '../src/zoom-event.cjs';
 import deviceFrames from '../src/device-frame.cjs';
 import projectMusic from '../src/project-music.cjs';
 import projectOutput from '../src/project-output.cjs';
-import { editOutputZoom, framesForDuration, outputClock, outputGrid, sourceClock, trimSourceRange } from '../ui/project-editor/source-time.mjs';
+import { draggedPlayheadAnchor, editOutputZoom, framesForDuration, outputClock, outputGrid, sourceClock, trimSourceRange } from '../ui/project-editor/source-time.mjs';
 import { zoomAtFrame, zoomTransform } from '../ui/project-editor/zoom-preview.mjs';
 import { draggedValue } from '../ui/project-editor/numeric-drag.mjs';
 import durableHistory from '../src/main/projects/edit-history.cjs';
@@ -195,6 +195,27 @@ test('playhead boundary jumps use output timing for freezes, speed changes, and 
     assert.deepEqual(eventJumpAnchor(speed, clock, 46, 0), { frame: 50, retimeOffset: 0 });
     assert.deepEqual(eventJumpAnchor(freeze, cropped, 20, 0), { frame: 20, retimeOffset: 15 });
     assert.deepEqual(eventJumpAnchor(freeze, cropped, 20, 15), { frame: 20, retimeOffset: 0 });
+});
+
+test('dragged playhead keeps its signed output-time distance and recovers after edge clamping', () => {
+    const source = sourceClock({ fps: 10, frames: 100 }, null, 10);
+    const freeze = { id: 'freeze', type: 'freeze', frame: 20, durationMs: 2000 };
+    const clock = outputClock(source, [freeze], 10);
+    const original = { frame: 20, retimeOffset: 5 };
+    const time = clock.position(original.frame, original.retimeOffset);
+    const fixed = { time, offset: null };
+    const behind = { time, offset: -2 };
+    const ahead = { time, offset: 2 };
+
+    assert.deepEqual(draggedPlayheadAnchor(clock, 5, fixed, original), original);
+    assert.deepEqual(draggedPlayheadAnchor(clock, 3.5, behind, original), { frame: 15, retimeOffset: 0 });
+    assert.deepEqual(draggedPlayheadAnchor(clock, 1, behind, original), { frame: 0, retimeOffset: 0 });
+    assert.deepEqual(draggedPlayheadAnchor(clock, 5, behind, original), { frame: 20, retimeOffset: 10 });
+    assert.deepEqual(draggedPlayheadAnchor(clock, 11, ahead, original), { frame: 99, retimeOffset: 0 });
+    const moved = { ...freeze, frame: 40 };
+    const updated = outputClock(source, [moved], 10);
+    assert.deepEqual(draggedPlayheadAnchor(updated, updated.eventPosition(moved), fixed, original), { frame: 25, retimeOffset: 0 });
+    assert.deepEqual(draggedPlayheadAnchor(updated, updated.eventPosition(moved), { time, offset: .5 }, original), { frame: 40, retimeOffset: 5 });
 });
 
 test('editor output time lengthens the ruler and keeps independent click anchors in the same held frame', () => {

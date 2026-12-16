@@ -102,6 +102,11 @@ export function outputClock(source, events, rate, trim, grid) {
     };
 }
 
+export function draggedPlayheadAnchor(clock, eventTime, playhead, previous) {
+    const time = playhead.offset === null ? playhead.time : eventTime + playhead.offset;
+    return clock.position(previous.frame, previous.retimeOffset) === time ? previous : clock.nearestAnchor(time);
+}
+
 export function editOutputZoom(clock, events, event, time, edge) {
     const { picture, fps } = clock;
     const limits = zoomEvents.zoomOutputLimits(event, events, picture);
