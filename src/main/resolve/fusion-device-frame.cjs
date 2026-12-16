@@ -1,4 +1,4 @@
-const { fixed, value, linked, tool } = require('./fusion-tools.cjs');
+const { fixed, value, linked, tool, background } = require('./fusion-tools.cjs');
 
 // Build from the screen outwards, so that each line occupies its full width
 // outside the preceding shape. Only the outermost layer needs transparency.
@@ -9,7 +9,7 @@ function addDeviceFrame(tools, foreground, frame, raster, x) {
     const scale = frame.contentScale / (100 + 2 * border);
     const unit = Math.min(width, height) * scale / 100;
 
-    function layer(name, background, color, padding, radius, transform = {}) {
+    function layer(name, backgroundName, color, padding, radius, transform = {}) {
         x += 140;
         const w = width * scale + 2 * padding * unit;
         const h = height * scale + 2 * padding * unit;
@@ -20,12 +20,12 @@ function addDeviceFrame(tools, foreground, frame, raster, x) {
             Width: value(fixed(w / width)), Height: value(fixed(h / height)), CornerRadius: value(fixed(roundness)),
         }, x, -60));
         const [red, green, blue] = color ? color.slice(1).match(/../gu).map(hex => fixed(parseInt(hex, 16) / 255)) : [0, 0, 0];
-        tools.push(tool(background, 'Background', {
+        tools.push(background(backgroundName, {
             UseFrameFormatSettings: value(0), Width: value(width), Height: value(height),
             TopLeftRed: value(red), TopLeftGreen: value(green), TopLeftBlue: value(blue), TopLeftAlpha: value(color ? 1 : 0),
         }, x, 60));
         tools.push(tool(name, 'Merge', {
-            Background: linked(background), Foreground: linked(foreground), EffectMask: linked(`${name}Mask`, 'Mask'), ...transform,
+            Background: linked(backgroundName), Foreground: linked(foreground), EffectMask: linked(`${name}Mask`, 'Mask'), ...transform,
         }, x));
         foreground = name;
     }

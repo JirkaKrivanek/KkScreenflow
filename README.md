@@ -20,9 +20,11 @@ Kk Screenflow helps you create multilingual video tutorials from a screen record
 
 Kk Screenflow is a **DaVinci Resolve Studio** plugin for turning screen recordings into video tutorials. Use it to time click highlights, zooms, and voiceovers, then build editable Resolve timelines in multiple languages from the same recording.
 
-**Version 0.39.0** · [Download as ZIP](https://github.com/JirkaKrivanek/KkScreenflow/archive/refs/heads/main.zip) · [Detailed specification (Czech)](specification.md)
+**Version 0.39.1** · [Download as ZIP](https://github.com/JirkaKrivanek/KkScreenflow/archive/refs/heads/main.zip) · [Detailed specification (Czech)](specification.md)
 
 For variable-frame-rate recordings, exports use source video timestamps when available. Click highlights are rendered at the source resolution before zooming. Rebuild any existing timelines to apply these fixes.
+
+Generated Fusion backgrounds for click highlights, device frames, and output sizing use 32-bit floating-point precision to preserve gradients in SDR and HDR screen recordings. Rebuild timelines created with earlier versions, then render the new timelines from Resolve.
 
 ## Installation
 

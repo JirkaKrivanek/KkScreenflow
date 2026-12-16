@@ -1,5 +1,5 @@
 const { clickScale, clickTiming, clickLayers } = require('../../click-animation.cjs');
-const { fixed, value, linked, tool } = require('./fusion-tools.cjs');
+const { fixed, value, linked, tool, background } = require('./fusion-tools.cjs');
 
 const layerSpacing = 140;
 
@@ -68,7 +68,7 @@ function createPulse(tools, foreground, event, local, length, raster, index, x) 
 
         const [red, green, blue] = layer.color.map((part) => fixed(part / 255));
         const blend = curve(tools, `${node}Opacity`, [local - 1, ...frames], [0, ...samples((shape) => shape.alpha)]);
-        tools.push(tool(`${node}Color`, 'Background', {
+        tools.push(background(`${node}Color`, {
             UseFrameFormatSettings: value(0), Width: value(width), Height: value(height),
             TopLeftRed: value(red), TopLeftGreen: value(green), TopLeftBlue: value(blue),
             EffectMask: linked(maskOutput, 'Mask'),
@@ -97,7 +97,7 @@ function addClickEffects(tools, source, plan, segment, raster) {
         const canvas = `${group}Canvas`;
         const { width, height } = raster;
         x += layerSpacing;
-        tools.push(tool(canvas, 'Background', {
+        tools.push(background(canvas, {
             UseFrameFormatSettings: value(0), Width: value(width), Height: value(height), TopLeftAlpha: value(0),
         }, x, 55));
         let overlay = canvas;

@@ -4,7 +4,7 @@ const path = require('node:path');
 const { ResolveError } = require('./bridge.cjs');
 const { outputZooms } = require('../../zoom-event.cjs');
 
-const { fixed, value, linked, tool } = require('./fusion-tools.cjs');
+const { fixed, value, linked, tool, background } = require('./fusion-tools.cjs');
 const { addDeviceFrame } = require('./fusion-device-frame.cjs');
 const { addClickEffects } = require('./fusion-clicks.cjs');
 
@@ -55,7 +55,7 @@ function effectSettings(plan, segment, raster, viewport) {
         // Give the zoom a transparent canvas at the target resolution. Merge
         // positions the source pixels against that canvas before any zoom.
         x += 140;
-        tools.push(tool('OutputCanvas', 'Background', {
+        tools.push(background('OutputCanvas', {
             UseFrameFormatSettings: value(0), Width: value(width), Height: value(height), TopLeftAlpha: value(0),
         }, x, 60));
         tools.push(tool('FitOutput', 'Merge', {

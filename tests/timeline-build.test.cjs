@@ -233,6 +233,8 @@ test('a saved frame covers every video segment including the narration tail with
         assert.deepEqual(videoItems.map(item => item.end), timeline === mock.timelines.at(-1) ? [] : [108120, 108125]);
         for (const item of videoItems) {
             assert.match(item.fusion, /Bezel = Background[^\n]*TopLeftRed = Input \{ Value = 1 \}/u);
+            assert.match(item.fusion, /Bezel = Background[^\n]*Depth = Input \{ Value = 4 \}/u);
+            assert.match(item.fusion, /Canvas = Background[^\n]*Depth = Input \{ Value = 4 \}/u);
             assert.match(item.fusion, /MediaOut1 = MediaOut[^\n]*SourceOp = "Device"/u);
             assert.doesNotMatch(item.fusion, /OuterLine|InnerLine|Zoom|Click/u);
         }
@@ -283,7 +285,7 @@ test('output settings build a square video and loop a selected timeline under th
     assert.ok(backgrounds.every(item => item.mediaPoolItem === background.mediaItem && item.Scaling === 3));
     const recordings = layers.filter(({ trackIndex }) => trackIndex === 2);
     assert.equal(recordings.length, 2);
-    assert.ok(recordings.every(({ fusion }) => /OutputCanvas = Background/u.test(fusion)));
+    assert.ok(recordings.every(({ fusion }) => /OutputCanvas = Background[^\n]*Depth = Input \{ Value = 4 \}/u.test(fusion)));
     assert.deepEqual(audio.tracks.video, []);
     assert.ok(audio.items.every(({ mediaType }) => mediaType === 2));
 });
@@ -374,6 +376,9 @@ test('click appearance scales the masks and applies opacity after compositing bo
         assert.match(readNode(mask), /SoftEdge = Input \{ Value = 0\.02 \}/u);
     }
     assert.match(readNode('Click1RingColor'), /TopLeftRed = Input \{ Value = 0 \}.*TopLeftGreen = Input \{ Value = 0\.2509804 \}.*TopLeftBlue = Input \{ Value = 1 \}/u);
+    for (const name of ['Click1RingColor', 'ClickEvent1Canvas']) {
+        assert.match(readNode(name), /Depth = Input \{ Value = 4 \}/u);
+    }
     assert.match(readNode('Click2RingEdge'), /Background = Input \{ SourceOp = "Click1Ring"/u);
     assert.match(readNode('ClickEvent1'), /Foreground = Input \{ SourceOp = "Click2Ring".*Blend = Input \{ Value = 0\.35 \}/u);
     assert.match(readNode('ClickEvent2'), /Blend = Input \{ Value = 0 \}/u);
