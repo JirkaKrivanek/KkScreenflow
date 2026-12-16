@@ -298,6 +298,8 @@ export default {
                 check: 'Zkontrolovat',
                 translate: 'Přeložit',
                 checkAll: 'Zkontrolovat originály',
+                moreTranslations: 'Další možnosti překladu',
+                translateChanged: (count) => `Přeložit ${count} ${count === 1 ? 'změněný' : count >= 2 && count <= 4 ? 'změněné' : 'změněných'}`,
                 translateAll: 'Přeložit vše',
                 translateSelected: 'Přeložit do všech jazyků',
                 accept: 'Přijmout opravu',

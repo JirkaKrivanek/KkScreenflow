@@ -22,8 +22,9 @@
     let playing = $state(null);
     let playback = $state(0);
     let targetId = $state(untrack(() => initialSelection.language ?? null));
-    let more = $state(false);
+    let more = $state(null);
     let split;
+    let translationSplit;
     const target = $derived(languages.slice(1).find(({id}) => id === targetId) ?? languages[1]);
     const visible = $derived(target ? [languages[0], target] : languages.slice(0, 1));
     const dirty = $derived(Object.keys(drafts).length > 0);
@@ -45,6 +46,8 @@
     let resolveProposal;
     const selected = $derived(events.find(({ id }) => id === selectedId) ?? events[0]);
     const selectedTranslations = $derived(selected ? translationTasks('translate', [selected]) : []);
+    const allTranslations = $derived(translationTasks('translate'));
+    const changedTranslations = $derived(allTranslations.filter(({ event, code }) => needsTranslation(event, code)));
     const busy = $derived(operation || generating || closing);
     const primary = $derived(languages[0]?.id);
     const { voiceoverTextLimit: maxLength } = scriptModel;
@@ -223,9 +226,14 @@
     });
 </script>
 
-<svelte:window onpointerdown={(e) => { if (!split?.contains(e.target)) more = false; }}
-    onfocusin={(e) => { if (!split?.contains(e.target)) more = false; }}
-    onkeydown={(e) => { if (more && e.key === 'Escape') { e.preventDefault(); more = false; split.querySelector('.more').focus(); } }} />
+<svelte:window onpointerdown={(e) => { if (!(more === 'translate' ? translationSplit : split)?.contains(e.target)) more = null; }}
+    onfocusin={(e) => { if (!(more === 'translate' ? translationSplit : split)?.contains(e.target)) more = null; }}
+    onkeydown={(e) => { if (more && e.key === 'Escape') {
+        e.preventDefault();
+        const activeSplit = more === 'translate' ? translationSplit : split;
+        more = null;
+        activeSplit.querySelector('.more').focus();
+    } }} />
 
 <DialogFrame bind:this={frame} title={text.title} closeLabel={labels.close} size="full" busy={busy} flushBody
     onDismiss={dismiss} onBackdrop={dismiss}>
@@ -337,16 +345,26 @@
             <strong>{text.projectScope}</strong>
             <button type="button" class="button secondary" disabled={!translationTasks('check').length || busy}
                 onclick={() => run('check', translationTasks('check'))}><ActionIcon type="check"/>{text.checkAll}</button>
-            <button type="button" class="button secondary" disabled={!translationTasks('translate').length || busy}
-                onclick={() => run('translate', translationTasks('translate'))}><ActionIcon type="translate"/>{text.translateAll}</button>
+            <div class="split translation" bind:this={translationSplit}>
+                <button type="button" class="button secondary changed" disabled={busy || !changedTranslations.length}
+                    onclick={() => { more = null; run('translate', changedTranslations); }}>
+                    <ActionIcon type="translate"/>{text.translateChanged(changedTranslations.length)}</button>
+                <button type="button" class="button secondary more" aria-expanded={more === 'translate'}
+                    aria-label={text.moreTranslations} title={text.moreTranslations} disabled={busy || !allTranslations.length}
+                    onclick={() => more = more === 'translate' ? null : 'translate'}><ActionIcon type="down"/></button>
+                {#if more === 'translate'}
+                    <button type="button" class="button secondary all" disabled={busy}
+                        onclick={() => { more = null; run('translate', allTranslations); }}><ActionIcon type="translate"/>{text.translateAll}</button>
+                {/if}
+            </div>
             <div class="split" bind:this={split}>
                 <button type="button" class="button primary changed" disabled={busy || saving || (!plan?.changed && !dirty)}
-                    onclick={() => { more = false; generate('changed'); }}>{text.generateChanged(plan?.changed ?? 0)}</button>
-                <button type="button" class="button primary more" aria-expanded={more} aria-label={text.more} title={text.more}
-                    disabled={busy || !events.length} onclick={() => more = !more}><ActionIcon type="down"/></button>
-                {#if more}
+                    onclick={() => { more = null; generate('changed'); }}>{text.generateChanged(plan?.changed ?? 0)}</button>
+                <button type="button" class="button primary more" aria-expanded={more === 'generate'} aria-label={text.more} title={text.more}
+                    disabled={busy || !events.length} onclick={() => more = more === 'generate' ? null : 'generate'}><ActionIcon type="down"/></button>
+                {#if more === 'generate'}
                     <button type="button" class="button secondary all" disabled={busy}
-                        onclick={() => { more = false; generate('all'); }}><ActionIcon type="regenerate"/>{audioText.regenerateAll}</button>
+                        onclick={() => { more = null; generate('all'); }}><ActionIcon type="regenerate"/>{audioText.regenerateAll}</button>
                 {/if}
             </div>
         </div>
@@ -430,6 +448,7 @@
     .footer { width: 100%; }
     .footer strong { padding-right: 15px; border-right: 1px solid var(--border); }
     .split { position: relative; gap: 0; align-items: stretch; }
+    .translation { margin-inline-start: 0; }
     .changed { border-radius: 8px 0 0 8px; }
     .more { border-radius: 0 8px 8px 0; border-left-color: #ffffff66; }
     .all { position: absolute; bottom: calc(100% + 6px); right: 0; width: max-content; z-index: 3;

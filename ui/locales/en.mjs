@@ -284,6 +284,8 @@ export default {
                 check: 'Proofread',
                 translate: 'Translate',
                 checkAll: 'Proofread originals',
+                moreTranslations: 'More translation options',
+                translateChanged: (count) => `Translate ${count} changed`,
                 translateAll: 'Translate all',
                 translateSelected: 'Translate into all languages',
                 accept: 'Accept correction',
