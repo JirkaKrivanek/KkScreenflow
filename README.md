@@ -1,5 +1,23 @@
 # Kk Screenflow
 
+> This project was created through vibe coding.
+
+## Key features
+
+Kk Screenflow helps you create multilingual video tutorials from a screen recording:
+
+1. Write your voiceover in your primary language. Use AI to proofread it and translate it into any additional languages you need.
+2. Generate spoken voiceover audio files with AI voice models.
+3. Create one or more timelines directly in DaVinci Resolve with a single click.
+
+## Workflow
+
+1. Record an application or window, then import the screen recording into the Media Pool in DaVinci Resolve.
+2. Open Kk Screenflow and create a project, preferably by cloning a prepared template to keep a consistent style.
+3. Edit the recording in Kk Screenflow. This editing workflow can be much more efficient than cutting directly in DaVinci Resolve.
+4. Add voiceovers in your primary language, have their scripts proofread and translated, then generate audio files for the languages you choose.
+5. Create one or more timelines in DaVinci Resolve with a single click, then continue working with them in Resolve as usual.
+
 Kk Screenflow is a **DaVinci Resolve Studio** plugin for turning screen recordings into video tutorials. Use it to time click highlights, zooms, and voiceovers, then build editable Resolve timelines in multiple languages from the same recording.
 
 **Version 0.33.3** · [Download as ZIP](https://github.com/JirkaKrivanek/KkScreenflow/archive/refs/heads/main.zip) · [Detailed specification (Czech)](specification.md)
