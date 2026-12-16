@@ -107,7 +107,7 @@ export function eventLanes(events, clock, width, voiceoverDurations) {
     const laneEnds = [];
     const markers = sorted.map((event) => {
         const start = clock.eventPosition?.(event) ?? clock.position(event.frame);
-        const position = start / clock.duration;
+        const position = Math.max(0, start / clock.duration);
         const voiceoverDuration = event.type === 'voiceover' ? voiceoverDurations?.get(event.id) ?? 0 : 0;
         const end = eventEndTime(event, clock, start, voiceoverDuration);
         const span = Math.max(0, (end / clock.duration - position) * width);

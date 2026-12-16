@@ -8,16 +8,15 @@ const { validateZoomSequence, outputZooms } = require('../../zoom-event.cjs');
 
 const { normalFrameRate, picturePlan, indexedPicturePlan } = require('../../retime.cjs');
 
-const { trimBounds, trimPicture, visibleAt, outputEventRange, insideRange } = require('../../timeline-trim.cjs');
+const { trimBounds, trimPicture, visibleAt, outputEventRange, insideRange, voiceoverRange, voiceoverOverflow } = require('../../timeline-trim.cjs');
 
-function audioLanes(recordings, language, picture, fps, limit) {
+function audioLanes(recordings, language, picture, fps) {
     const lanes = [[]];
     const ordered = recordings.filter((row) => row.language === language)
         .map((row) => ({ ...row, start: picture.toOutput(row.frame, row.retimeOffset) })).sort((a, b) => a.start - b.start);
     for (const recording of ordered) {
-        const { start } = recording;
-        const end = Math.min(limit, start + Math.max(1, Math.ceil(recording.duration * fps)));
-        const item = { ...recording, start, end };
+        const item = { ...recording, ...voiceoverRange(recording.start, recording.duration, fps) };
+        const { start } = item;
         const lane = lanes.find((entries) => !entries.length || entries.at(-1).end <= start);
         if (lane) lane.push(item);
         else lanes.push([item]);
@@ -51,6 +50,13 @@ function sourcePicture(data, properties, starts) {
     return { full: picture, bounds, count, fps, reported, events: data.events };
 }
 
+function validateVoiceoverBounds(recordings, { full, bounds, fps }) {
+    if (recordings.some(({ frame, retimeOffset, duration }) =>
+        voiceoverOverflow(voiceoverRange(full.toOutput(frame, retimeOffset), duration, fps), bounds))) {
+        throw new ResolveError('timeline-voiceover-overflow');
+    }
+}
+
 function planTimelines(data, recordings, properties, base, mode, starts, source = sourcePicture(data, properties, starts)) {
     const { full, bounds, count, fps, reported } = source;
     const trimmed = Boolean(data.trim?.start || data.trim?.end);
@@ -79,25 +85,18 @@ function planTimelines(data, recordings, properties, base, mode, starts, source 
     if (validation) throw new ResolveError(validation);
     if (outputZooms(effects, full).some(({ end }) => end > bounds.end)) throw new ResolveError('timeline-event-outside-source');
     const names = outputNames(base, data.languages, mode);
+    validateVoiceoverBounds(recordings, source);
     const audible = recordings.filter(({ frame, retimeOffset }) => visible(frame, retimeOffset));
-    const limit = data.trim?.end ? picture.duration : Infinity;
-    const languageAudio = data.languages.map((language) => ({ language, lanes: audioLanes(audible, language, picture, fps, limit) }));
-    const languageEnd = ({ lanes }) => lanes.reduce((end, lane) => Math.max(end, lane.at(-1)?.end ?? 0), picture.duration);
-    const commonEnd = languageAudio.reduce((end, track) => Math.max(end, languageEnd(track)), picture.duration);
+    const languageAudio = data.languages.map((language) => ({ language, lanes: audioLanes(audible, language, picture, fps) }));
     const frame = normalizeDeviceFrame(data.frame);
     const projectOutput = normalizeProjectOutput(data.output);
-    function output(name, duration, video, tracks) {
-        const segments = [...picture.segments];
-        if (video && duration > picture.duration) {
-            segments.push({ source: count - 1, sourceEnd: count, start: picture.duration, end: duration, speed: 0 });
-        }
-        return { picture: { ...picture, segments }, fps, rate: reported, effects, frame: video ? frame : null,
+    function output(name, video, tracks) {
+        return { picture, fps, rate: reported, effects, frame: video ? frame : null,
             output: projectOutput, markers: data.markers.filter(({ frame }) => visible(frame)),
-            count, duration, name, video, tracks, exactEnd: Boolean(data.trim?.end) };
+            count, duration: picture.duration, name, video, tracks, exactEnd: Boolean(data.trim?.end) };
     }
-    if (mode === 'multitrack') return [output(names[0], commonEnd, true, languageAudio)];
-    return languageAudio.map((track, i) => output(names[i], mode === 'separate' ? languageEnd(track) : commonEnd,
-        mode === 'separate' || i === 0, [track]));
+    if (mode === 'multitrack') return [output(names[0], true, languageAudio)];
+    return languageAudio.map((track, i) => output(names[i], mode === 'separate' || i === 0, [track]));
 }
 
-module.exports = { planTimelines, picturePlan, sourcePicture, readSourceStarts };
+module.exports = { planTimelines, picturePlan, sourcePicture, readSourceStarts, validateVoiceoverBounds };

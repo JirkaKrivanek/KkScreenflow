@@ -50,15 +50,7 @@ function createTrimValidation(sourceProperties) {
                     JSON.stringify(trim[side]) !== JSON.stringify(before.trim?.[side])
                     && [...ranges.values()].some((range) => insideRange(next.bounds[side], range)));
                 if (blocked) throw new ProjectError('invalid-timeline-trim');
-            } else if (!fitsTrim(project(before, source), next, trim, durations)) {
-                throw new ProjectError('invalid-timeline-trim');
-            }
-        },
-        async recording(data, id, duration) {
-            if (!data.trim?.start && !data.trim?.end) return;
-            const { full, fps, bounds } = project(data, await timing(data.source));
-            const range = rangesFor(data.events, full, fps, new Map([[id, duration]])).get(id);
-            if (data.trim.end && range && visibleAt(range.start, bounds) && range.end > bounds.end) {
+            } else if (!fitsTrim(project(before, source), next, trim, durations, applied.changes.filter(timingChanged))) {
                 throw new ProjectError('invalid-timeline-trim');
             }
         },

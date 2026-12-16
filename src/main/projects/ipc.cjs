@@ -141,7 +141,7 @@ function registerProjects(mainWindow, settings, isMainFrame, ai, sourcePropertie
         return editorResult(project, await editProject(directory, id, versionId, action, edit, validate));
     }));
     if (ai) {
-        const narration = createNarrationGeneration(ai, trim.recording);
+        const narration = createNarrationGeneration(ai);
         mainWindow.once('closed', narration.close);
         handle('kk:projects:narration-plan', (id, target) => narration.plan(editorProject(id), target));
         handle('kk:projects:narration-start', (id, mode, target) => narration.start(editorProject(id), id, mode, target));

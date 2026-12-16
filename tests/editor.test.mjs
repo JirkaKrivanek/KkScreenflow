@@ -614,8 +614,14 @@ test('trim validation permits exact retimed boundaries and rejects cutting or ed
     const moved = { ...zoom, frame: 14 };
     await assert.rejects(validator.edit(before, { ...before, events: data.events.map((event) => event === zoom ? moved : event) },
         { kind: 'events', changes: [{ expected: zoom, event: moved }] }, recordings), { code: 'invalid-timeline-trim' });
-    await assert.rejects(validator.recording(before, 'voice', 1.6), { code: 'invalid-timeline-trim' });
-    await validator.recording(before, 'voice', 1.5);
+    const voice = data.events[3];
+    for (const [from, to, duration] of [[30, 29, 1.6], [14, 17, 1.5], [30, 29, 10]]) {
+        const expected = { ...voice, frame: from };
+        const event = { ...voice, frame: to };
+        await validator.edit({ ...before, events: [...data.events.slice(0, 3), expected] },
+            { ...before, events: [...data.events.slice(0, 3), event] },
+            { kind: 'events', changes: [{ expected, event }] }, async () => new Map([['voice', duration]]));
+    }
 });
 
 test('trimmed playback maps its zero and last frame to the same picture boundaries as export', () => {
@@ -632,4 +638,14 @@ test('trimmed playback maps its zero and last frame to the same picture boundari
     assert.equal(grid.toOutput(end.frame, end.retimeOffset) - grid.toOutput(start.frame, start.retimeOffset), clock.picture.duration);
     const last = clock.anchorAt(clock.duration);
     assert.equal(Math.round(clock.position(last.frame, last.retimeOffset) * fps), clock.picture.duration - 1);
+});
+
+
+test('voiceover markers show only the portion inside the timeline', () => {
+    const source = sourceClock({ fps: 10, frames: 40 }, null, 4);
+    const events = [{ id: 'left', type: 'voiceover', frame: 5 }, { id: 'right', type: 'voiceover', frame: 25 }];
+    const trim = { start: { frame: 10, retimeOffset: 0 }, end: { frame: 30, retimeOffset: 0 } };
+    const clock = outputClock(source, events, 10, trim, outputGrid(source, events, 10));
+    const { markers } = eventLanes(events, clock, 200, new Map([['left', 5], ['right', 1]]));
+    assert.deepEqual(markers.map(({ position, span }) => [position, span]), [[0, 200], [.75, 50]]);
 });

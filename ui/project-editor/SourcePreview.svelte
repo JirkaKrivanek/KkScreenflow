@@ -15,7 +15,7 @@
     let {
         clip, media, clock, frame, loading, unavailable, indexPending, text, onDuration, onSeek, onPlaybackFrame,
         raster, display, selected, editing, onGeometry, onPoint, events, clickStyle, clickAppearance, showEffectsPreview, onTogglePreview, scaleControl, projectName,
-        shortcuts, platform, recordings, visibleEvents, holdForNarration, primaryLanguage, audioSettings, loadAudio, timelineClock, retimeOffset = 0,
+        shortcuts, platform, recordings, visibleEvents, primaryLanguage, audioSettings, loadAudio, timelineClock, retimeOffset = 0,
     } = $props();
     let video = $state();
     let canvas;
@@ -201,7 +201,7 @@
     function playRetimed() {
         const timing = timelineClock;
         const { fps, picture } = timing;
-        const end = holdForNarration ? cues.reduce((last, cue) => Math.max(last, cue.end), timing.duration) : timing.duration;
+        const end = timing.duration;
         const from = outputPosition >= (picture.duration - 1) / fps ? 0 : outputPosition;
         const state = { time: from, origin: performance.now(), frame: -1, segment: null, startingVideo: false };
         retimed = state;

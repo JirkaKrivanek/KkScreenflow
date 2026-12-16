@@ -116,7 +116,7 @@
     let display = $state.raw(null);
     let raster = $derived(rasterSize(clip?.resolution, display));
     let events = $state.raw([]);
-    const { emptyTrim, trimBounds, insideRange, visibleAt, outputEventRange } = timelineTrim;
+    const { emptyTrim, trimBounds, insideRange, visibleAt, outputEventRange, voiceoverRange, voiceoverOverflow } = timelineTrim;
     let trim = $state.raw(emptyTrim);
     const trimmed = $derived(Boolean(trim.start || trim.end));
     const grid = $derived(outputGrid(clock, events, media?.fps));
@@ -125,7 +125,7 @@
     const hasRetime = (items) => items.some(({ type }) => type === 'freeze' || type === 'slowdown');
     const retimed = $derived(hasRetime(events));
     const visibleEvents = $derived(!trimmed || !bounds ? events : events.filter((event) =>
-        visibleAt(outputEventRange(event, grid, timelineClock.fps, retimed).start, bounds)));
+        visibleAt(outputEventRange(event, grid, timelineClock.fps, retimed).start, bounds) || overflowingVoiceovers.has(event.id)));
     const visibleMarkers = $derived(!trimmed || !bounds ? markers : markers.filter(markerInTrim));
     const cutFrame = $derived(bounds ? grid.toOutput(frame, retimeOffset) : 0);
     const cutBlocked = $derived(Boolean(bounds && events.some((event) => insideRange(cutFrame,
@@ -160,6 +160,13 @@
     const narrationErrors = $derived({ ...aiText.errors, ...text.errors });
     let languages = $state.raw(projectLanguages.readProjectLanguages());
     const voiceoverDurations = $derived(longestVoiceovers(recordings, languages));
+    function crossesVoiceoverBoundary(frame, offset, duration) {
+        return Boolean(bounds && duration > 0
+            && voiceoverOverflow(voiceoverRange(grid.toOutput(frame, offset), duration, timelineClock.fps), bounds));
+    }
+    const overflowingVoiceovers = $derived(new Set(narrationEventsInOrder.filter((event) =>
+        crossesVoiceoverBoundary(event.frame, event.retimeOffset, voiceoverDurations.get(event.id))).map(({ id }) => id)));
+    const buildBlocked = $derived(overflowingVoiceovers.size > 0);
     const languageNames = $derived(new Intl.DisplayNames(language, { type: 'language' }));
     const selectedLanguages = $derived(languages.map((id) => ({ id, name: languageNames.of(id) })));
     const availableLanguages = $derived(projectLanguages.projectLanguageCodes.filter((id) => !languages.includes(id))
@@ -1122,7 +1129,7 @@
     async function openTimelineDialog() {
         await fieldWrites;
         await pendingWrite;
-        if (!active || !clip || pending || dialogOpen) return;
+        if (!active || !clip || pending || dialogOpen || buildBlocked) return;
         dismissTimelineReview();
         preview?.pause();
         const request = ++timelineDialogRequest;
@@ -1256,6 +1263,7 @@
         await fieldWrites;
         await pendingWrite;
         if (!active || pending || dialogOpen || !sameSource(source, clip) || !name) return;
+        if (buildBlocked) return reportError('timeline-voiceover-overflow');
         dismissTimelineReview();
         timelineProgress = { stage: 'preparing' };
         pending = 'creating';
@@ -1344,10 +1352,12 @@
                 {#if recordingWarnings.size}<ActionIcon type="warning" />{/if}
                 {text.narration.translation.title}
             </button>
-            <button class="button primary build-timeline" disabled={!clip || Boolean(pending)} type="button"
-                onclick={openTimelineDialog}>
-                {pending === 'creating' ? text.creating : text.build}
-            </button>
+            <span title={buildBlocked ? text.errors['timeline-voiceover-overflow'] : undefined}>
+                <button class="button primary build-timeline" disabled={!clip || Boolean(pending) || buildBlocked} type="button"
+                    onclick={openTimelineDialog}>
+                    {pending === 'creating' ? text.creating : text.build}
+                </button>
+            </span>
         </div>
     </header>
 
@@ -1360,7 +1370,7 @@
             frame={previewAnchor.frame} retimeOffset={previewAnchor.retimeOffset} {text} {indexPending}
             {display} {raster} {platform} {shortcuts} selected={!movePreview && !keyboardPreview ? selected : null}
             {events} {visibleEvents} {clickStyle} {clickAppearance} {showEffectsPreview} {onTogglePreview} {scaleControl} editing={Boolean(pending)}
-            {recordings} holdForNarration={Boolean(trim.start && !trim.end)} primaryLanguage={languages[0]} audioSettings={aiOptions?.audio} loadAudio={loadNarrationAudio}
+            {recordings} primaryLanguage={languages[0]} audioSettings={aiOptions?.audio} loadAudio={loadNarrationAudio}
             loading={previewLoading} unavailable={previewUnavailable}
             onDuration={(duration) => mediaDuration = duration} onSeek={seek}
             onGeometry={(size) => display = size} onPoint={(point) => editFields(selected.id, { point })}
@@ -1457,7 +1467,7 @@
         {#key media?.url}
             <SourceTimeline bind:this={timeline} {clip} {media} {display} clock={timelineClock} {frame} {retimeOffset} {text} {platform} {shortcuts}
                 initialView={timelineView} onRestorePlayhead={restoreTimelinePlayhead} onSaveView={saveTimelineView}
-                events={visibleEvents} markers={visibleMarkers} {trimActions} onTrim={changeTrim} {snapping} {selected} {selectedMarker} warnings={timelineWarnings} {voiceoverDurations} busy={Boolean(pending)}
+                events={visibleEvents} markers={visibleMarkers} {trimActions} onTrim={changeTrim} {snapping} {selected} {selectedMarker} warnings={timelineWarnings} {voiceoverDurations} {crossesVoiceoverBoundary} busy={Boolean(pending)}
                 onToggleMarker={() => changeMarkers()} onClearMarkers={() => changeMarkers(true)}
                 canScanScenes={Boolean(media && clock?.count > 1)} onScanScenes={scanSourceScenes}
                 {editorLayout} onTrackHeights={(changes) => onLayoutChange({ ...editorLayout, ...changes })}

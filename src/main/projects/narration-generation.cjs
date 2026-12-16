@@ -1,5 +1,4 @@
 const { randomUUID } = require('node:crypto');
-const { wavDuration } = require('../ai/wav-audio.cjs');
 const { AiError } = require('../ai/ai-errors.cjs');
 const { elevenSpeechBody } = require('../ai/elevenlabs.cjs');
 const { findModel, validVoice } = require('../ai/model-catalog.cjs');
@@ -78,7 +77,7 @@ function recordedNarration(data, settings, stored) {
     return { issues, ready };
 }
 
-function createNarrationGeneration(ai, validateRecording) {
+function createNarrationGeneration(ai) {
     let job;
     let preparing = false;
 
@@ -88,17 +87,13 @@ function createNarrationGeneration(ai, validateRecording) {
         return { store, plan: narrationPlan(data, ai.read(), store.items, target) };
     }
 
-    async function run(current, tasks, store, location) {
+    async function run(current, tasks, store) {
         for (const task of tasks) {
             const { id, language } = task;
             if (current.signal.aborted) break;
             current.progress.current = { id, language, modelId: task.input.modelId };
             try {
                 const output = await ai.service.synthesizeSpeech(task.input, current.signal);
-                if (validateRecording) {
-                    const data = editorData(await readVersion(location.directory, location.versionId));
-                    if (data.trim) await validateRecording(data, id, wavDuration(Buffer.from(output.bytes)));
-                }
                 await store.replace(task, output, current.signal);
                 current.progress.succeeded++;
             } catch (error) {
@@ -131,7 +126,7 @@ function createNarrationGeneration(ai, validateRecording) {
                 const progress = { runId: randomUUID(), state: tasks.length ? 'running' : 'finished',
                     total: tasks.length, done: 0, succeeded: 0, errors: [], current: null };
                 job = { projectId, controller, signal: controller.signal, progress };
-                if (tasks.length) void run(job, tasks, store, location);
+                if (tasks.length) void run(job, tasks, store);
                 return { progress, deliveryUnsupported: plan.deliveryUnsupported };
             } finally {
                 preparing = false;

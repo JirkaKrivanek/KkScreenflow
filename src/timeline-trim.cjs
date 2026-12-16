@@ -24,8 +24,15 @@ function outputEventRange(event, picture, fps, retimed, voiceoverDuration) {
         return retimed ? zoomOutputRange(event, picture)
             : { start, end: Math.max(start + 1, picture.toOutput(event.frame + event.durationFrames)) };
     }
-    const length = event.type === 'voiceover' && voiceoverDuration > 0 ? Math.ceil(voiceoverDuration * fps) : 0;
-    return { start, end: start + length };
+    return event.type === 'voiceover' ? voiceoverRange(start, voiceoverDuration, fps) : { start, end: start };
+}
+
+function voiceoverRange(start, duration, fps) {
+    return { start, end: start + (duration > 0 ? Math.ceil(duration * fps) : 0) };
+}
+
+function voiceoverOverflow(range, bounds) {
+    return insideRange(bounds.start, range) || insideRange(bounds.end, range);
 }
 
 function insideRange(frame, { start, end }) {
@@ -41,11 +48,16 @@ function rangesFor(events, picture, fps, durations) {
     return new Map(events.map((event) => [event.id, outputEventRange(event, picture, fps, retimed, durations.get(event.id))]));
 }
 
-function fitsTrim(before, after, trim, durations) {
+function fitsTrim(before, after, trim, durations, changes) {
+    const movedVoiceovers = new Set(changes.filter(({ expected, event }) => expected?.type === 'voiceover'
+        && event.type === 'voiceover').map(({ event }) => event.id));
     const previous = rangesFor(before.events, before.full, before.fps, durations);
     const updated = rangesFor(after.events, after.full, after.fps, durations);
     return [...updated].every(([id, range]) => {
         const original = previous.get(id);
+        if (movedVoiceovers.has(id) && (visibleAt(original.start, before.bounds) || voiceoverOverflow(original, before.bounds))) {
+            return visibleAt(range.start, after.bounds);
+        }
         if (!original && !visibleAt(range.start, after.bounds)) return false;
         if (original && ((original.start < before.bounds.start) !== (range.start < after.bounds.start)
             || (original.start >= before.bounds.end) !== (range.start >= after.bounds.end))) return false;
@@ -81,4 +93,4 @@ function trimPicture(picture, { start, end }) {
     };
 }
 
-module.exports = { emptyTrim, readTrim, trimBounds, outputEventRange, insideRange, visibleAt, rangesFor, fitsTrim, trimPicture };
+module.exports = { emptyTrim, readTrim, trimBounds, outputEventRange, insideRange, visibleAt, voiceoverRange, voiceoverOverflow, rangesFor, fitsTrim, trimPicture };

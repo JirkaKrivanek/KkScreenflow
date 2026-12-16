@@ -19,7 +19,7 @@
 
     let {
         clip, media, display, clock, frame, text, platform, shortcuts, onSeek, events, selected, onSelect, onDeselect, onMove, onResize, busy,
-        onDragStart, onMovePreview, warnings, voiceoverDurations, markers, snapping, onToggleMarker, onClearMarkers, onToggleSnap,
+        onDragStart, onMovePreview, warnings, voiceoverDurations, crossesVoiceoverBoundary, markers, snapping, onToggleMarker, onClearMarkers, onToggleSnap,
         trimActions, onTrim, editorLayout, onTrackHeights, canScanScenes, onScanScenes, selectedMarker, onSelectMarker, onMoveMarker, retimeOffset = 0,
         initialView, onRestorePlayhead, onSaveView,
     } = $props();
@@ -602,11 +602,15 @@
                                             : moving && marker.event.type === 'zoom' && clock.retimed
                                                 ? voiceoverSpan(durationDraft / clock.fps, markerPosition, clock, timelineWidth)
                                                 : (clock.boundary(positionPreview.frame + durationDraft) / clock.duration - markerPosition) * timelineWidth}
-                                    {@const overflow = voiceDuration > 0 && markerPosition * clock.duration + voiceDuration > clock.duration + 1e-8}
+                                    {@const voicePosition = moving ? positionPreview : marker.event}
+                                    {@const clippedStart = voiceDuration > 0 && !moving && clock.eventPosition(marker.event) < 0}
+                                    {@const overflow = crossesVoiceoverBoundary(voicePosition.frame, voicePosition.retimeOffset, voiceDuration)}
+                                    {@const clippedEnd = overflow && (!clippedStart
+                                        || clock.eventPosition(marker.event) + voiceDuration > clock.duration)}
                                     {@const box = markerBox(markerPosition, span, timelineWidth, marker.event.type)}
                                     {@const warning = warnings.get(marker.event.id)}
-                                    {@const invalid = Boolean(warning)}
-                                    {@const details = voiceDuration ? ` · ${text.durationValue(voiceDuration)}${overflow ? ` · ${text.voiceoverPastSource}` : ''}` : ''}
+                                    {@const invalid = overflow || Boolean(warning)}
+                                    {@const details = voiceDuration ? ` · ${text.durationValue(voiceDuration)}${overflow ? ` · ${text.voiceoverOutsideTimeline}` : ''}` : ''}
                                     {@const label = `${eventLabel(marker.event, text)} · ${text.eventFrame((moving ? positionPreview.frame : marker.event.frame) + 1)}${details}${warning ? ` · ${warning}` : ''}`}
                                     <button type="button" class="event-marker" data-type={marker.event.type} class:chosen={picked} class:invalid
                                         class:interval={span > 0}
@@ -616,7 +620,7 @@
                                         onpointerdown={(event) => startItem(event, marker.event, marker.position)}
                                         onclick={(event) => { if (event.detail === 0) onSelect(marker.event); }}>
                                         {#if span > 0}
-                                            <span class="interval-line" class:overflow aria-hidden="true"
+                                            <span class="interval-line" class:clippedStart class:clippedEnd aria-hidden="true"
                                                 style:left={`${markerPosition * timelineWidth - box.left - 1}px`}
                                                 style:width={`${span}px`}></span>
                                         {:else if marker.event.type === 'click' || marker.event.type === 'freeze'}
@@ -827,7 +831,9 @@
     }
     .interval-line::before { left: 0; transform: translate(-50%, -50%); }
     .interval-line::after { right: 0; transform: translate(50%, -50%); }
-    .interval-line.overflow::after { display: none; }
+    .interval-line.clippedStart { border-start-start-radius: 0; border-end-start-radius: 0; }
+    .interval-line.clippedEnd { border-start-end-radius: 0; border-end-end-radius: 0; }
+    .interval-line.clippedStart::before, .interval-line.clippedEnd::after { display: none; }
     .duration-handle {
         position: absolute;
         inset-block: 0;

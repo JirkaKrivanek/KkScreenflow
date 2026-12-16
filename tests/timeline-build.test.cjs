@@ -22,7 +22,7 @@ const template = { id: randomUUID(), name: 'Teaching', body: 'Speak clearly.' };
 const modelId = 'gemini-3.8-flash-tts';
 const voiceId = 'Kore';
 const marker = { id: randomUUID(), frame: 75, note: 'Explanation', highlighted: true };
-const event = { id: randomUUID(), type: 'voiceover', frame: 95, text: 'Ready.', instructionId: template.id,
+const event = { id: randomUUID(), type: 'voiceover', frame: 90, text: 'Ready.', instructionId: template.id,
     voice: { modelId, voiceId }, translations: { cs: { text: 'Hotovo.', source: sourceFingerprint('en', 'Ready.') } } };
 
 function fakeResolve() {
@@ -171,9 +171,9 @@ async function setup(t) {
     await commit('events', { changes: [{ id: event.id, expected: null, event }] });
     await commit('markers', { expected: [], markers: [marker] });
     const store = await openAudioStore(location.directory, location.versionId);
-    async function record(language, fill = language === 'cs' ? 1 : 0) {
+    async function record(language, fill = language === 'cs' ? 1 : 0, seconds = 1) {
         const text = language === 'en' ? event.text : event.translations.cs.text;
-        const samples = Buffer.alloc(48000, fill);
+        const samples = Buffer.alloc(48000 * seconds, fill);
         const signature = fingerprint({ text, language, modelId, voice: voiceId, instructions: template.body });
         await store.replace({ id: event.id, language, signature }, { bytes: pcmToWav([samples], samples.length) }, new AbortController().signal);
     }
@@ -203,7 +203,7 @@ test('three output modes share timing where needed, import WAVs once and use rea
     const combined = mock.timelines.at(-1);
     assert.deepEqual(combined.tracks.audio, ['Zvuk záznamu', 'angličtina (EN)', 'čeština (CS)']);
     assert.deepEqual(combined.markers[0].slice(0, 4), [75, 'Yellow', 'Explanation', 'Explanation']);
-    assert.deepEqual(combined.items.filter(({ trackIndex }) => trackIndex > 1).map(({ recordFrame }) => recordFrame), [108095, 108095]);
+    assert.deepEqual(combined.items.filter(({ trackIndex }) => trackIndex > 1).map(({ recordFrame }) => recordFrame), [108090, 108090]);
     assert.deepEqual((await build('audio-only', [], 'Publish')).names, ['Publish', 'Publish – CS – Audio']);
     const [main, alternate] = mock.timelines.slice(-2);
     assert.ok(main.items.some(({ mediaType }) => mediaType === 1));
@@ -221,8 +221,10 @@ test('three output modes share timing where needed, import WAVs once and use rea
     assert.equal(await mock.pool.GetCurrentFolder(), mock.root);
 });
 
-test('a saved frame covers every video segment including the narration tail without affecting audio or timing', async (t) => {
+test('a saved frame covers every video segment including an explicit freeze without affecting audio or timing', async (t) => {
     const { mock, build, commit } = await setup(t);
+    const freeze = { id: randomUUID(), type: 'freeze', frame: 119, durationMs: 200 };
+    await commit('events', { changes: [{ id: freeze.id, expected: null, event: freeze }] });
     await build('multitrack');
     const original = mock.timelines[0];
     assert.ok(original.items.every(item => !item.fusion));
@@ -236,7 +238,7 @@ test('a saved frame covers every video segment including the narration tail with
         assert.equal(await timeline.GetSetting('timelineResolutionHeight'), videoItems.length ? '1080' : '720');
         assert.equal(await timeline.GetSetting('timelineOutputResolutionWidth'), videoItems.length ? '1920' : '1280');
         assert.equal(await timeline.GetSetting('timelineOutputResolutionHeight'), videoItems.length ? '1080' : '720');
-        assert.deepEqual(videoItems.map(item => item.end), timeline === mock.timelines.at(-1) ? [] : [108120, 108125]);
+        assert.deepEqual(videoItems.map(item => item.end), timeline === mock.timelines.at(-1) ? [] : [108119, 108125, 108126]);
         for (const item of videoItems) {
             assert.match(item.fusion, /Bezel = Background[^\n]*TopLeftRed = Input \{ Value = 1 \}/u);
             assert.match(item.fusion, /Bezel = Background[^\n]*Depth = Input \{ Value = 4 \}/u);
@@ -287,10 +289,10 @@ test('output settings build a square video and loop a selected timeline under th
     const layers = main.items.filter(({ mediaType }) => mediaType === 1);
     const backgrounds = layers.filter(({ trackIndex }) => trackIndex === 1);
     assert.deepEqual(backgrounds.map(({ recordFrame, end }) => [recordFrame - 108000, end - 108000]),
-        [[0, 40], [40, 80], [80, 120], [120, 125]]);
+        [[0, 40], [40, 80], [80, 120]]);
     assert.ok(backgrounds.every(item => item.mediaPoolItem === background.mediaItem && item.Scaling === 3));
     const recordings = layers.filter(({ trackIndex }) => trackIndex === 2);
-    assert.equal(recordings.length, 2);
+    assert.equal(recordings.length, 1);
     assert.ok(recordings.every(({ fusion }) => /OutputCanvas = Background[^\n]*Depth = Input \{ Value = 4 \}/u.test(fusion)));
     assert.deepEqual(audio.tracks.video, []);
     assert.ok(audio.items.every(({ mediaType }) => mediaType === 2));
@@ -382,7 +384,8 @@ test('accelerated source video and audio stay aligned and markers on one frame a
     const fast = { id: randomUUID(), type: 'slowdown', frame: 75, durationFrames: 32, speed: 1600 };
     const second = { ...marker, id: randomUUID(), frame: 76, note: 'Second note', highlighted: false };
     await commit('markers', { expected: [marker], markers: [marker, second] });
-    await commit('events', { changes: [{ id: fast.id, expected: null, event: fast }] });
+    await commit('events', { changes: [{ id: fast.id, expected: null, event: fast },
+        { id: event.id, expected: event, event: { ...event, frame: 60 } }] });
     await build('multitrack');
     const [timeline] = mock.timelines;
     assert.deepEqual(timeline.items.filter(({ speed }) => speed === 1600)
@@ -590,7 +593,9 @@ test('trimmed exports rebase source media, markers and narration in all output m
     const left = { start: anchor(30), end: null };
     await commit('trim', { expected: { start: null, end: null }, trim: left });
     await build('multitrack', [], 'Left');
-    assert.equal(await mock.timelines[0].GetEndFrame(), 108101);
+    assert.equal(await mock.timelines[0].GetEndFrame(), 108096);
+    const moved = { ...event, frame: 85 };
+    await commit('events', { changes: [{ id: event.id, expected: event, event: moved }] });
     await commit('trim', { expected: left, trim: { ...left, end: anchor(115) } });
     for (const mode of ['separate', 'multitrack', 'audio-only']) await build(mode, [], mode);
     for (const timeline of mock.timelines.slice(1)) {
@@ -601,6 +606,29 @@ test('trimmed exports rebase source media, markers and narration in all output m
         assert.equal(original.recordFrame, 108000);
         const narration = timeline.items.filter((item) => item.mediaPoolItem.seconds === 1);
         assert.ok(narration.length);
-        assert.ok(narration.every(({ recordFrame, end }) => recordFrame === 108071 && end === 108091));
+        assert.ok(narration.every(({ recordFrame, end }) => recordFrame === 108061 && end === 108091));
     }
+});
+
+test('Resolve rejects voiceovers crossing either boundary until they fit, including audio longer than the source', async (t) => {
+    const { mock, build, record, commit } = await setup(t);
+    const none = { start: null, end: null };
+    const left = { ...none, start: { frame: 95, retimeOffset: 0 } };
+    const right = { ...none, end: { frame: 115, retimeOffset: 0 } };
+    const error = { code: 'timeline-voiceover-overflow' };
+    await commit('trim', { expected: none, trim: left });
+    await assert.rejects(build('multitrack'), error);
+    await commit('trim', { expected: left, trim: right });
+    await assert.rejects(build('audio-only'), error);
+    assert.deepEqual(mock.timelines, []);
+    assert.equal(mock.importCount, 0);
+
+    const moved = { ...event, frame: 85 };
+    await commit('events', { changes: [{ id: event.id, expected: event, event: moved }] });
+    assert.deepEqual((await build('separate')).names, ['Demo – EN', 'Demo – CS']);
+
+    await commit('trim', { expected: right, trim: none });
+    await record('cs', 1, 5);
+    await assert.rejects(build('multitrack'), error);
+    assert.equal(mock.timelines.length, 2);
 });

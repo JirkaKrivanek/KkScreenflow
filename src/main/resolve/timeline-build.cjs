@@ -7,7 +7,7 @@ const { fingerprint } = require('../projects/narration-text.cjs');
 const { ResolveError } = require('./bridge.cjs');
 const { outputModes } = require('../../timeline-output.cjs');
 const { visibleAt } = require('../../timeline-trim.cjs');
-const { planTimelines, sourcePicture, readSourceStarts } = require('./timeline-plan.cjs');
+const { planTimelines, sourcePicture, readSourceStarts, validateVoiceoverBounds } = require('./timeline-plan.cjs');
 const { openBuildStore } = require('./timeline-assets.cjs');
 const { writeTimeline } = require('./timeline-writer.cjs');
 
@@ -187,13 +187,15 @@ function createTimelineBuilder({ activeMediaPool, selectedSource, selectedMusic,
                 ? await readSourceStarts(output.properties) : undefined;
             const source = sourcePicture(data, output.properties, starts);
             const visible = (event) => visibleAt(source.full.toOutput(event.frame, event.retimeOffset), source.bounds);
-            const narrationData = { ...data, events: data.events.filter(visible) };
             const recordings = [];
             let skippedVoiceovers = 0;
-            if (narrationData.events.some(({ type }) => type === 'voiceover')) {
+            if (data.events.some(({ type }) => type === 'voiceover')) {
                 const audio = await openAudioStore(directory, versionId);
-                const { issues, ready } = recordedNarration(narrationData, ai.read(), audio.items);
-                for (const { id, frame, retimeOffset, language, duration } of ready) {
+                const { issues: allIssues, ready } = recordedNarration(data, ai.read(), audio.items);
+                validateVoiceoverBounds(ready, source);
+                const visibleIds = new Set(data.events.filter(visible).map(({ id }) => id));
+                const issues = allIssues.filter(({ id }) => visibleIds.has(id));
+                for (const { id, frame, retimeOffset, language, duration } of ready.filter(visible)) {
                     let recording;
                     try {
                         recording = await audio.read(id, language);

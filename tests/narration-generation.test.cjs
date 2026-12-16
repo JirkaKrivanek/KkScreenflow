@@ -222,3 +222,21 @@ test('changing the primary language promotes a known translation and undo restor
     assert.deepEqual((await edit('undo')).events[0], before);
     assert.deepEqual((await edit('redo')).events[0], switched.events[0]);
 });
+
+test('generates and stores a full WAV that extends beyond the project trim', async (t) => {
+    const { project, event, location, commit } = await fixture(t);
+    await commit('trim', { expected: { start: null, end: null }, trim: {
+        start: null, end: { frame: event.frame + 1, retimeOffset: 0 },
+    } });
+    const samples = Buffer.alloc(48000 * 10);
+    const bytes = pcmToWav([samples], samples.length);
+    const generation = createNarrationGeneration({
+        read: () => ({ voiceInstructions: [template], hasKeyByProvider: { google: true } }),
+        service: { synthesizeSpeech: async () => ({ bytes }) },
+    });
+    const start = await generation.start(location, project.id, 'single', { id: event.id, language: 'en' });
+    const { succeeded, errors } = await finished(generation, project, start);
+    assert.equal(succeeded, 1);
+    assert.deepEqual(errors, []);
+    assert.equal((await openAudioStore(location.directory, location.versionId)).items[`${event.id}/en`].duration, 10);
+});
