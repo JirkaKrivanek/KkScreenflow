@@ -366,6 +366,11 @@ export default {
         build: 'Create timeline',
         confirmBuild: 'Create',
         creating: 'Creating timeline…',
+        buildProgress: {
+            preparing: 'Preparing source clips and audio…',
+            building: 'Creating timeline',
+            finishing: 'Saving timelines in Resolve…',
+        },
         clip: 'Clip',
         noClip: 'Choose a source clip',
         chooseClip: 'Choose source clip',

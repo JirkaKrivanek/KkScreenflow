@@ -20,7 +20,7 @@ Kk Screenflow helps you create multilingual video tutorials from a screen record
 
 Kk Screenflow is a **DaVinci Resolve Studio** plugin for turning screen recordings into video tutorials. Use it to time click highlights, zooms, and voiceovers, then build editable Resolve timelines in multiple languages from the same recording.
 
-**Version 0.39.1** · [Download as ZIP](https://github.com/JirkaKrivanek/KkScreenflow/archive/refs/heads/main.zip) · [Detailed specification (Czech)](specification.md)
+**Version 0.40.0** · [Download as ZIP](https://github.com/JirkaKrivanek/KkScreenflow/archive/refs/heads/main.zip) · [Detailed specification (Czech)](specification.md)
 
 For variable-frame-rate recordings, exports use source video timestamps when available. Click highlights are rendered at the source resolution before zooming. Rebuild any existing timelines to apply these fixes.
 
@@ -53,7 +53,7 @@ Select a single, double, or long click and open its **Click effect** tab to set 
 2. In Kk Screenflow, choose **New project**, select a parent folder, and enter a name. Use **Clip** to select your recording from the Media Pool.
 3. Find the frame you want in the preview and add an event. You can highlight a click, zoom into part of the frame, slow down or freeze the footage, or add a voiceover.
 4. For multilingual narration, set the project languages and voices. Open **Translations and voiceovers** to proofread scripts, translate them, and generate recordings. Missing or outdated recordings add a red exclamation mark to the button and a centered exclamation mark to each affected voiceover on the timeline. The dialog highlights affected voiceovers and languages in red and shows what each language needs. After editing a script, you can regenerate just the recordings that changed. If timeline creation warns that recordings would be skipped, open **Translations and voiceovers** directly from the warning to review the first affected voiceover.
-5. Choose **Create timeline**. You can create one timeline per language, a shared video timeline with separate language tracks, or a main video timeline with separate audio timelines. You can continue editing the result in Resolve.
+5. Choose **Create timeline**. You can create one timeline per language, a shared video timeline with separate language tracks, or a main video timeline with separate audio timelines. The progress dialog shows the current phase and, for batches, the name and position of the timeline being built. You can continue editing the result in Resolve.
 
 Deselect the current event to open the project inspector. Its icon tabs group the project name and Resolve output bin under **Project**, preferred AI voices under **Voices**, voice instructions and the project glossary under **Instructions**, and primary and additional project languages under **Languages**. Hover over an icon to see its label. Use the Left and Right Arrow keys to switch tabs when an icon has focus. Screenflow remembers the last selected tab across projects and when you reopen the plugin.
 

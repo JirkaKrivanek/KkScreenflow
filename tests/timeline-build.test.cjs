@@ -184,14 +184,20 @@ async function setup(t) {
         assert.equal(id, project.id);
         return location;
     }, { read: () => ({ voiceInstructions: [template] }) }, createSettings(join(parent, 'settings')));
-    const build = (mode, remove = [], name = 'Demo') => adapter.createTimeline(source.poolId, source.id, name,
-        { projectId: project.id, mode, remove, locale: 'cs' });
+    const build = (mode, remove = [], name = 'Demo', onProgress) => adapter.createTimeline(source.poolId, source.id, name,
+        { projectId: project.id, mode, remove, locale: 'cs' }, onProgress);
     return { mock, build, record, project, commit, adapter };
 }
 
 test('three output modes share timing where needed, import WAVs once and use real language names', async (t) => {
     const { mock, build } = await setup(t);
-    assert.deepEqual((await build('separate')).names, ['Demo – EN', 'Demo – CS']);
+    const progress = [];
+    assert.deepEqual((await build('separate', [], 'Demo', (update) => progress.push(update))).names, ['Demo – EN', 'Demo – CS']);
+    assert.deepEqual(progress, [
+        { stage: 'building', current: 1, total: 2, name: 'Demo – EN' },
+        { stage: 'building', current: 2, total: 2, name: 'Demo – CS' },
+        { stage: 'finishing' },
+    ]);
     assert.deepEqual((await build('multitrack')).names, ['Demo']);
     assert.equal(mock.importCount, 2);
     const combined = mock.timelines.at(-1);
@@ -462,7 +468,7 @@ test('a stale WAV is described per language and only skipped after the same issu
     const { mock, build, commit, adapter, project } = await setup(t);
     const next = { ...event, translations: { cs: { ...event.translations.cs, text: 'Už je hotovo.' } } };
     await commit('events', { changes: [{ id: event.id, expected: event, event: next }] });
-    const { voiceoverReview } = await build('multitrack');
+    const { voiceoverReview } = await build('multitrack', [], 'Demo', () => assert.fail('No timeline should be built before review'));
     assert.deepEqual(voiceoverReview.issues.map(({ frame, language, code }) => [frame, language, code]),
         [[event.frame, 'cs', 'voiceover-recording-stale']]);
     assert.equal(mock.timelines.length, 0);

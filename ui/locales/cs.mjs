@@ -380,6 +380,11 @@ export default {
         build: 'Vytvořit časovou osu',
         confirmBuild: 'Vytvořit',
         creating: 'Vytvářím časovou osu…',
+        buildProgress: {
+            preparing: 'Připravuji zdrojové klipy a zvuk…',
+            building: 'Vytvářím časovou osu',
+            finishing: 'Ukládám časové osy v Resolve…',
+        },
         clip: 'Klip',
         noClip: 'Vyber zdrojový klip',
         chooseClip: 'Vybrat zdrojový klip',

@@ -16,19 +16,23 @@ contextBridge.exposeInMainWorld('kkInterface', {
     platform: process.platform,
 });
 
-let nextAiRequest = 0;
-async function invokeAi(channel, request, onModel) {
-    if (typeof onModel !== 'function') return ipcRenderer.invoke(channel, request);
-    const requestId = ++nextAiRequest;
-    const receive = (_event, id, model) => {
-        if (id === requestId) onModel(model);
+let nextRequestId = 0;
+async function invokeWithUpdates(channel, args, updateChannel, onUpdate) {
+    if (typeof onUpdate !== 'function') return ipcRenderer.invoke(channel, ...args);
+    const requestId = ++nextRequestId;
+    const receive = (_event, id, update) => {
+        if (id === requestId) onUpdate(update);
     };
-    ipcRenderer.on('kk:ai:model', receive);
+    ipcRenderer.on(updateChannel, receive);
     try {
-        return await ipcRenderer.invoke(channel, request, requestId);
+        return await ipcRenderer.invoke(channel, ...args, requestId);
     } finally {
-        ipcRenderer.removeListener('kk:ai:model', receive);
+        ipcRenderer.removeListener(updateChannel, receive);
     }
+}
+
+function invokeAi(channel, request, onModel) {
+    return invokeWithUpdates(channel, [request], 'kk:ai:model', onModel);
 }
 
 contextBridge.exposeInMainWorld('kkAi', {
@@ -66,7 +70,8 @@ contextBridge.exposeInMainWorld('kkProjects', {
 contextBridge.exposeInMainWorld('kkResolve', {
     openSourcePicker: (editorId, mode) => ipcRenderer.invoke('kk:resolve:open-source-picker', editorId, mode),
     savePickerView: (token, view) => ipcRenderer.invoke('kk:resolve:save-picker-view', token, view),
-    createTimeline: (poolId, clipId, name, request) => ipcRenderer.invoke('kk:resolve:create-timeline', poolId, clipId, name, request),
+    createTimeline: (poolId, clipId, name, request, onProgress) => invokeWithUpdates('kk:resolve:create-timeline',
+        [poolId, clipId, name, request], 'kk:resolve:timeline-progress', onProgress),
     getTimelineBuildHistory: (projectId, poolId, clipId) => ipcRenderer.invoke('kk:resolve:timeline-build-history', projectId, poolId, clipId),
     openPreview: (poolId, clipId) => ipcRenderer.invoke('kk:resolve:preview-open', poolId, clipId),
     indexPreview: (token) => ipcRenderer.invoke('kk:resolve:preview-index', token),

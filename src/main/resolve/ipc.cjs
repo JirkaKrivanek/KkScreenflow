@@ -13,17 +13,21 @@ function registerResolve(settings, isMainFrame, media, editorProject, ai) {
     const backgroundPicker = createPickerState(settings, 'background-picker');
     let pickerRequest = 0;
 
-    function handle(channel, operation, fallback = 'media-pool-failed') {
+    function handleRequest(channel, operation, fallback = 'media-pool-failed') {
         ipcMain.handle(channel, async (event, ...args) => {
             if (!isMainFrame(event)) throw new Error('Invalid Resolve request');
             try {
-                return { value: await operation(...args) };
+                return { value: await operation(event, ...args) };
             } catch (error) {
                 if (error instanceof ResolveError || error instanceof ProjectError) return { error: error.code };
                 console.warn(`${channel} failed:`, error.message);
                 return { error: fallback };
             }
         });
+    }
+
+    function handle(channel, operation, fallback) {
+        handleRequest(channel, (_event, ...args) => operation(...args), fallback);
     }
 
     handle('kk:resolve:open-source-picker', async (editorId, mode = 'video') => {
@@ -43,7 +47,14 @@ function registerResolve(settings, isMainFrame, media, editorProject, ai) {
         musicPicker.save(token, view);
         backgroundPicker.save(token, view);
     });
-    handle('kk:resolve:create-timeline', timelines.createTimeline, 'timeline-create-failed');
+    handleRequest('kk:resolve:create-timeline', (event, poolId, clipId, name, request, requestId) => {
+        const onProgress = Number.isSafeInteger(requestId) ? (progress) => {
+            if (isMainFrame(event) && !event.senderFrame.detached) {
+                event.senderFrame.send('kk:resolve:timeline-progress', requestId, progress);
+            }
+        } : undefined;
+        return timelines.createTimeline(poolId, clipId, name, request, onProgress);
+    }, 'timeline-create-failed');
     handle('kk:resolve:timeline-build-history', timelines.getBuildHistory, 'timeline-create-failed');
     handle('kk:resolve:preview-open', async (poolId, clipId) => media.open(await timelines.sourceProperties(poolId, clipId)), 'preview-file-unavailable');
     handle('kk:resolve:preview-index', (token) => media.index(token), 'preview-file-unavailable');

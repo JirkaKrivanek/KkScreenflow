@@ -72,6 +72,8 @@
     let timelineHistoryError = $state('');
     let timelineDialogRequest = 0;
     let timelineReviewNotice;
+    let timelineProgress = $state.raw(null);
+    let timelineProgressDialog = $state();
     let recordingsRequest = 0;
     const timelineNames = $derived(outputNames(timelineName.trim(), languages, timelineMode));
     const timelineRemovals = $derived(timelineHistory.filter(({ id, name }) => timelineSelection[id]
@@ -94,7 +96,7 @@
     let backgroundPickerTrigger = $state.raw(null);
     let dialogOpen = $derived(showWarning || showPicker || showOutputBinPicker || showTimelineDialog || showVoicePicker
         || showLanguagePicker || instructionEditor || publishInstruction || showTranslations || generation || showShortcutHelp
-        || sceneScan || frameColorField || musicPickerTrigger || backgroundPickerTrigger);
+        || pending === 'creating' || sceneScan || frameColorField || musicPickerTrigger || backgroundPickerTrigger);
     let allowExistingEvents = false;
     let preview;
     let timeline = $state();
@@ -1129,40 +1131,48 @@
         await pendingWrite;
         if (!active || pending || dialogOpen || !sameSource(source, clip) || !name) return;
         dismissTimelineReview();
+        timelineProgress = { stage: 'preparing' };
         pending = 'creating';
+        let result;
         try {
-            const result = resolve?.createTimeline
-                ? await resolve.createTimeline(source.poolId, source.id, name, request)
+            result = resolve?.createTimeline
+                ? await resolve.createTimeline(source.poolId, source.id, name, request, (progress) => {
+                    if (active) timelineProgress = progress;
+                })
                 : { error: 'plugin-restart-required' };
-            if (result.error) {
-                reportError(result.error, 'timeline-create-failed');
-            } else if (result.value?.voiceoverReview) {
-                const { issues, approval } = result.value.voiceoverReview;
-                const detail = issues.slice(0, 30).map(({ frame, language: code, code: reason }) =>
-                    `${text.eventFrame(frame + 1)} · ${languageNames.of(code)} · ${narrationErrors[reason] ?? narrationErrors['project-operation-failed']}`);
-                if (issues.length > detail.length) detail.push(text.buildMoreIssues(issues.length - detail.length));
-                timelineReviewNotice = notify(text.buildVoiceoverReview(issues.length), {
-                    title: text.build, type: 'warning', duration: 0, details: detail,
-                    actions: [{ label: dialogs.cancel },
-                        { label: text.narration.translation.title, run: () => void openNarrationDialog(null, issues[0]) },
-                        { label: text.buildSkipVoiceovers, primary: true,
-                        run: () => void createTimeline(source, name, { ...request, voiceoverApproval: approval }) }],
-                });
-            } else if (!result.value?.names?.length) {
-                reportError('plugin-restart-required');
-            } else {
-                const { names, cleanupWarning, skippedVoiceovers } = result.value;
-                if (cleanupWarning || skippedVoiceovers) {
-                    notify(text.created(names.join(', ')), { type: 'warning', duration: 0, details: [
-                        ...(skippedVoiceovers ? [text.buildSkippedVoiceovers(skippedVoiceovers)] : []),
-                        ...(cleanupWarning ? [text.buildCleanupWarning] : []),
-                    ] });
-                } else notify(text.created(names.join(', ')), { type: 'success' });
-            }
         } catch (failure) {
-            reportError(requestError(failure, 'timeline-create-failed'));
+            result = { error: requestError(failure, 'timeline-create-failed') };
         } finally {
+            await tick();
+            await timelineProgressDialog?.close();
+            timelineProgress = null;
             pending = '';
+        }
+        if (!active) return;
+        if (result.error) {
+            reportError(result.error, 'timeline-create-failed');
+        } else if (result.value?.voiceoverReview) {
+            const { issues, approval } = result.value.voiceoverReview;
+            const detail = issues.slice(0, 30).map(({ frame, language: code, code: reason }) =>
+                `${text.eventFrame(frame + 1)} · ${languageNames.of(code)} · ${narrationErrors[reason] ?? narrationErrors['project-operation-failed']}`);
+            if (issues.length > detail.length) detail.push(text.buildMoreIssues(issues.length - detail.length));
+            timelineReviewNotice = notify(text.buildVoiceoverReview(issues.length), {
+                title: text.build, type: 'warning', duration: 0, details: detail,
+                actions: [{ label: dialogs.cancel },
+                    { label: text.narration.translation.title, run: () => void openNarrationDialog(null, issues[0]) },
+                    { label: text.buildSkipVoiceovers, primary: true,
+                    run: () => void createTimeline(source, name, { ...request, voiceoverApproval: approval }) }],
+            });
+        } else if (!result.value?.names?.length) {
+            reportError('plugin-restart-required');
+        } else {
+            const { names, cleanupWarning, skippedVoiceovers } = result.value;
+            if (cleanupWarning || skippedVoiceovers) {
+                notify(text.created(names.join(', ')), { type: 'warning', duration: 0, details: [
+                    ...(skippedVoiceovers ? [text.buildSkippedVoiceovers(skippedVoiceovers)] : []),
+                    ...(cleanupWarning ? [text.buildCleanupWarning] : []),
+                ] });
+            } else notify(text.created(names.join(', ')), { type: 'success' });
         }
     }
 
@@ -1343,6 +1353,12 @@
     <ProgressDialog bind:this={sceneProgress} caption={text.sceneScan.title} message={text.sceneScan[sceneScan.stage]}
         value={sceneScan.value} {language}
         abort={sceneScan.stage === 'save' ? undefined : { label: text.sceneScan.abort, action: () => sceneScan.controller.abort() }} />
+{/if}
+
+{#if timelineProgress}
+    <ProgressDialog bind:this={timelineProgressDialog} caption={text.build} message={text.buildProgress[timelineProgress.stage]}
+        step={timelineProgress.total > 1 ? `${timelineProgress.current}/${timelineProgress.total}` : undefined}
+        detail={timelineProgress.name} {language} />
 {/if}
 
 {#if showWarning}

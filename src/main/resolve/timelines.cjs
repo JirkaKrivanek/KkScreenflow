@@ -133,7 +133,7 @@ function createResolveTimelines(getResolve, editorProject, ai, settings) {
             const filter = typeof mode === 'boolean' ? (mode ? 'bins' : 'video') : mode;
             return { poolId, projectName: await project.GetName(), root: await mediaTree(await pool.GetRootFolder(), filter) };
         },
-        async createTimeline(poolId, clipId, baseName, request) {
+        async createTimeline(poolId, clipId, baseName, request, onProgress) {
             const base = displayName(baseName);
             if (!base || base.length > 200 || /[\u0000-\u001f\u007f]/u.test(base)) {
                 throw new ResolveError('invalid-timeline-name');
@@ -141,7 +141,7 @@ function createResolveTimelines(getResolve, editorProject, ai, settings) {
             if (writing) throw new ResolveError('resolve-busy');
             writing = true;
             try {
-                if (request) return await builder.buildTimelines(poolId, clipId, base, request);
+                if (request) return await builder.buildTimelines(poolId, clipId, base, request, onProgress);
                 const current = await selectedSource(poolId, clipId);
                 const name = await nextTimelineName(current.project, base);
                 if ((await activeMediaPool()).poolId !== poolId) throw new ResolveError('source-changed');

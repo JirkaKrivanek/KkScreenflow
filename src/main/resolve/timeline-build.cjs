@@ -167,7 +167,7 @@ function createTimelineBuilder({ activeMediaPool, selectedSource, selectedMusic,
             const dependency = background?.poolId === poolId ? await backgroundTimelineId(existing, background) : undefined;
             return existing.filter(({ id }) => id !== dependency && owned.has(id)).map(({ id, name }) => ({ id, name }));
         },
-        async buildTimelines(poolId, clipId, baseName, request) {
+        async buildTimelines(poolId, clipId, baseName, request, onProgress) {
             const base = displayName(baseName);
             if (!validName(base)) throw new ResolveError('invalid-timeline-name');
             if (!outputModes.includes(request?.mode)) throw new ResolveError('invalid-timeline-mode');
@@ -259,7 +259,8 @@ function createTimelineBuilder({ activeMediaPool, selectedSource, selectedMusic,
                 const audioFolder = await voiceoverBin(output.pool, timelineFolder);
                 const assets = await importAssets(output.pool, audioFolder, paths, index, staged,
                     () => focusFolder(audioFolder, 'timeline-import-failed'));
-                for (const plan of plans) {
+                for (const [i, plan] of plans.entries()) {
+                    onProgress?.({ stage: 'building', current: i + 1, total: plans.length, name: names[i] });
                     await focusFolder(timelineFolder, 'timeline-output-bin-failed');
                     const timeline = await output.pool.CreateEmptyTimeline(`Screenflow ${randomUUID()}`);
                     if (!timeline) throw new ResolveError('timeline-create-failed');
@@ -275,6 +276,7 @@ function createTimelineBuilder({ activeMediaPool, selectedSource, selectedMusic,
                         }
                     }
                 }
+                onProgress?.({ stage: 'finishing' });
                 await checkCurrent(added.at(-1));
                 for (const row of removals.values()) {
                     if (names.some((name) => normalized(name) === normalized(row.name))) {
