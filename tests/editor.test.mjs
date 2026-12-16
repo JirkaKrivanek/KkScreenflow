@@ -8,6 +8,7 @@ import editor from '../src/main/projects/editor.cjs';
 import projects from '../src/main/projects/projects.cjs';
 import pickerState from '../src/main/resolve/picker-state.cjs';
 import projectEvents from '../src/project-event.cjs';
+import narrationEvents from '../src/narration-events.cjs';
 import projectMarkers from '../src/project-markers.cjs';
 import zoomEvents from '../src/zoom-event.cjs';
 import deviceFrames from '../src/device-frame.cjs';
@@ -19,7 +20,7 @@ import { draggedValue } from '../ui/project-editor/numeric-drag.mjs';
 import durableHistory from '../src/main/projects/edit-history.cjs';
 import { retainedBins, visibleRows, scrollAnchors } from '../ui/project-editor/media-tree.mjs';
 import { shortcutAction, shortcutLabel } from '../ui/shortcuts.mjs';
-import { eventDurationLabel, eventLanes, eventTracks, fitPicture, longestVoiceovers, rasterSize, videoPoint } from '../ui/project-editor/event-layout.mjs';
+import { eventDurationLabel, eventLanes, eventTracks, fitPicture, longestVoiceovers, markerBox, rasterSize, videoPoint } from '../ui/project-editor/event-layout.mjs';
 import { voiceoverCues } from '../ui/project-editor/preview-audio.mjs';
 import { nearestBoundary, pickSnap, sourceSnapPoints } from '../ui/project-editor/timeline-snapping.mjs';
 
@@ -135,6 +136,25 @@ test('event headers format source ranges and recorded audio with a three-digit f
     assert.equal(eventDurationLabel({ type: 'voiceover' }, clock, 24, 72.25), '01:12.006');
     assert.equal(eventDurationLabel({ type: 'voiceover' }, clock, 24), '');
     assert.equal(eventDurationLabel({ type: 'click', variant: 'long' }, clock, 24), '');
+});
+
+test('new speed changes preserve duration and short spans use compact timeline boxes', () => {
+    const source = sourceClock({ fps: 30, frames: 300 }, null, 10);
+    const speed = narrationEvents.clipSpeed.initial;
+    assert.equal(speed, 100);
+    const events = [
+        { id: 'first', type: 'slowdown', frame: 100, durationFrames: 1, speed },
+        { id: 'second', type: 'slowdown', frame: 120, durationFrames: 1, speed },
+    ];
+    const clock = outputClock(source, events, 30);
+    assert.equal(clock.duration, source.duration);
+    const { markers, lanes } = eventLanes(events, clock, 300);
+    assert.equal(lanes, 1);
+    const [{ event, position, span }] = markers;
+    assert.ok(Math.abs(span - 1) < 1e-8);
+    const box = markerBox(position, span, 300, event.type);
+    assert.ok(Math.abs(box.left - 93) < 1e-8);
+    assert.ok(Math.abs(box.width - 15) < 1e-8);
 });
 
 test('editor output time lengthens the ruler and keeps independent click anchors in the same held frame', () => {

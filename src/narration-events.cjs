@@ -4,7 +4,7 @@ const { isInstructionId, instructionBodyLimit } = require('./voice-instructions.
 const { voiceoverTextLimit, isVoiceoverText, readTranslations, sameTranslations } = require('./voiceover-text.cjs');
 
 const freezeLimits = { min: 1, max: 3_600_000, initial: 1_000 };
-const clipSpeed = { min: 1, max: 1600, initial: 50 };
+const clipSpeed = { min: 1, max: 1600, initial: 100 };
 
 function readNarrationEvent(event) {
     const { id, type, frame, text, durationMs, durationFrames, speed } = event;
