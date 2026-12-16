@@ -106,6 +106,7 @@
     let mediaDuration = $state(0);
     let frame = $state(0);
     let retimeOffset = $state(0);
+    let timelineView = $state.raw(null);
     let movePreview = $state.raw(null);
     let keyboardPreview = $state.raw(null);
     let previewLoading = $state(false);
@@ -399,6 +400,24 @@
         return left?.poolId === right?.poolId && left?.id === right?.id;
     }
 
+    function restoreTimelinePlayhead(saved) {
+        if (saved && sameSource(saved, clip)) placePlayhead(saved.frame, false, saved.retimeOffset);
+    }
+
+    function saveTimelineView({ scale, left, top, frame, retimeOffset }) {
+        if (!clip) return;
+        const previous = timelineView;
+        if (previous?.scale === scale && previous.left === left && previous.top === top
+            && sameSource(previous.source, clip) && previous.source?.frame === frame && previous.source?.retimeOffset === retimeOffset) return;
+        timelineView = { scale, left, top, source: { id: clip.id, poolId: clip.poolId, frame, retimeOffset } };
+        projects?.saveTimelineView?.(project.id, timelineView);
+    }
+
+    function leaveProject() {
+        timeline?.saveView();
+        return onBack();
+    }
+
     function reportError(code, fallback = 'project-operation-failed', options) {
         return notify(text.errors[code] ?? text.errors[fallback], { type: 'error', ...options });
     }
@@ -422,6 +441,7 @@
                 reportError(result.error);
                 return;
             }
+            if (!choosing) timelineView = result.value.timelineView ?? null;
             syncEditor(result.value);
             if (choosing) {
                 allowExistingEvents = false;
@@ -1285,7 +1305,7 @@
 
 </script>
 
-<svelte:window onkeydown={shortcut} onkeyup={releaseShortcut} onblur={blurEditor}
+<svelte:window onkeydown={shortcut} onkeyup={releaseShortcut} onblur={blurEditor} onpagehide={() => timeline?.saveView()}
     onpointerdowncapture={finishKeyboardStep} />
 <svelte:document onfocusin={syncShortcutContext} onfocusout={() => queueMicrotask(syncShortcutContext)} />
 
@@ -1293,7 +1313,7 @@
     <header class="editor-header">
         <div class="project-heading">
             <button bind:this={back} class="button secondary back" type="button" disabled={Boolean(pending)}
-                onclick={onBack} aria-label={backLabel} title={backLabel}>
+                onclick={leaveProject} aria-label={backLabel} title={backLabel}>
                 <span aria-hidden="true">←</span> <span class="back-text">{text.projects}</span>
             </button>
         </div>
@@ -1437,6 +1457,7 @@
     {#snippet timelinePane()}
         {#key media?.url}
             <SourceTimeline bind:this={timeline} {clip} {media} {display} clock={timelineClock} {frame} {retimeOffset} {text} {platform} {shortcuts}
+                initialView={timelineView} onRestorePlayhead={restoreTimelinePlayhead} onSaveView={saveTimelineView}
                 events={visibleEvents} markers={visibleMarkers} {trimActions} onTrim={changeTrim} {snapping} {selected} {selectedMarker} warnings={timelineWarnings} {voiceoverDurations} busy={Boolean(pending)}
                 onToggleMarker={() => changeMarkers()} onClearMarkers={() => changeMarkers(true)}
                 canScanScenes={Boolean(media && clock?.count > 1)} onScanScenes={scanSourceScenes}

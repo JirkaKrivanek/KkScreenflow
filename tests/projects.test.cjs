@@ -10,12 +10,31 @@ const { readEditor, editProject } = require('../src/main/projects/edit-history.c
 const { normalizeDeviceFrame } = require('../src/device-frame.cjs');
 const { cloneVersion, createEmptyVersion, deleteVersion, readVersion } = require('../src/main/projects/versions.cjs');
 const { recentProjects, rememberProject, forgetProject } = require('../src/main/projects/recents.cjs');
+const { createTimelineViewStore } = require('../src/main/projects/timeline-view.cjs');
 
 async function temporaryDirectory(t) {
     const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'screenflow-project-test-'));
     t.after(() => fs.rm(directory, { recursive: true, force: true }));
     return directory;
 }
+
+test('timeline views persist independently across projects and plugin sessions', async (t) => {
+    const directory = await temporaryDirectory(t);
+    const settings = createSettings(directory);
+    const views = createTimelineViewStore(settings);
+    const first = { scale: 8, left: .375, top: 62, source: { id: 'clip-a', poolId: 'pool', frame: 170, retimeOffset: 3 } };
+    const second = { scale: 4, left: .25, top: 12, source: { id: 'clip-b', poolId: 'pool', frame: 81, retimeOffset: 0 } };
+    assert.equal(views.read('first'), null);
+    views.save('first', first);
+    assert.deepEqual(views.read('first'), first);
+    views.save('second', second);
+    views.flush();
+
+    const reopened = createTimelineViewStore(settings);
+    assert.deepEqual(reopened.read('first'), first);
+    assert.deepEqual(reopened.read('second'), second);
+    assert.equal(reopened.read('third'), null);
+});
 
 test('folder names are portable and preserve meaningful Unicode', () => {
     assert.equal(projectFolderName('  Příručka: úvod / část 1. '), 'Příručka- úvod - část 1');

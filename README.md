@@ -20,7 +20,7 @@ Kk Screenflow helps you create multilingual video tutorials from a screen record
 
 Kk Screenflow is a **DaVinci Resolve Studio** plugin for turning screen recordings into video tutorials. Use it to time click highlights, zooms, and voiceovers, then build editable Resolve timelines in multiple languages from the same recording.
 
-**Version 0.42.4** · [Download as ZIP](https://github.com/JirkaKrivanek/KkScreenflow/archive/refs/heads/main.zip) · [Detailed specification (Czech)](specification.md)
+**Version 0.42.5** · [Download as ZIP](https://github.com/JirkaKrivanek/KkScreenflow/archive/refs/heads/main.zip) · [Detailed specification (Czech)](specification.md)
 
 Use the three controls next to the timeline magnet to trim everything before the playhead, reset both boundaries, or trim everything from the playhead onward. The visible timeline starts at zero. Cuts can land at event boundaries or in gaps between events, including gaps around recorded voiceovers. The source recording, hidden events, and markers remain in the project version, and each cut or reset supports Undo and Redo. Resolve timelines use the visible range in every output mode. A right trim also caps audio at that boundary. With only a left trim, a longer voiceover can still extend the final frame.
 
@@ -64,6 +64,8 @@ Deselect the current event to open the project inspector. Its icon tabs group th
 Click an event in the event list or on the timeline to select it and open its inspector while keeping the playhead in place. Tap **E** or click the eye in the inspector to jump to the selected event. For an event with a duration, the playhead jumps to its nearer boundary and then alternates between its start and end. If both boundaries are equally close, it jumps to the start first.
 
 Dragging an event keeps the playhead at its current timeline position. Hold **E** while dragging to move the playhead with the event at the same time offset from its start. The playhead stops at the first or last available frame if the offset would take it past the timeline. Release **E** during the drag to leave the playhead at its current position.
+
+The editor restores each project’s timeline zoom and scroll position when you reopen it on the same computer. It also restores the playhead for the same source clip.
 
 The editor defaults are **Z** for Undo, **Shift+Z** for Redo, and **I**, **O**, and **F** to zoom in, zoom out, and fit the source timeline. **Shift+S** toggles snapping. Hold **S** to temporarily invert snapping while dragging. Use **⌘+←/→** on macOS or **Ctrl+←/→** on Windows to select the previous or next event of the same type.
 

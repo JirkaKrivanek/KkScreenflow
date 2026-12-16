@@ -8,6 +8,7 @@ const { readEditor, editProject } = require('./edit-history.cjs');
 const { createNarrationGeneration, recordedNarration } = require('./narration-generation.cjs');
 const { openAudioStore } = require('./narration-audio-store.cjs');
 const { createTrimValidation } = require('./trim-validation.cjs');
+const { createTimelineViewStore } = require('./timeline-view.cjs');
 
 function registerProjects(mainWindow, settings, isMainFrame, ai, sourceProperties) {
     let chosenParent;
@@ -16,6 +17,8 @@ function registerProjects(mainWindow, settings, isMainFrame, ai, sourcePropertie
     let activeProject;
     let writingProject = false;
     const trim = createTrimValidation(sourceProperties);
+    const timelineViews = createTimelineViewStore(settings);
+    mainWindow.once('closed', timelineViews.flush);
 
     function handle(channel, operation) {
         ipcMain.handle(channel, async (event, ...args) => {
@@ -118,7 +121,10 @@ function registerProjects(mainWindow, settings, isMainFrame, ai, sourcePropertie
     handle('kk:projects:read-editor', async (id) => {
         const { directory, versionId } = editorProject(id);
         const project = activeProject;
-        return editorResult(project, await readEditor(directory, id, versionId));
+        return { ...editorResult(project, await readEditor(directory, id, versionId)), timelineView: timelineViews.read(id) };
+    });
+    ipcMain.on('kk:projects:timeline-view', (event, id, view) => {
+        if (isMainFrame(event) && activeProject && activeProject.id === id) timelineViews.save(id, view);
     });
     handle('kk:projects:edit', (id, action, edit) => writeProject(async () => {
         const { directory, versionId } = editorProject(id);

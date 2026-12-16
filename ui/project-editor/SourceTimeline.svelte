@@ -1,5 +1,5 @@
 <script>
-    import { onMount, tick } from 'svelte';
+    import { onMount, tick, untrack } from 'svelte';
     import EditorPanel from './EditorPanel.svelte';
     import SourceThumbnails from './SourceThumbnails.svelte';
     import { draggedPlayheadAnchor, editOutputZoom, formatFrameDuration, formatFrameTime, rulerTicks, trimSourceRange } from './source-time.mjs';
@@ -21,6 +21,7 @@
         clip, media, display, clock, frame, text, platform, shortcuts, onSeek, events, selected, onSelect, onDeselect, onMove, onResize, busy,
         onDragStart, onMovePreview, warnings, voiceoverDurations, markers, snapping, onToggleMarker, onClearMarkers, onToggleSnap,
         trimActions, onTrim, editorLayout, onTrackHeights, canScanScenes, onScanScenes, selectedMarker, onSelectMarker, onMoveMarker, retimeOffset = 0,
+        initialView, onRestorePlayhead, onSaveView,
     } = $props();
     let viewport;
     let ruler;
@@ -31,7 +32,10 @@
     let gutter = $derived(labelsWidth + trackGap);
     let width = $derived(Math.max(0, viewportWidth - gutter));
     let scrollLeft = $state(0);
+    let scrollTop = $state(0);
     let scale = $state(1);
+    let viewRestored = $state(false);
+    let restoringView = false;
     let position = $derived(clock ? clock.position(frame, retimeOffset) / clock.duration : 0);
     let timelineWidth = $derived(width * scale);
     const { trackHeight, trackHeights } = layoutConfig;
@@ -61,6 +65,43 @@
         : formatFrameTime(clock, headFrame));
     let autoscroll;
     let wheelResize;
+
+    $effect(() => {
+        if (!clock || !width || restoringView) return;
+        restoringView = true;
+        void restoreView(initialView);
+    });
+
+    $effect(() => {
+        if (!viewRestored || !clock || !timelineWidth) return;
+        const view = { scale, left: scrollLeft / timelineWidth, top: scrollTop, frame, retimeOffset };
+        untrack(() => onSaveView(view));
+    });
+
+    async function restoreView(view) {
+        scale = view?.scale ?? 1;
+        await tick();
+        if (!viewport?.isConnected || !clock) {
+            restoringView = false;
+            return;
+        }
+        viewport.scrollLeft = (view?.left ?? 0) * timelineWidth;
+        viewport.scrollTop = view?.top ?? 0;
+        readScroll();
+        onRestorePlayhead(view?.source);
+        viewRestored = true;
+    }
+
+    function readScroll() {
+        scrollLeft = viewport.scrollLeft;
+        scrollTop = viewport.scrollTop;
+    }
+
+    export function saveView() {
+        if (viewRestored && clock && timelineWidth && viewport) {
+            onSaveView({ scale, left: viewport.scrollLeft / timelineWidth, top: viewport.scrollTop, frame, retimeOffset });
+        }
+    }
 
     export function isDraggingEvent() {
         return Boolean(gesture || dragPreview);
@@ -463,7 +504,7 @@
         </div>
     {/snippet}
     <div class="timeline-viewport" class:scrubbing={gesture && !gesture.item} role="group" aria-label={text.timeline}
-        bind:this={viewport} onscroll={(event) => scrollLeft = event.currentTarget.scrollLeft}
+        bind:this={viewport} onscroll={readScroll}
         onpointermove={move} onpointerup={(event) => {
             if (!gesture) deselectFromBackground(event);
             void stop(event, true);
