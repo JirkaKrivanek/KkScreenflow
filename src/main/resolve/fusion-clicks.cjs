@@ -1,5 +1,5 @@
 const { clickScale, clickTiming, clickLayers } = require('../../click-animation.cjs');
-const { fixed, value, linked, tool, background } = require('./fusion-tools.cjs');
+const { fixed, value, linked, tool, background, fusionFrame } = require('./fusion-tools.cjs');
 
 const layerSpacing = 140;
 
@@ -14,7 +14,7 @@ function curve(tools, name, frames, values) {
     return linked(name, 'Value');
 }
 
-function createPulse(tools, foreground, event, local, length, raster, index, x) {
+function createPulse(tools, foreground, event, segment, start, length, raster, index, x) {
     const { width, height } = raster;
     const { size, softEdge, color } = event.appearance;
     const px = Math.min(width, height) * clickScale * size / 100;
@@ -24,7 +24,7 @@ function createPulse(tools, foreground, event, local, length, raster, index, x) 
     const baseY = 1 - (event.point.y + .5) / height;
     const steps = Math.min(24, length);
     const offsets = Array.from({ length: steps + 1 }, (_, step) => Math.round(step * length / steps));
-    const frames = offsets.map((offset) => local + offset);
+    const frames = offsets.map((offset) => fusionFrame(segment, start + offset));
     const poses = offsets.map((offset) => clickLayers(event.style, event.variant, offset / length, color));
     const format = {
         UseFrameFormatSettings: value(0), MaskWidth: value(width), MaskHeight: value(height),
@@ -67,7 +67,7 @@ function createPulse(tools, foreground, event, local, length, raster, index, x) 
         }
 
         const [red, green, blue] = layer.color.map((part) => fixed(part / 255));
-        const blend = curve(tools, `${node}Opacity`, [local - 1, ...frames], [0, ...samples((shape) => shape.alpha)]);
+        const blend = curve(tools, `${node}Opacity`, [fusionFrame(segment, start - 1), ...frames], [0, ...samples((shape) => shape.alpha)]);
         tools.push(background(`${node}Color`, {
             UseFrameFormatSettings: value(0), Width: value(width), Height: value(height),
             TopLeftRed: value(red), TopLeftGreen: value(green), TopLeftBlue: value(blue),
@@ -102,7 +102,7 @@ function addClickEffects(tools, source, plan, segment, raster) {
         }, x, 55));
         let overlay = canvas;
         for (const frame of frames) {
-            const pulse = createPulse(tools, overlay, event, frame - segment.start, length, raster, ++pulseCount, x);
+            const pulse = createPulse(tools, overlay, event, segment, frame, length, raster, ++pulseCount, x);
             overlay = pulse.foreground;
             x = pulse.x;
         }

@@ -355,6 +355,28 @@ test('acceleration keeps short spans visible and maps skipped source frames to t
     }
 });
 
+test('Fusion keys follow source-time on accelerated and slowed clips without triggering later zooms early', () => {
+    const zoom = { type: 'zoom', frame: 410, durationFrames: 16, scale: 210, point: { x: 700, y: 300 } };
+    const speed = { type: 'slowdown', frame: 100, durationFrames: 304, speed: 800 };
+    const slowed = { type: 'slowdown', frame: 450, durationFrames: 40, speed: 50 };
+    const fastClick = { type: 'click', frame: 132, variant: 'single', point: zoom.point };
+    const slowClick = { ...fastClick, frame: 452, retimeOffset: 1 };
+    const [plan] = planTimelines({ languages: ['en'], events: [zoom, speed, slowed, fastClick, slowClick], markers: [] },
+        [], { FPS: 60, Frames: 600 }, 'Retime', 'separate');
+    const raster = { width: 1920, height: 1080 };
+    const fast = plan.picture.segments.find(({ speed }) => speed === 800);
+    const slow = plan.picture.segments.find(({ speed }) => speed === 50);
+    const fastSettings = effectSettings(plan, fast, raster);
+    const slowSettings = effectSettings(plan, slow, raster);
+
+    // At 800%, local output frame 44 would have been evaluated near frame 6 of the clip.
+    // The first zoom key belongs after the accelerated clip ends, in both clocks.
+    assert.match(fastSettings, /Zoom_size = BezierSpline[^\n]*\[352\] = \{ 1,[^\n]*\[480\] = \{ 2\.1,/u);
+    assert.ok(352 > (fast.end - fast.start - 1) * 8);
+    assert.match(fastSettings, /Click1DiskOpacity = BezierSpline[^\n]*\[24\] = \{ 0,[^\n]*\[32\] = \{/u);
+    assert.match(slowSettings, /Click1DiskOpacity = BezierSpline[^\n]*\[2\] = \{ 0,[^\n]*\[2\.5\] = \{/u);
+});
+
 test('accelerated source video and audio stay aligned and markers on one frame are combined', async (t) => {
     const { mock, build, commit } = await setup(t);
     const fast = { id: randomUUID(), type: 'slowdown', frame: 75, durationFrames: 32, speed: 1600 };

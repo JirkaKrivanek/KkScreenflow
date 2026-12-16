@@ -4,7 +4,7 @@ const path = require('node:path');
 const { ResolveError } = require('./bridge.cjs');
 const { outputZooms } = require('../../zoom-event.cjs');
 
-const { fixed, value, linked, tool, background } = require('./fusion-tools.cjs');
+const { fixed, value, linked, tool, background, fusionFrame } = require('./fusion-tools.cjs');
 const { addDeviceFrame } = require('./fusion-device-frame.cjs');
 const { addClickEffects } = require('./fusion-clicks.cjs');
 
@@ -83,7 +83,7 @@ function effectSettings(plan, segment, raster, viewport) {
         }
         // Independent, clamped values preserve the same center during a return to 100% as the editor preview.
         for (const key of ['x', 'y', 'size']) {
-            tools.push(spline(`Zoom_${key}`, samples.map(([frame, values]) => [frame - segment.start, values[key]])));
+            tools.push(spline(`Zoom_${key}`, samples.map(([frame, values]) => [fusionFrame(segment, frame), values[key]])));
         }
         tools.push(tool('ZoomCenter', 'XYPath', { X: linked('Zoom_x', 'Value'), Y: linked('Zoom_y', 'Value') }));
         x += 140;

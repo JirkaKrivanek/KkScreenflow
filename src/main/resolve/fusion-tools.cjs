@@ -2,6 +2,12 @@ const fixed = (number) => Number(number.toFixed(7));
 const value = (data) => `Input { Value = ${data} }`;
 const linked = (node, output = 'Output') => `Input { SourceOp = "${node}", Source = "${output}" }`;
 
+function fusionFrame(segment, outputFrame) {
+    // Resolve retimes the Fusion composite with the media, so its clock runs at the clip speed.
+    // A held frame uses the hold's own composition time.
+    return fixed((outputFrame - segment.start) * (segment.speed || 100) / 100);
+}
+
 function tool(name, type, inputs, x = 0, y = 0) {
     return `${name} = ${type} { Inputs = { ${Object.entries(inputs).map(([key, input]) => `${key} = ${input}`).join(', ')} }, ViewInfo = OperatorInfo { Pos = { ${x}, ${y} } } }`;
 }
@@ -11,4 +17,4 @@ function background(name, inputs, x, y) {
     return tool(name, 'Background', { ...inputs, Depth: value(4) }, x, y);
 }
 
-module.exports = { fixed, value, linked, tool, background };
+module.exports = { fixed, value, linked, tool, background, fusionFrame };
