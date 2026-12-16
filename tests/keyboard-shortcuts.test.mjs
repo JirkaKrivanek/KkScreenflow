@@ -6,13 +6,18 @@ import { shortcutAction, shortcutAria, shortcutLabel } from '../ui/shortcuts.mjs
 
 const { bindingsFor, findConflict, replaceBinding, matchBinding, readOverrides } = shortcuts;
 
-test('default navigation uses Command on macOS and Control on Windows and leaves edit fields alone', () => {
+test('default navigation keeps the platform modifier on event arrows and uses plain letters for reveal and zoom', () => {
     assert.equal(shortcutAction({ key: 'ArrowLeft', metaKey: true }, 'darwin'), 'previousEvent');
     assert.equal(shortcutAction({ key: 'ArrowRight', ctrlKey: true }, 'darwin'), undefined);
     assert.equal(shortcutAction({ key: 'ArrowRight', ctrlKey: true }, 'win32'), 'nextEvent');
-    assert.equal(shortcutAction({ key: 'E', ctrlKey: true }, 'win32'), 'revealEvent');
-    assert.equal(shortcutAction({ key: 'e', metaKey: true, target: { closest: () => ({}) } }, 'darwin'), undefined);
-    assert.equal(shortcutLabel('revealEvent', 'darwin'), '⌘E');
+    for (const [key, action] of [['E', 'revealEvent'], ['i', 'zoomIn'], ['o', 'zoomOut'], ['f', 'zoomFit']]) {
+        assert.equal(shortcutAction({ key }, 'darwin'), action);
+        assert.equal(shortcutAction({ key }, 'win32'), action);
+        assert.equal(shortcutAction({ key, metaKey: true }, 'darwin'), undefined);
+        assert.equal(shortcutAction({ key, ctrlKey: true }, 'win32'), undefined);
+    }
+    assert.equal(shortcutAction({ key: 'e', target: { closest: () => ({}) } }, 'darwin'), undefined);
+    assert.equal(shortcutLabel('revealEvent', 'darwin'), 'E');
     assert.equal(shortcutAria('removeEvent', 'win32'), 'Delete Backspace');
     assert.deepEqual(readOverrides({}), {});
 });
@@ -32,7 +37,7 @@ test('reassigning a conflicting shortcut removes only that binding and does not 
     assert.equal(matchBinding({ key: 'ArrowUp' }, 'darwin', number, 'number'), 'numberDown');
     assert.equal(matchBinding({ key: 'ArrowUp' }, 'darwin', number, 'mediaTree'), 'mediaPrevious');
     assert.equal(matchBinding({ key: 'ArrowUp' }, 'darwin', number), undefined);
-    assert.equal(readOverrides({ previousEvent: [{ key: 'z', primary: true }] }), null);
+    assert.equal(readOverrides({ previousEvent: [{ key: 'z' }] }), null);
 });
 
 test('shortcut overrides persist with other settings and old clients leave them in place', () => {
@@ -46,17 +51,18 @@ test('shortcut overrides persist with other settings and old clients leave them 
     assert.deepEqual(second.read().editorShortcuts, editorShortcuts);
     assert.equal(shortcutAction({ key: 'i', metaKey: true }, 'darwin', second.read().editorShortcuts), 'revealEvent');
     assert.deepEqual(second.save({ preferences: {} }).editorShortcuts, editorShortcuts);
-    assert.throws(() => second.save({ preferences: { editorShortcuts: { undo: [{ key: 'o', primary: true }] } } }),
+    assert.throws(() => second.save({ preferences: { editorShortcuts: { undo: [{ key: 'o' }] } } }),
         { code: 'invalid-editor-shortcuts' });
 });
 
-test('marker and snapping defaults yield to older user assignments during upgrade', () => {
+test('marker, snapping, and plain-letter defaults yield to older user assignments during upgrade', () => {
     assert.equal(shortcutAction({ key: 'm' }, 'darwin'), 'toggleMarker');
-    assert.equal(shortcutAction({ key: 's', ctrlKey: true }, 'win32'), 'toggleSnap');
-    assert.equal(shortcutAction({ key: 's', metaKey: true }, 'darwin'), 'toggleSnap');
+    assert.equal(shortcutAction({ key: 'S', shiftKey: true }, 'win32'), 'toggleSnap');
+    assert.equal(shortcutAction({ key: 'S', shiftKey: true }, 'darwin'), 'toggleSnap');
+    assert.equal(shortcutAction({ key: 's', metaKey: true }, 'darwin'), undefined);
     assert.equal(shortcutAction({ key: 's' }, 'darwin'), 'holdSnap');
-    const previous = { undo: [{ key: 'm' }], redo: [{ key: 's', primary: true }] };
+    const previous = { previousEvent: [{ key: 'z' }], nextEvent: [{ key: 'm' }], redo: [{ key: 's', shift: true }] };
     const upgraded = readOverrides(previous, { preservePrevious: true });
-    assert.deepEqual(upgraded, { ...previous, toggleMarker: [], toggleSnap: [] });
+    assert.deepEqual(upgraded, { ...previous, undo: [], toggleMarker: [], toggleSnap: [] });
     assert.deepEqual(readOverrides(upgraded), upgraded);
 });

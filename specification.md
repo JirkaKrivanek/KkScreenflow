@@ -96,21 +96,21 @@ Hlavička inspektoru vybrané události zobrazuje název události a vpravo akce
 
 | Akce | macOS | Windows | Kde |
 | --- | --- | --- | --- |
-| Zpět | ⌘Z | Ctrl+Z | Editor |
-| Znovu | ⇧⌘Z | Ctrl+Shift+Z | Editor |
+| Zpět | Z | Z | Editor |
+| Znovu | Shift+Z | Shift+Z | Editor |
 | Posun vybrané události nebo hlavy o snímek | ← / → | ← / → | Editor |
 | Posun vybrané události nebo hlavy o sekundu | Shift+← / Shift+→ | Shift+← / Shift+→ | Editor |
 | Přehrát nebo pozastavit náhled | Mezerník | Mezerník | Editor |
 | První nebo poslední snímek | Home / End | Home / End | Editor |
 | Předchozí nebo následující událost stejného typu | ⌘← / ⌘→ | Ctrl+← / Ctrl+→ | Editor |
-| Přejít na snímek vybrané události | ⌘E | Ctrl+E | Editor |
+| Přejít na snímek vybrané události | E | E | Editor |
 | Posun hlavy po snímcích | Svislé rolování | Svislé rolování | Obraz náhledu |
 | Posun hlavy po sekundách | Shift + rolování | Shift + rolování | Obraz náhledu |
-| Přiblížit časovou osu | ⌘I | Ctrl+I | Editor |
-| Oddálit časovou osu | ⌘O | Ctrl+O | Editor |
-| Přizpůsobit osu celému klipu | ⌘F | Ctrl+F | Editor |
+| Přiblížit časovou osu | I | I | Editor |
+| Oddálit časovou osu | O | O | Editor |
+| Přizpůsobit osu celému klipu | F | F | Editor |
 | Přidat nebo odebrat značku na přehrávací hlavě | M | M | Editor |
-| Přepnout magnetické přichytávání | ⌘S | Ctrl+S | Editor |
+| Přepnout magnetické přichytávání | Shift+S | Shift+S | Editor |
 | Dočasně obrátit stav magnetu při tažení | Podržet S | Podržet S | Editor |
 | Odstranit vybranou událost | Backspace / Delete | Backspace / Delete | Editor |
 | Změnit hodnotu o jeden krok | ↑ / ↓ | ↑ / ↓ | Zaměřené číselné pole |

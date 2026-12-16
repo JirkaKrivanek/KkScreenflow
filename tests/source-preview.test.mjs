@@ -108,14 +108,14 @@ test('editor shortcut bindings are distinct and only frame movement repeats', ()
     const key = { ctrlKey: false, metaKey: false, shiftKey: false, repeat: true };
     assert.equal(shortcutAction({ ...key, key: 'ArrowRight' }, 'darwin'), 'nextFrame');
     assert.equal(shortcutAction({ ...key, key: 'ArrowLeft', shiftKey: true }, 'win32'), 'previousSecond');
-    assert.equal(shortcutAction({ ...key, key: 'i', ctrlKey: true }, 'win32'), undefined);
-    assert.equal(shortcutAction({ ...key, key: 'f', metaKey: true, repeat: false }, 'darwin'), 'zoomFit');
+    assert.equal(shortcutAction({ ...key, key: 'i' }, 'win32'), undefined);
+    assert.equal(shortcutAction({ ...key, key: 'f', repeat: false }, 'darwin'), 'zoomFit');
     assert.equal(shortcutAction({ ...key, key: 'Delete' }, 'darwin'), undefined);
     assert.equal(shortcutAction({ ...key, key: 'Delete', repeat: false }, 'darwin'), 'removeEvent');
     assert.equal(shortcutAction({ ...key, key: 'Backspace', repeat: false }, 'win32'), 'removeEvent');
     const target = { closest: () => null, ownerDocument: { activeElement: { closest: () => ({}) } } };
     assert.equal(shortcutAction({ ...key, key: 'Backspace', repeat: false, target }, 'darwin'), undefined);
-    assert.equal(shortcutAction({ ...key, key: 'f', metaKey: true, repeat: false, target }, 'darwin'), undefined);
+    assert.equal(shortcutAction({ ...key, key: 'f', repeat: false, target }, 'darwin'), undefined);
     assert.equal(shortcutAction({ ...key, key: ' ', repeat: false }, 'darwin'), 'togglePlayback');
     assert.equal(shortcutAction({ ...key, key: ' ', repeat: false, target }, 'win32'), undefined);
     assert.equal(shortcutAction({ ...key, key: ' ', shiftKey: true }, 'darwin'), undefined);

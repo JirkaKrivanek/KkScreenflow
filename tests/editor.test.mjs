@@ -35,7 +35,7 @@ test('allows an approved source change, keeps existing events, and rejects stale
     const source = { poolId: 'pool', id: 'clip', name: 'Capture.mov' };
     assert.deepEqual(await editor.loadEditor(directory, 'v1'), {
         source: null, hasEvents: true, events: [], markers: [], languages: ['en', 'cs'], clickStyle: 'expand',
-        clickAppearance: { size: 100, color: '#C0C0C0', alpha: 80, softEdge: 0 },
+        clickAppearance: { size: 100, color: '#C0C0C0', alpha: 80, softEdge: .01 },
         frame: deviceFrames.normalizeDeviceFrame(),
         music: projectMusic.normalizeProjectMusic(),
         output: projectOutput.normalizeProjectOutput(),
@@ -472,15 +472,16 @@ test('the project JSON keeps at most 1000 steps and recovers an interrupted JSON
     assert.deepEqual((await durableHistory.readEditor(directory, id, 'v1')).history, { canUndo: true, canRedo: true });
 });
 
-test('uses the platform modifier and leaves normal undo inside inputs alone', () => {
+test('undo and redo use unmodified Z and Shift+Z outside inputs', () => {
     const keyboard = { key: 'z', shiftKey: false, ctrlKey: false, metaKey: false };
-    assert.equal(shortcutAction({ ...keyboard, metaKey: true }, 'darwin'), 'undo');
-    assert.equal(shortcutAction({ ...keyboard, ctrlKey: true }, 'darwin'), undefined);
-    assert.equal(shortcutAction({ ...keyboard, ctrlKey: true, shiftKey: true }, 'win32'), 'redo');
-    assert.equal(shortcutAction({ ...keyboard, key: 'Z', metaKey: true, shiftKey: true }, 'darwin'), 'redo');
-    assert.equal(shortcutAction({ ...keyboard, metaKey: true, target: { closest: () => ({}) } }, 'darwin'), undefined);
-    assert.equal(shortcutLabel('redo', 'darwin'), '⇧⌘Z');
-    assert.equal(shortcutLabel('redo', 'win32'), 'Ctrl+Shift+Z');
+    assert.equal(shortcutAction(keyboard, 'darwin'), 'undo');
+    assert.equal(shortcutAction({ ...keyboard, metaKey: true }, 'darwin'), undefined);
+    assert.equal(shortcutAction({ ...keyboard, ctrlKey: true }, 'win32'), undefined);
+    assert.equal(shortcutAction({ ...keyboard, shiftKey: true }, 'win32'), 'redo');
+    assert.equal(shortcutAction({ ...keyboard, key: 'Z', shiftKey: true }, 'darwin'), 'redo');
+    assert.equal(shortcutAction({ ...keyboard, target: { closest: () => ({}) } }, 'darwin'), undefined);
+    assert.equal(shortcutLabel('redo', 'darwin'), '⇧Z');
+    assert.equal(shortcutLabel('redo', 'win32'), 'Shift+Z');
 });
 
 test('trim boundaries persist separately through reset, undo and redo with edits kept in source frames', async (t) => {

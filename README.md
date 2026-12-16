@@ -20,7 +20,7 @@ Kk Screenflow helps you create multilingual video tutorials from a screen record
 
 Kk Screenflow is a **DaVinci Resolve Studio** plugin for turning screen recordings into video tutorials. Use it to time click highlights, zooms, and voiceovers, then build editable Resolve timelines in multiple languages from the same recording.
 
-**Version 0.41.0** · [Download as ZIP](https://github.com/JirkaKrivanek/KkScreenflow/archive/refs/heads/main.zip) · [Detailed specification (Czech)](specification.md)
+**Version 0.41.1** · [Download as ZIP](https://github.com/JirkaKrivanek/KkScreenflow/archive/refs/heads/main.zip) · [Detailed specification (Czech)](specification.md)
 
 Use the three controls next to the timeline magnet to trim everything before the playhead, reset both boundaries, or trim everything from the playhead onward. The visible timeline starts at zero. Cuts can land at event boundaries or in gaps between events, including gaps around recorded voiceovers. The source recording, hidden events, and markers remain in the project version, and each cut or reset supports Undo and Redo. Resolve timelines use the visible range in every output mode. A right trim also caps audio at that boundary. With only a left trim, a longer voiceover can still extend the final frame.
 
@@ -45,7 +45,7 @@ Media Pool access requires `WorkflowIntegration.node`. The plugin looks for it n
 
 In the project inspector, open **Interactions** and set **Default click style**. Existing and new projects start with **6 · Expand** until a default is saved. Choose from **1 · Pulse**, **2 · Thick ring**, **3 · Spark**, **5 · Burst**, and **6 · Expand**.
 
-The same tab sets **Size** (10–200%, default 100%), **Color** (silver, `#C0C0C0`), **Opacity** (0–100%, default 80%), and **Soft Edge** (0–0.2, default 0). Soft Edge feathers the Fusion mask contours. The double-check button clears individual overrides in one undoable edit so all clicks on the source timeline follow the project settings.
+The same tab sets **Size** (10–200%, default 100%), **Color** (silver, `#C0C0C0`), **Opacity** (0–100%, default 80%), and **Soft Edge** (0–0.2, default 0.01). Soft Edge feathers the Fusion mask contours. The double-check button clears individual overrides in one undoable edit so all clicks on the source timeline follow the project settings.
 
 Select a single, double, or long click and open its **Click effect** tab to set individual overrides. Any setting without an override follows the project. **Use project settings** clears the selected click's overrides. The editor preview shows the chosen appearance. When you build a timeline, Resolve generates editable Fusion nodes with the opacity applied to the entire effect.
 
@@ -58,6 +58,8 @@ Select a single, double, or long click and open its **Click effect** tab to set 
 5. Choose **Create timeline**. You can create one timeline per language, a shared video timeline with separate language tracks, or a main video timeline with separate audio timelines. The progress dialog shows the current phase and, for batches, the name and position of the timeline being built. You can continue editing the result in Resolve.
 
 Deselect the current event to open the project inspector. Its icon tabs group the project name and Resolve output bin under **Project**, preferred AI voices under **Voices**, voice instructions and the project glossary under **Instructions**, and primary and additional project languages under **Languages**. Hover over an icon to see its label. Use the Left and Right Arrow keys to switch tabs when an icon has focus. Screenflow remembers the last selected tab across projects and when you reopen the plugin.
+
+The editor defaults are **Z** for Undo, **Shift+Z** for Redo, **E** to jump to the selected event's frame, and **I**, **O**, and **F** to zoom in, zoom out, and fit the source timeline. **Shift+S** toggles snapping. Hold **S** to temporarily invert snapping while dragging. Use **⌘+←/→** on macOS or **Ctrl+←/→** on Windows to select the previous or next event of the same type.
 
 Open the **Output** tab to match the source video or choose 480p, 720p, 1080p, or 4K UHD in landscape, portrait, or square. Square output uses the preset's shorter side for both dimensions. **Content size (%)** controls how much space the recording and optional device bezel occupy. At 100% the entire recording fits, centered and touching the edges along one axis. A lower percentage shrinks it around the center. Click highlights stay anchored to the recording, and zooms can take the picture past the output edges.
 

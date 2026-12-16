@@ -157,7 +157,7 @@ test('click appearance defaults and bulk reset preserve unrelated events and sup
     const { directory, id } = await createProject(root, 'Click appearance', 'First version');
     const apply = (action, edit) => editProject(directory, id, 'v1', action, edit);
     const commit = (kind, edit) => apply('commit', { kind, ...edit });
-    const baseline = { size: 100, color: '#C0C0C0', alpha: 80, softEdge: 0 };
+    const baseline = { size: 100, color: '#C0C0C0', alpha: 80, softEdge: .01 };
     assert.deepEqual((await readEditor(directory, id, 'v1')).clickAppearance, baseline);
     for (const invalid of [{ size: 9 }, { size: 201 }, { softEdge: .201 }, { alpha: -1 }, { color: 'other' }]) {
         await assert.rejects(commit('click-appearance', { expected: baseline, clickAppearance: { ...baseline, ...invalid } }),

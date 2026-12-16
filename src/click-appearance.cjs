@@ -1,4 +1,4 @@
-const defaultClickAppearance = Object.freeze({ size: 100, color: '#C0C0C0', alpha: 80, softEdge: 0 });
+const defaultClickAppearance = Object.freeze({ size: 100, color: '#C0C0C0', alpha: 80, softEdge: .01 });
 const clickAppearanceRanges = Object.freeze({
     size: Object.freeze({ min: 10, max: 200 }),
     alpha: Object.freeze({ min: 0, max: 100 }),

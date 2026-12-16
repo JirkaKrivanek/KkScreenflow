@@ -1,6 +1,6 @@
 const defaultShortcuts = Object.freeze({
-    undo: { key: 'z', primary: true },
-    redo: { key: 'z', primary: true, shift: true },
+    undo: { key: 'z' },
+    redo: { key: 'z', shift: true },
     previousFrame: { key: 'arrowleft' },
     nextFrame: { key: 'arrowright' },
     previousSecond: { key: 'arrowleft', shift: true },
@@ -9,12 +9,12 @@ const defaultShortcuts = Object.freeze({
     lastFrame: { key: 'end' },
     previousEvent: { key: 'arrowleft', primary: true },
     nextEvent: { key: 'arrowright', primary: true },
-    revealEvent: { key: 'e', primary: true },
-    zoomIn: { key: 'i', primary: true },
-    zoomOut: { key: 'o', primary: true },
-    zoomFit: { key: 'f', primary: true },
+    revealEvent: { key: 'e' },
+    zoomIn: { key: 'i' },
+    zoomOut: { key: 'o' },
+    zoomFit: { key: 'f' },
     toggleMarker: { key: 'm' },
-    toggleSnap: { key: 's', primary: true },
+    toggleSnap: { key: 's', shift: true },
     holdSnap: { key: 's' },
     removeEvent: { key: 'delete', aliases: ['backspace'], repeat: false },
     togglePlayback: { key: ' ', aliases: ['spacebar'] },
@@ -96,7 +96,7 @@ function replaceBinding(overrides, action, index, candidate) {
     return changed;
 }
 
-const addedTimelineDefaults = ['toggleMarker', 'toggleSnap', 'holdSnap'];
+const updatedDefaults = ['undo', 'redo', 'revealEvent', 'zoomIn', 'zoomOut', 'zoomFit', 'toggleMarker', 'toggleSnap', 'holdSnap'];
 
 function readOverrides(value, { preservePrevious = false } = {}) {
     if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
@@ -108,7 +108,7 @@ function readOverrides(value, { preservePrevious = false } = {}) {
         overrides[action] = bindings;
     }
     if (preservePrevious) {
-        for (const action of addedTimelineDefaults) {
+        for (const action of updatedDefaults) {
             if (Object.hasOwn(overrides, action)) continue;
             const available = bindingsFor(action).filter((binding) =>
                 !findConflict(overrides, binding, action).some((owner) => Object.hasOwn(overrides, owner)));
