@@ -94,6 +94,19 @@
         keyboardPreview = null;
     }
 
+    function fitRetimeBadge(badge) {
+        const region = badge.parentElement;
+        const update = () => {
+            const { width, height } = badge.getBoundingClientRect();
+            badge.toggleAttribute('data-fits', width <= region.clientWidth && height <= region.clientHeight);
+        };
+        const observer = new ResizeObserver(update);
+        observer.observe(region);
+        observer.observe(badge);
+        update();
+        return { destroy: () => observer.disconnect() };
+    }
+
     function resizeTracks(event) {
         const field = event.target.closest('[data-track-height]')?.dataset.trackHeight;
         if (!field || event.ctrlKey || event.metaKey || Math.abs(event.deltaX) > Math.abs(event.deltaY)
@@ -526,7 +539,7 @@
                         <div class="retime-region" data-type={event.type} role="img" aria-label={text.eventTypes[event.type]}
                             style:left={`${start / clock.duration * 100}%`} style:width={`${length / clock.duration * 100}%`}
                             title={`${text.eventTypes[event.type]} · ${event.speed ? `${event.speed}% · ` : ''}${text.durationValue(length)}`}>
-                            <span><EventIcon type={event.type} size={20} />{#if event.speed}{event.speed}%{/if}</span>
+                            <span use:fitRetimeBadge><EventIcon type={event.type} size={20} />{#if event.speed}{event.speed}%{/if}</span>
                         </div>
                     {/each}
                 </div>
@@ -725,9 +738,11 @@
     }
     .retime-region span {
         display: flex; align-items: center; justify-content: center; gap: 4px; min-width: 28px; height: 28px;
+        width: max-content; visibility: hidden;
         box-sizing: border-box; padding-inline: 3px; border-radius: 14px; font-size: 11px; font-weight: 600;
         background: var(--surface); border: 1px solid currentColor;
     }
+    .retime-region span:global([data-fits]) { visibility: visible; }
     .marker-track { display: block; position: relative; overflow: hidden; }
     .event-marker {
         position: absolute;
