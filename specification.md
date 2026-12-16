@@ -48,15 +48,15 @@ Volnou plochu za obrazem videa vyplňuje šachovnicové pozadí ve světlé nebo
 
 Typ `zoom` ukládá do `data.events` ID, zdrojový snímek, případný posun na výstupní ose, bod, cílové měřítko, počet snímků přechodu a `ease-in-out`. Na prodloužené ose se délka zoomu počítá ve výstupních snímcích a zůstává stejná při přesunu přes zmrazení. Dřívější události `zoom-in` a `zoom-out` se při otevření načtou jako samostatné zoomy se stejnými hodnotami. Při dalším uložení úprav událostí se zapíše jednotný formát.
 
-### Voiceover, zmrazení a zpomalení
+### Voiceover, zmrazení a změna rychlosti
 
 Každá událost má v panelu **Události** vlastní tlačítko a vzniká na aktuálním zdrojovém snímku. Inspektor umožňuje upravit vlastnosti, přejít na snímek a událost odstranit. Změny mají společnou historii a ukládají se do `data.events` ve `version.json`.
 
 - **Voiceover** (`voiceover`) je bod zahájení s víceřádkovým textem. Při založení může text zůstat prázdný. Inspektor ukládá zdrojový text při dokončení editace.
 - **Zmrazení** (`freeze`) drží jeden zdrojový snímek po zadanou dobu. V editoru zabírá celý úsek, který lze přesunout za střed nebo zkrátit či prodloužit za pravý konec. Výchozí délka je jedna sekunda a do souboru se ukládá v milisekundách.
-- **Zpomalení** (`slowdown`) má zdrojový začátek a délku ve snímcích. Úsek lze celý přesunout, oba konce tažením zkrátit či prodloužit a délku upravit v inspektoru. Shift při tažení úchytu zarovnává délku na celé sekundy. Výchozí úsek trvá dvě sekundy zdroje, nebo zbytek klipu, pokud je kratší. Rychlost se zadává v rozsahu 1–99 % s výchozí hodnotou 50 %. Dvě sekundy zdroje při 50 % odpovídají čtyřem sekundám ve výsledku při konstantní rychlosti. Požadovaný plynulý náběh a doběh patří do budoucího sestavování.
+- **Změna rychlosti** (`slowdown` v uloženém projektu) má zdrojový začátek a délku ve snímcích. Úsek lze celý přesunout, oba konce tažením zkrátit či prodloužit a délku upravit v inspektoru. Shift při tažení úchytu zarovnává délku na celé sekundy. Výchozí úsek trvá dvě sekundy zdroje, nebo zbytek klipu, pokud je kratší. Rychlost se zadává v rozsahu 1–1600 % s výchozí hodnotou 50 %. Dvě sekundy zdroje trvají při 50 % čtyři sekundy, při 100 % dvě a při 200 % jednu. Každý neprázdný úsek má na výstupu alespoň jeden snímek.
 
-Zmrazení a zpomalení prodlouží osu už v editoru. Pravítko v takovém případě ukazuje **Výstupní čas**. Ve stopě **Záznam** mají upravené úseky průsvitnou vrstvu v barvě události a vločku nebo želvu. Náhled přehrává odpovídající snímky v novém čase a při zmrazení podrží obraz. Kliknutí, voiceover a začátek zoomu mohou ležet uvnitř zmrazení. Ukládají zdrojový snímek a případný posun ve výstupních snímcích. Po zkrácení zmrazení se posun pro přehrávání a sestavení přizpůsobí dostupnému rozsahu zdrojového snímku. Sestavení používá stejnou mapu a nativní konstantní rychlosti Resolve. Plynulý rozjezd a doběh zpomalení zůstávají dalšími kroky.
+Zmrazení a změna rychlosti upraví délku osy už v editoru. Pravítko ukazuje **Výstupní čas**. Ve stopě **Záznam** mají upravené úseky průsvitnou vrstvu v barvě události a vločku nebo ukazatel s rychlostí v procentech. Náhled přehrává odpovídající snímky v novém čase a při zmrazení podrží obraz. Kliknutí, voiceover a začátek zoomu mohou ležet uvnitř zmrazení. Ukládají zdrojový snímek a případný posun ve výstupních snímcích. Posun se pro přehrávání a sestavení přizpůsobí dostupnému rozsahu zdrojového snímku. Sestavení používá stejnou mapu a nativní konstantní rychlosti Resolve. Souběžné značky se při sestavení sloučí do jedné značky se všemi poznámkami.
 
 ### Nastavení projektu a hlasy pro voiceover
 
@@ -76,7 +76,7 @@ Inspektor voiceoveru nabízí hlasy z otevřené verze a zatržítkem označuje 
 
 ### Stopy a přesun událostí
 
-Události mají vlastní stopy podle skupin **Kliky**, **Zoomy**, **Voiceovery**, **Zmrazení** a **Zpomalení**. Stopa se zobrazí s první událostí dané skupiny. Kliknutí má jantarovou značku, zoom tyrkysovou, voiceover fialovou, zmrazení modrou a zpomalení růžovou. Stejné barvy se používají v seznamu a na tlačítkách pro přidání. Pokud by se značky ve stejné stopě překryly, zobrazí se pod sebou. Při větším počtu řádků se posouvá oblast stop.
+Události mají vlastní stopy podle skupin **Kliky**, **Zoomy**, **Voiceovery**, **Zmrazení** a **Změny rychlosti**. Stopa se zobrazí s první událostí dané skupiny. Kliknutí má jantarovou značku, zoom tyrkysovou, voiceover fialovou, zmrazení modrou a změna rychlosti růžovou. Stejné barvy se používají v seznamu a na tlačítkách pro přidání. Pokud by se značky ve stejné stopě překryly, zobrazí se pod sebou. Při větším počtu řádků se posouvá oblast stop.
 
 Událost přesuň tažením značky po stopě nebo šipkami, když je vybraná. Při tažení události nebo přehrávací hlavy se Shiftem se poloha zarovnává na nejbližší snímek u celé sekundy zdrojového času. Při tažení myší i při držení šipky náhled průběžně ukazuje polohu přehrávací hlavy. Po puštění myši nebo po skončení série stisků se přepočítají překryvy, aktualizuje se inspektor a změna události se uloží jako jeden krok historie. Šipka posouvá o snímek, se Shiftem přibližně o sekundu na nejbližší snímek. Posun se drží v rozsahu zdrojového klipu a respektuje pravidla daného typu události. Události se mohou časově překrývat. Platí také zvláštní pravidlo pro dva sousední zoomy, jejichž přechody mají společný výchozí a cílový výřez.
 

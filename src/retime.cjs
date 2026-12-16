@@ -26,23 +26,26 @@ function picturePlan(events, count, fps) {
     }
     let sourceFrame = 0;
     let outputFrame = 0;
-    let speed = 100;
+    let activeSpeed;
     let exactOutput = 0;
     const segments = [];
     const holds = new Map();
     const ranges = new Map();
     for (const [frame, boundary] of [...boundaries].sort(([a], [b]) => a - b)) {
         if (frame > sourceFrame) {
+            const speed = activeSpeed ?? 100;
             exactOutput += (frame - sourceFrame) * 100 / speed;
+            // A nonempty source span must survive on the output grid, even next to a freeze.
+            if (Math.round(exactOutput) <= outputFrame) exactOutput = outputFrame + 1;
             const end = Math.round(exactOutput);
             segments.push({ source: sourceFrame, sourceEnd: frame, start: outputFrame, end, speed });
             outputFrame = end;
             sourceFrame = frame;
         }
-        if (boundary.normal) speed = 100;
+        if (boundary.normal) activeSpeed = undefined;
         if (boundary.speed !== undefined) {
-            if (speed !== 100) return { error: 'timeline-overlapping-slowdowns' };
-            speed = boundary.speed;
+            if (activeSpeed !== undefined) return { error: 'timeline-overlapping-slowdowns' };
+            activeSpeed = boundary.speed;
         }
         if (boundary.holds?.length) {
             const start = outputFrame;
@@ -61,17 +64,25 @@ function picturePlan(events, count, fps) {
         if (holds.has(frame)) return holds.get(frame);
         if (frame >= count) return outputFrame;
         const segment = segments.find(({ source, sourceEnd, speed }) => speed && frame >= source && frame < sourceEnd);
-        return segment.start + Math.round((frame - segment.source) * (segment.end - segment.start) / (segment.sourceEnd - segment.source));
+        const start = segment.start + Math.round((frame - segment.source) * (segment.end - segment.start) / (segment.sourceEnd - segment.source));
+        return Math.min(start, segment.end - 1);
     }
 
     function toOutput(frame, offset = 0) {
         if (frame >= count) return outputFrame;
         const start = sourceStart(frame);
-        return offset > 0 ? Math.min(start + offset, sourceStart(frame + 1) - 1) : start;
+        return offset > 0 ? Math.max(start, Math.min(start + offset, sourceStart(frame + 1) - 1)) : start;
     }
 
     function fromOutput(output) {
         const target = Math.max(0, Math.min(outputFrame - 1, output));
+        const segment = segments.find(({ start, end, speed }) => speed > 100 && start <= target && target < end);
+        if (segment) {
+            const frame = segment.source + Math.round((target - segment.start)
+                * (segment.sourceEnd - segment.source) / (segment.end - segment.start));
+            const retimeOffset = target - sourceStart(frame);
+            if (retimeOffset >= 0 && toOutput(frame, retimeOffset) === target) return { frame, retimeOffset };
+        }
         let low = 0;
         let high = count;
         while (low + 1 < high) {

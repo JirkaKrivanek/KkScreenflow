@@ -15,9 +15,7 @@
     {:else if type === 'freeze'}
         <path d="M12 3v18M4.2 7.5l15.6 9m0-9-15.6 9M9 5l3 3 3-3m-6 14 3-3 3 3M5 10.5l4-.8-.8-4M19 13.5l-4 .8.8 4M5 13.5l4 .8-.8 4M19 10.5l-4-.8.8-4" />
     {:else if type === 'slowdown'}
-        <path d="M6 17a7.5 7.5 0 1 1 12 0H6Zm6-3-3-3" />
+        <path d="M6 17a7.5 7.5 0 1 1 12 0H6Zm6-3 3-4" />
         <path d="M10 20h4" />
-    {:else if type === 'turtle'}
-        <path d="M4 15a6.5 6.5 0 0 1 13 0H4Zm0 0H2m4 0-1 3m9-3 1 3m2-3h3a2 2 0 1 0-2-2v2M8 10l2.5 2 2.5-2m-2.5 2v3" />
     {/if}
 </svg>

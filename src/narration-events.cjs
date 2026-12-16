@@ -4,7 +4,7 @@ const { isInstructionId, instructionBodyLimit } = require('./voice-instructions.
 const { voiceoverTextLimit, isVoiceoverText, readTranslations, sameTranslations } = require('./voiceover-text.cjs');
 
 const freezeLimits = { min: 1, max: 3_600_000, initial: 1_000 };
-const slowdownSpeed = { min: 1, max: 99, initial: 50 };
+const clipSpeed = { min: 1, max: 1600, initial: 50 };
 
 function readNarrationEvent(event) {
     const { id, type, frame, text, durationMs, durationFrames, speed } = event;
@@ -30,7 +30,7 @@ function readNarrationEvent(event) {
         case 'freeze':
             return inRange(durationMs, freezeLimits) ? { ...base, durationMs } : null;
         case 'slowdown':
-            return inRange(speed, slowdownSpeed) && Number.isSafeInteger(durationFrames) && durationFrames >= 1
+            return inRange(speed, clipSpeed) && Number.isSafeInteger(durationFrames) && durationFrames >= 1
                 && Number.isSafeInteger(frame + durationFrames) ? { ...base, durationFrames, speed } : null;
         default:
             return null;
@@ -49,4 +49,4 @@ function sameNarrationEvent(left, right) {
         && sameTranslations(left.translations, right.translations);
 }
 
-module.exports = { readNarrationEvent, sameNarrationEvent, voiceoverTextLimit, freezeLimits, slowdownSpeed };
+module.exports = { readNarrationEvent, sameNarrationEvent, voiceoverTextLimit, freezeLimits, clipSpeed };

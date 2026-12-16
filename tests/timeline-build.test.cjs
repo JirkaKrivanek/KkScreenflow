@@ -90,7 +90,7 @@ function fakeResolve() {
             DeleteTrack: async (type, index) => Boolean(tracks[type].splice(index - 1, 1).length),
             SetTrackName: async (type, index, label) => { tracks[type][index - 1] = label; return true; },
             GetItemListInTrack: async (type, index) => items.filter((item) => item.mediaType === (type === 'audio' ? 2 : 1) && item.trackIndex === index),
-            AddMarker: async (...data) => Boolean(markers.push(data)),
+            AddMarker: async (...data) => !markers.some(([frame]) => frame === data[0]) && Boolean(markers.push(data)),
         };
         timelines.push(timeline);
         selected = timeline;
@@ -332,6 +332,42 @@ test('retiming maps markers and voiceovers across a hold and slowdown, and Fusio
     assert.match(settings, /Click2Disk = Merge/u);
     assert.match(settings, /MediaSource = Input \{ Value = FuID \{ "Timeline"/u);
     assert.match(settings, /MediaOut1 = MediaOut/u);
+});
+
+test('acceleration keeps short spans visible and maps skipped source frames to their output span', () => {
+    const events = [
+        { id: 'single', type: 'slowdown', frame: 2, durationFrames: 1, speed: 400 },
+        { id: 'fast', type: 'slowdown', frame: 5, durationFrames: 8, speed: 400 },
+    ];
+    const recordings = [{ frame: 5, duration: 1, language: 'en' }, { frame: 6, duration: 1, language: 'en' }];
+    const starts = Array.from({ length: 120 }, (_, frame) => frame / 30);
+    for (const index of [undefined, starts]) {
+        const [plan] = planTimelines({ languages: ['en'], events, markers: [] }, recordings, video, 'Demo', 'separate', index);
+        const { picture } = plan;
+        assert.deepEqual(picture.ranges.get('single'), { start: 2, end: 3 });
+        assert.deepEqual(picture.ranges.get('fast'), { start: 5, end: 7 });
+        assert.equal(picture.duration, 114);
+        assert.equal(picture.toOutput(6, 12), 5);
+        assert.equal(picture.toOutput(12), 6);
+        assert.deepEqual(picture.fromOutput(5), { frame: 5, retimeOffset: 0 });
+        assert.deepEqual(picture.fromOutput(6), { frame: 9, retimeOffset: 0 });
+        assert.deepEqual(plan.tracks[0].lanes.map(([clip]) => [clip.start, clip.end]), [[5, 35], [5, 35]]);
+    }
+});
+
+test('accelerated source video and audio stay aligned and markers on one frame are combined', async (t) => {
+    const { mock, build, commit } = await setup(t);
+    const fast = { id: randomUUID(), type: 'slowdown', frame: 75, durationFrames: 32, speed: 1600 };
+    const second = { ...marker, id: randomUUID(), frame: 76, note: 'Second note', highlighted: false };
+    await commit('markers', { expected: [marker], markers: [marker, second] });
+    await commit('events', { changes: [{ id: fast.id, expected: null, event: fast }] });
+    await build('multitrack');
+    const [timeline] = mock.timelines;
+    assert.deepEqual(timeline.items.filter(({ speed }) => speed === 1600)
+        .map(({ mediaType, recordFrame, end }) => [mediaType, recordFrame, end]),
+    [[1, 108075, 108077], [2, 108075, 108077]]);
+    assert.deepEqual(timeline.markers, [[75, 'Yellow', marker.note, `${marker.note}\n${second.note}`, 1,
+        `screenflow:${marker.id},${second.id}`]]);
 });
 
 test('exported long click preserves its hold and horizontal and vertical size even in a portrait comp', () => {

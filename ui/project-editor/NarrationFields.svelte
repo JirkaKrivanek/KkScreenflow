@@ -6,7 +6,7 @@
     import narrationEvents from '../../src/narration-events.cjs';
 
     const { sourceRangeLimits, sourceSpan } = projectEvents;
-    const { freezeLimits, slowdownSpeed, voiceoverTextLimit } = narrationEvents;
+    const { freezeLimits, clipSpeed, voiceoverTextLimit } = narrationEvents;
 
     let { event, clock, text, onEdit } = $props();
     const voiceoverId = $props.id();
@@ -47,7 +47,7 @@
     <EventNumber label={text.slowdownDuration} min={1} max={bounds.maxDuration} inputStep={0.001} coarseDragStep={1}
         value={event.durationFrames} format={formatDuration} parse={parseDuration}
         disabled={!clock || bounds.maxDuration < 1} onChange={(durationFrames) => onEdit({ durationFrames })} />
-    <EventNumber label={text.slowdownSpeed} min={slowdownSpeed.min} max={slowdownSpeed.max} value={event.speed}
+    <EventNumber label={text.clipSpeed} min={clipSpeed.min} max={clipSpeed.max} value={event.speed}
         onChange={(speed) => onEdit({ speed })} />
 {/if}
 

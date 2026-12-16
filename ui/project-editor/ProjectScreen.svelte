@@ -56,8 +56,8 @@
     setContext(shortcutContextKey, () => ({ platform, shortcuts }));
     const { sameEvent, shiftedFrame, containsFrame, canOffsetEvent } = projectEvents;
     const { makeMarker, shiftedMarkerFrame } = projectMarkers;
-    const { zoomType, zoomEasing, minZoomScale, maxGestureScale, isZoom, zoomInsertion, zoomOutputLimits } = zoomEvents;
-    const { freezeLimits, slowdownSpeed } = narrationEvents;
+    const { zoomType, zoomEasing, minZoomScale, maxGestureScale, isZoom, zoomInsertion, zoomOutputLimits, validateZoomSequence } = zoomEvents;
+    const { freezeLimits, clipSpeed } = narrationEvents;
     const { readVoiceRef, voiceKey } = projectVoices;
     const { outputModes, outputNames } = timelineOutput;
     let history = $state.raw({ canUndo: false, canRedo: false });
@@ -244,7 +244,9 @@
     });
 
     $effect(() => {
-        if (timelineClock?.retimeError) reportError(timelineClock.retimeError, undefined, { type: 'warning' });
+        const error = timelineClock?.retimeError ?? (timelineClock?.picture && events.some(({ speed }) => speed > 100)
+            ? validateZoomSequence(visibleEvents, timelineClock.picture) : undefined);
+        if (error) reportError(error, undefined, { type: 'warning' });
     });
 
     async function readAiOptions() {
@@ -1015,7 +1017,7 @@
             freeze: () => ({ durationMs: freezeLimits.initial }),
             slowdown: () => ({
                 durationFrames: framesForDuration(clock, frame, 2, clock.count - frame),
-                speed: slowdownSpeed.initial,
+                speed: clipSpeed.initial,
             }),
         };
         if (Object.hasOwn(narrationDefaults, type)) {

@@ -143,9 +143,19 @@ async function writeTimeline({ project, pool, clip, properties }, timeline, plan
         await finishMusicClip({ project, pool, timeline, item, plan, music: music.settings, start });
         await checkCurrent(timeline);
     }
+    const markersByFrame = new Map();
     for (const marker of plan.markers) {
-        check(await timeline.AddMarker(plan.picture.toOutput(marker.frame), marker.highlighted ? 'Yellow' : 'Blue',
-            marker.note || labels.marker, marker.note, 1, `screenflow:${marker.id}`), 'timeline-marker-failed');
+        const frame = plan.picture.toOutput(marker.frame);
+        if (!markersByFrame.has(frame)) markersByFrame.set(frame, []);
+        markersByFrame.get(frame).push(marker);
+    }
+    for (const [frame, markers] of markersByFrame) {
+        // Resolve stores a single timeline marker per frame.
+        const [first] = markers;
+        const note = markers.length === 1 ? first.note : markers.map((marker) => marker.note || labels.marker).join('\n');
+        const color = markers.some((marker) => marker.highlighted) ? 'Yellow' : 'Blue';
+        const ids = markers.map((marker) => marker.id).join(',');
+        check(await timeline.AddMarker(frame, color, first.note || labels.marker, note, 1, `screenflow:${ids}`), 'timeline-marker-failed');
     }
     const end = Number(await timeline.GetEndFrame());
     check(Number.isFinite(end) && Math.abs(end - (start + plan.duration)) <= (plan.exactEnd ? 0 : 1), 'timeline-position-failed');

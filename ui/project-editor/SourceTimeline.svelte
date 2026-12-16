@@ -498,8 +498,8 @@
                         {@const length = clock.eventEnd(event) - start}
                         <div class="retime-region" data-type={event.type} role="img" aria-label={text.eventTypes[event.type]}
                             style:left={`${start / clock.duration * 100}%`} style:width={`${length / clock.duration * 100}%`}
-                            title={`${text.eventTypes[event.type]} · ${text.durationValue(length)}`}>
-                            <span><EventIcon type={event.type === 'slowdown' ? 'turtle' : 'freeze'} size={20} /></span>
+                            title={`${text.eventTypes[event.type]} · ${event.speed ? `${event.speed}% · ` : ''}${text.durationValue(length)}`}>
+                            <span><EventIcon type={event.type} size={20} />{#if event.speed}{event.speed}%{/if}</span>
                         </div>
                     {/each}
                 </div>
@@ -697,7 +697,8 @@
         background: color-mix(in srgb, currentColor 23%, transparent);
     }
     .retime-region span {
-        display: grid; place-items: center; width: 28px; height: 28px; border-radius: 50%;
+        display: flex; align-items: center; justify-content: center; gap: 4px; min-width: 28px; height: 28px;
+        box-sizing: border-box; padding-inline: 3px; border-radius: 14px; font-size: 11px; font-weight: 600;
         background: var(--surface); border: 1px solid currentColor;
     }
     .marker-track { display: block; position: relative; overflow: hidden; }

@@ -375,9 +375,13 @@ test('persists voiceover text, output hold time and slowdown source ranges as in
     for (const event of [voice, freeze, slow]) await save(null, event);
     await save(voice, editedVoice);
     await assert.rejects(save(freeze, { ...freeze, durationMs: 0 }), { code: 'invalid-event' });
-    await assert.rejects(save(slow, { ...slow, speed: 100 }), { code: 'invalid-event' });
+    await assert.rejects(save(slow, { ...slow, speed: 1601 }), { code: 'invalid-event' });
+    const normal = { ...slow, speed: 100 };
+    const fast = { ...slow, speed: 1600 };
+    await save(slow, normal);
+    await save(normal, fast);
     const { events } = await editor.loadEditor(directory, 'v1');
-    assert.deepEqual(events, [editedVoice, freeze, slow]);
+    assert.deepEqual(events, [editedVoice, freeze, fast]);
 
     const clock = sourceClock({ fps: 10, frames: 40 }, null, 4);
     assert.deepEqual(eventTracks(events, clock, 400).map(({ track }) => track), ['voiceovers', 'freezes', 'slowdowns']);
