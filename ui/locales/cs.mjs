@@ -560,7 +560,7 @@ export default {
             'timeline-event-outside-source': 'Některá událost nebo značka je za koncem zdrojového klipu. Uprav její umístění a zkus to znovu.',
             'timeline-overlapping-slowdowns': 'Změny rychlosti se překrývají. Před sestavením uprav jejich rozsah.',
             'timeline-import-failed': 'Resolve nemohl přidat zvukový soubor do Media Poolu.',
-            'timeline-output-bin-unavailable': 'Cílový bin v tomto projektu Resolve chybí. Vyber ho znovu v nastavení projektu.',
+            'timeline-output-bin-unavailable': 'Cílový bin v tomto projektu Resolve chybí. Vyber ho znovu na záložce Výstup v nastavení projektu.',
             'timeline-output-bin-failed': 'Resolve nemohl otevřít vybraný bin nebo do něj vložit časovou osu či pomocný soubor.',
             'timeline-switched': 'Během sestavení se v Resolve změnila otevřená časová osa.',
             'timeline-rate-mismatch': 'Resolve nepřijal snímkovou frekvenci zdrojového klipu. Zkontroluj nastavení projektu Resolve.',

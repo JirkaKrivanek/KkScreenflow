@@ -1,6 +1,6 @@
 const languages = { cs: 'Čeština', en: 'English' };
 const themes = ['dark', 'light'];
-const projectInspectorTabs = ['project', 'voices', 'instructions', 'languages', 'frame', 'output', 'music', 'interactions'];
+const projectInspectorTabs = ['project', 'voices', 'instructions', 'languages', 'frame', 'music', 'interactions', 'output'];
 
 const frameColorTabs = ['palettes', 'pencils', 'rgb'];
 const isFrameColorTab = (value) => frameColorTabs.includes(value);

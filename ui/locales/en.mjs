@@ -546,7 +546,7 @@ export default {
             'timeline-event-outside-source': 'An event or marker is beyond the source clip. Adjust its placement and try again.',
             'timeline-overlapping-slowdowns': 'Speed changes overlap. Adjust their ranges before building timelines.',
             'timeline-import-failed': 'Resolve could not import an audio file into the Media Pool.',
-            'timeline-output-bin-unavailable': 'The output bin is unavailable in this Resolve project. Select a bin in Project settings.',
+            'timeline-output-bin-unavailable': 'The output bin is unavailable in this Resolve project. Select a bin on the Output tab in Project settings.',
             'timeline-output-bin-failed': 'Resolve could not open the selected bin or place a timeline or supporting file there.',
             'timeline-switched': 'The current Resolve timeline changed during the build.',
             'timeline-rate-mismatch': 'Resolve rejected the source frame rate. Check the Resolve project settings.',

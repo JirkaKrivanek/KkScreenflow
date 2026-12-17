@@ -77,7 +77,12 @@
 {#snippet projectTab()}
     <label for={nameId}>{text.projectName}</label>
     <input id={nameId} type="text" bind:this={nameField} value={name} readonly={busy} onchange={change} onkeydown={keydown} />
-    <section>
+{/snippet}
+
+{#snippet outputTab()}
+    <ProjectOutputFields {output} contentScale={deviceFrame.contentScale} text={text.output} disabled={busy}
+        onEdit={onEditOutput} onScale={(value) => onEditFrame('contentScale', value)} {onChooseBackground} />
+    <section class="output-bin-section">
         <header><h3>{text.outputBin.title}</h3></header>
         <div class="output-bin">
             <button class="button secondary" type="button" aria-haspopup="dialog" disabled={busy}
@@ -158,8 +163,7 @@
                     <DeviceFrameFields frame={deviceFrame} text={text.deviceFrame} disabled={busy}
                         onEdit={onEditFrame} onChooseColor={onChooseFrameColor} />
                 {:else if tab.id === 'output'}
-                    <ProjectOutputFields {output} contentScale={deviceFrame.contentScale} text={text.output} disabled={busy}
-                        onEdit={onEditOutput} onScale={(value) => onEditFrame('contentScale', value)} {onChooseBackground} />
+                    {@render outputTab()}
                 {:else if tab.id === 'interactions'}
                     <section>
                         <header>
@@ -193,7 +197,8 @@
         color: var(--text);
         font: 13px system-ui, sans-serif;
     }
-    .form section, .glossary { margin-block-start: 6px; padding-block-start: 8px; border-top: 1px solid var(--border); }
+    .glossary { margin-block-start: 6px; padding-block-start: 8px; border-top: 1px solid var(--border); }
+    .output-bin-section { margin-block-start: 12px; padding-block-start: 10px; border-top: 1px solid var(--border); }
     header { display: flex; align-items: center; justify-content: space-between; gap: 4px; margin-block-end: 4px; }
     h3 { margin: 0; font-size: 13px; }
     .project-languages { font-size: 13px; }
