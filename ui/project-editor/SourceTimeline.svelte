@@ -607,13 +607,13 @@
                                     {@const overflow = crossesVoiceoverBoundary(voicePosition.frame, voicePosition.retimeOffset, voiceDuration)}
                                     {@const clippedEnd = overflow && (!clippedStart
                                         || clock.eventPosition(marker.event) + voiceDuration > clock.duration)}
-                                    {@const box = markerBox(markerPosition, span, timelineWidth, marker.event.type)}
+                                    {@const box = markerBox(markerPosition, span, timelineWidth, marker.event.type, marker.compactStart, marker.compactEnd)}
                                     {@const warning = warnings.get(marker.event.id)}
                                     {@const invalid = overflow || Boolean(warning)}
                                     {@const details = voiceDuration ? ` · ${text.durationValue(voiceDuration)}${overflow ? ` · ${text.voiceoverOutsideTimeline}` : ''}` : ''}
                                     {@const label = `${eventLabel(marker.event, text)} · ${text.eventFrame((moving ? positionPreview.frame : marker.event.frame) + 1)}${details}${warning ? ` · ${warning}` : ''}`}
                                     <button type="button" class="event-marker" data-type={marker.event.type} class:chosen={picked} class:invalid
-                                        class:interval={span > 0}
+                                        class:compact-start={marker.compactStart} class:compact-end={marker.compactEnd}
                                         style:left={`${box.left}px`} style:width={`${box.width}px`}
                                         style:top={`${marker.lane * eventLaneHeight + 2}px`} title={label} aria-label={label}
                                         aria-pressed={picked}
@@ -621,7 +621,7 @@
                                         onclick={(event) => { if (event.detail === 0) onSelect(marker.event); }}>
                                         {#if span > 0}
                                             <span class="interval-line" class:clippedStart class:clippedEnd aria-hidden="true"
-                                                style:left={`${markerPosition * timelineWidth - box.left - 1}px`}
+                                                style:left={`${markerPosition * timelineWidth - box.left}px`}
                                                 style:width={`${span}px`}></span>
                                         {:else if marker.event.type === 'click' || marker.event.type === 'freeze'}
                                             <span class="event-glyph" aria-hidden="true"></span>
@@ -800,7 +800,7 @@
         place-items: center;
         height: calc(var(--event-height) - 4px);
         padding: 0;
-        border: 1px solid transparent;
+        border: 0;
         border-radius: 5px;
         background: transparent;
         color: var(--event-color, var(--accent-text));
@@ -808,8 +808,11 @@
         touch-action: none;
     }
     .event-marker:hover, .event-marker:focus-visible { background: var(--selection); }
-    .event-marker.chosen { border-color: currentColor; background: var(--selection); z-index: 1; }
-    .event-marker.invalid { color: var(--error-text); border-color: currentColor; }
+    .event-marker.compact-start { border-start-start-radius: 0; border-end-start-radius: 0; }
+    .event-marker.compact-end { border-start-end-radius: 0; border-end-end-radius: 0; }
+    .event-marker.chosen, .event-marker.invalid { box-shadow: inset 0 0 0 1px currentColor; }
+    .event-marker.chosen { background: var(--selection); z-index: 1; }
+    .event-marker.invalid { color: var(--error-text); }
     .voice-alert { position: absolute; inset: 0; margin: auto; z-index: 1; display: grid; place-items: center;
         width: 16px; height: 16px; border-radius: 50%; background: var(--error-text); color: var(--surface);
         font-size: 12px; font-weight: 750; line-height: 1; pointer-events: none; }

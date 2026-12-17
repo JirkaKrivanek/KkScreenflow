@@ -103,6 +103,42 @@ test('timeline moves stay inside the source and zoom events share a single nonem
     assert.deepEqual(eventTracks([], timing, 300), []);
 });
 
+test('duration markers share a lane across joins and small gaps and stack when they overlap', () => {
+    const clock = sourceClock({ fps: 10, frames: 100 }, null, 10);
+    const width = 100;
+    const zoom = (id, frame, durationFrames) => ({ id, frame, durationFrames, type: 'zoom' });
+    const overlap = zoom('overlap', 15, 2);
+    const events = [zoom('first', 10, 10), overlap, zoom('middle', 20, 1), zoom('last', 21, 9), zoom('gap', 31, 5)];
+    const { markers, lanes } = eventLanes(events, clock, width);
+    assert.equal(lanes, 2);
+    assert.deepEqual(markers.map(({ lane, compactStart, compactEnd }) => [lane, compactStart, compactEnd]), [
+        [0, false, true], [1, false, false], [0, true, true], [0, true, true], [0, true, false],
+    ]);
+
+    const boxes = markers.filter(({ lane }) => lane === 0)
+        .map(({ position, span, event, compactStart, compactEnd }) =>
+            markerBox(position, span, width, event.type, compactStart, compactEnd));
+    assert.equal(boxes[0].left + boxes[0].width, boxes[1].left);
+    assert.equal(boxes[1].width, 1);
+    assert.ok(Math.abs(boxes[1].left + boxes[1].width - boxes[2].left) < 1e-8);
+    assert.ok(Math.abs(boxes[3].left - boxes[2].left - boxes[2].width - 1) < 1e-8);
+});
+
+test('speed changes one output frame apart share a lane when endpoint padding would collide', () => {
+    const source = sourceClock({ fps: 30, frames: 300 }, null, 10);
+    const first = { id: 'first', type: 'slowdown', frame: 30, durationFrames: 100, speed: 80 };
+    const second = { id: 'second', type: 'slowdown', frame: 131, durationFrames: 80, speed: 125 };
+    const events = [first, second];
+    const clock = outputClock(source, events, 30);
+    const width = clock.picture.duration * 15;
+    assert.ok(Math.abs(clock.eventPosition(second) - clock.eventEnd(first) - 1 / 30) < 1e-8);
+    const layout = eventLanes(events, clock, width);
+    assert.equal(layout.lanes, 1);
+    assert.deepEqual(layout.markers.map(({ compactStart, compactEnd }) => [compactStart, compactEnd]), [
+        [false, true], [true, false],
+    ]);
+});
+
 test('voiceover markers and preview use current recordings in the selected languages', () => {
     const clock = sourceClock({ fps: 10, frames: 40 }, null, 4);
     const events = [

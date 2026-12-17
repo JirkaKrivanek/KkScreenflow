@@ -13,12 +13,15 @@ export function neighboringEvents(events, selected) {
     return position < 0 ? {} : { previous: siblings[position - 1], next: siblings[position + 1] };
 }
 
-export function markerBox(position, span, trackWidth, type) {
+export function markerBox(position, span, trackWidth, type, compactStart = false, compactEnd = false) {
     const padding = 7;
     const minWidth = type === 'slowdown' && span > 0 ? 0 : 42;
     const width = Math.min(trackWidth, Math.max(minWidth, span + padding * 2));
-    const left = Math.max(0, Math.min(trackWidth - width, position * trackWidth - (span ? padding : width / 2)));
-    return { left, width };
+    const start = position * trackWidth;
+    const left = Math.max(0, Math.min(trackWidth - width, start - (span ? padding : width / 2)));
+    const hitLeft = compactStart ? start : left;
+    const hitRight = compactEnd ? start + span : left + width;
+    return { left: hitLeft, width: Math.max(0, hitRight - hitLeft) };
 }
 
 export function rasterSize(resolution, display) {
@@ -112,10 +115,17 @@ export function eventLanes(events, clock, width, voiceoverDurations) {
         const end = eventEndTime(event, clock, start, voiceoverDuration);
         const span = Math.max(0, (end / clock.duration - position) * width);
         const box = markerBox(position, span, width, event.type);
-        let lane = laneEnds.findIndex((previous) => box.left - previous >= 3);
+        const hasRoom = (previous) => box.left - previous.right >= 3;
+        const follows = (previous) => span > 0 && previous.marker.span > 0 && start >= previous.end - 1e-8;
+        let lane = laneEnds.findIndex((previous) => follows(previous) && Math.abs(start - previous.end) < 1e-8);
+        if (lane === -1) lane = laneEnds.findIndex((previous) => follows(previous) || hasRoom(previous));
+        const previous = laneEnds[lane];
+        const compactStart = Boolean(previous && !hasRoom(previous));
+        if (compactStart) previous.marker.compactEnd = true;
         if (lane === -1) lane = laneEnds.length;
-        laneEnds[lane] = box.left + box.width;
-        return { event, position, lane, span, voiceoverDuration };
+        const marker = { event, position, lane, span, voiceoverDuration, compactStart, compactEnd: false };
+        laneEnds[lane] = { end, right: box.left + box.width, marker };
+        return marker;
     });
     return { markers, lanes: Math.max(1, laneEnds.length) };
 }
