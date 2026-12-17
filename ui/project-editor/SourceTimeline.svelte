@@ -781,6 +781,11 @@
         border-inline: 1px solid color-mix(in srgb, currentColor 82%, transparent);
         background: color-mix(in srgb, currentColor 23%, transparent);
     }
+    .retime-region[data-type='slowdown'] {
+        border: 0;
+        border-radius: 4px;
+        box-shadow: inset 0 0 0 2px color-mix(in srgb, currentColor 82%, transparent);
+    }
     .retime-region span {
         display: flex; align-items: center; justify-content: center; gap: 4px; min-width: 28px; height: 28px;
         width: max-content; visibility: hidden;
