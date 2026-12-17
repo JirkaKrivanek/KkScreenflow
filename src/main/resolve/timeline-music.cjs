@@ -11,15 +11,15 @@ function musicCheck(value) {
     return value;
 }
 
-function duckingKeyframes(music, tracks, fps, length) {
+function duckingKeyframes(music, tracks, fps, length, voiceoverOffset = 0) {
     const normal = music.normalVolume;
     const quiet = music.duckedVolume;
     if (!music.ducking || normal === quiet) return [];
     const frames = (seconds) => Math.round(seconds * fps);
     const windows = tracks.flatMap(({ lanes }) => lanes.flat()).map(({ start, end }) => {
-        const onset = start + frames(music.startOffset);
+        const onset = start + voiceoverOffset + frames(music.startOffset);
         const attack = frames(music.attack);
-        const holdEnd = Math.max(onset + attack, end + frames(music.endOffset));
+        const holdEnd = Math.max(onset + attack, end + voiceoverOffset + frames(music.endOffset));
         return { start: attack ? onset : onset - 1, attackEnd: onset + attack,
             holdEnd, end: holdEnd + Math.max(1, frames(music.release)) };
     }).sort((a, b) => a.start - b.start);
@@ -124,9 +124,9 @@ async function applyAutomation({ project, pool, timeline, item, fps, length, key
     }
 }
 
-async function finishMusicClip({ project, pool, timeline, item, plan, music, start }) {
+async function finishMusicClip({ project, pool, timeline, item, plan, music, start, duration = plan.duration, voiceoverOffset = 0 }) {
     const end = Number(await item.GetEnd());
-    const limit = start + plan.duration;
+    const limit = start + duration;
     musicCheck(Number(await item.GetStart()) === start && Number.isSafeInteger(end) && end > start);
     const trimmed = end > limit;
     if (trimmed) {
@@ -134,7 +134,7 @@ async function finishMusicClip({ project, pool, timeline, item, plan, music, sta
         musicCheck(Number(await item.GetEnd()) === limit);
     }
     const length = Math.min(end, limit) - start;
-    const keyframes = duckingKeyframes(music, plan.tracks, plan.fps, length);
+    const keyframes = duckingKeyframes(music, plan.tracks, plan.fps, length, voiceoverOffset);
     if (keyframes.length) {
         await applyAutomation({ project, pool, timeline, item, fps: plan.fps, length, keyframes });
     } else {

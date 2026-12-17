@@ -15,6 +15,7 @@ const { planTimelines } = require('../src/main/resolve/timeline-plan.cjs');
 const { effectSettings } = require('../src/main/resolve/timeline-effects.cjs');
 const { normalizeDeviceFrame } = require('../src/device-frame.cjs');
 const { normalizeProjectOutput } = require('../src/project-output.cjs');
+const { normalizeProjectMusic } = require('../src/project-music.cjs');
 
 const video = { 'File Path': '/capture.mov', 'Video Codec': 'H.264', FPS: '30', Frames: '120', Resolution: '1920x1080', 'Audio Ch': '2' };
 const source = { poolId: 'pool', id: 'source', name: 'Capture' };
@@ -60,7 +61,7 @@ function fakeResolve() {
     let activeFolder = root;
     function createTimeline(name) {
         const id = randomUUID();
-        const mediaItem = { ...makeMedia(`timeline:${id}`, { Type: 'Timeline' }), durationFrames: 40 };
+        const mediaItem = { ...makeMedia(`timeline:${id}`, { Type: 'Timeline', 'Audio Ch': '2' }), durationFrames: 40 };
         media.push(mediaItem);
         if (activeFolder !== root && !forceTimelineInRoot) destinations.set(mediaItem, activeFolder);
         const tracks = { video: ['V1'], audio: ['A1'] };
@@ -138,6 +139,9 @@ function fakeResolve() {
                 SetSpeed: async ({ Percentage }) => { row.speed = Percentage; return true; },
                 SetEnd: async (end) => { row.end = end; return true; },
                 SetProperty: async (key, value) => { row[key] = value; return true; },
+                SetProperties: async (properties) => { Object.assign(row, properties); return true; },
+                SetFades: async (fades) => { row.fades = fades; return true; },
+                GetFades: async () => row.fades,
                 ImportFusionComp: async (file) => { row.fusion = await fs.readFile(file, 'utf8'); return {}; },
             };
             selected.items.push(row);
@@ -154,6 +158,7 @@ function fakeResolve() {
     };
     return {
         timelines, media, deletedMedia, createTimeline, pool, root, destination, get importCount() { return importCount; },
+        addMedia: (id, properties, durationFrames) => media.push({ ...makeMedia(id, properties), durationFrames }),
         fail: () => { fail = true; },
         disregardTimelineDestination: () => { forceTimelineInRoot = true; },
         resolve: { GetProjectManager: async () => ({ GetCurrentProject: async () => project }) },
@@ -278,7 +283,7 @@ test('output settings build a square video and loop a selected timeline under th
     const output = { format: '1080p', orientation: 'square', background: { id: background.mediaItem.id, poolId: source.poolId, name: 'Demo' } };
     await assert.rejects(commit('output', { expected: defaults, output: { ...output, orientation: 'invalid' } }),
         { code: 'invalid-project-output' });
-    assert.deepEqual((await commit('output', { expected: defaults, output })).output, output);
+    assert.deepEqual((await commit('output', { expected: defaults, output })).output, { ...defaults, ...output });
     assert.deepEqual(await adapter.getBuildHistory(project.id, source.poolId, source.id), []);
     await build('audio-only', [background.id]);
     assert.equal(mock.timelines[0], background);
@@ -296,6 +301,61 @@ test('output settings build a square video and loop a selected timeline under th
     assert.ok(recordings.every(({ fusion }) => /OutputCanvas = Background[^\n]*Depth = Input \{ Value = 4 \}/u.test(fusion)));
     assert.deepEqual(audio.tracks.video, []);
     assert.ok(audio.items.every(({ mediaType }) => mediaType === 2));
+});
+
+test('intro and outro keep picture, sound, markers and audio-only versions aligned and protect a nested timeline', async (t) => {
+    const { mock, build, commit, project, adapter } = await setup(t);
+    await build('multitrack');
+    const introTimeline = mock.timelines[0];
+    mock.addMedia('ending', { Type: 'Compound', 'Audio Ch': '2' }, 24);
+    mock.addMedia('still', { Type: 'Still' }, 60);
+    mock.addMedia('music', { Type: 'Audio', 'File Path': '/music.wav', 'Audio Codec': 'PCM' }, 300);
+    const selected = (id) => ({ id, poolId: source.poolId, name: id });
+    const defaults = normalizeProjectOutput();
+    const output = { ...defaults, intro: selected(introTimeline.mediaItem.id), outro: selected('ending') };
+    const clips = (await adapter.readSourceTree('background')).root.clips;
+    assert.ok([source.id, output.intro.id, output.outro.id, 'still'].every((id) => clips.some((clip) => clip.id === id)));
+    assert.equal(clips.some(({ id }) => id === 'music'), false);
+    await assert.rejects(commit('output', { expected: defaults, output: { ...output, musicOverIntro: 1 } }),
+        { code: 'invalid-project-output' });
+    await commit('output', { expected: defaults, output });
+    assert.deepEqual(await adapter.getBuildHistory(project.id, source.poolId, source.id), []);
+    const musicDefaults = normalizeProjectMusic();
+    await commit('music', { expected: musicDefaults, music: { ...musicDefaults, source: selected('music') } });
+
+    await build('audio-only', [introTimeline.id], 'Publish');
+    assert.equal(mock.timelines[0], introTimeline);
+    const [main, alternate] = mock.timelines.slice(1);
+    const span = ({ recordFrame, end }) => [recordFrame - 108000, end - 108000];
+    assert.deepEqual(main.items.filter(({ mediaType }) => mediaType === 1).map(span), [[0, 40], [40, 160], [160, 184]]);
+    for (const timeline of [main, alternate]) {
+        assert.equal(await timeline.GetEndFrame(), 108184);
+        assert.equal(timeline.markers[0][0], 115);
+        const audio = timeline.items.filter(({ mediaType }) => mediaType === 2);
+        assert.deepEqual(audio.filter(({ mediaPoolItem }) =>
+            [output.intro.id, output.outro.id].includes(mediaPoolItem.id)).map(span), [[0, 40], [160, 184]]);
+        assert.deepEqual(span(audio.find(({ mediaPoolItem }) => mediaPoolItem.id === 'music')), [40, 160]);
+        assert.deepEqual(span(audio.find(({ mediaPoolItem }) => mediaPoolItem.id === source.id)), [40, 160]);
+        assert.ok(audio.some(({ recordFrame }) => recordFrame === 108130));
+    }
+    assert.deepEqual(alternate.tracks.video, []);
+
+    let previous = output;
+    for (const [musicOverIntro, musicOverOutro, expected] of [
+        [true, false, [0, 160]], [false, true, [40, 184]], [true, true, [0, 184]],
+    ]) {
+        const next = { ...output, musicOverIntro, musicOverOutro };
+        await commit('output', { expected: previous, output: next });
+        await build('multitrack');
+        const item = mock.timelines.at(-1).items.find(({ mediaPoolItem }) => mediaPoolItem.id === 'music');
+        assert.deepEqual(span(item), expected);
+        previous = next;
+    }
+    const missing = { ...previous, outro: selected('missing-clip') };
+    await commit('output', { expected: previous, output: missing });
+    const count = mock.timelines.length;
+    await assert.rejects(build('multitrack'), { code: 'timeline-outro-unavailable' });
+    assert.equal(mock.timelines.length, count);
 });
 
 test('a failed replacement keeps the previous timeline intact', async (t) => {

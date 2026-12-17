@@ -5,9 +5,9 @@
     import { retainedBins, visibleRows, scrollAnchors } from './media-tree.mjs';
     import { matchBinding, shortcutContextKey } from '../shortcuts.mjs';
 
-    let { editorId, resolve, text, closeLabel, onResult, requestError, mode = 'video', currentBin, currentMedia } = $props();
+    let { editorId, resolve, text, closeLabel, onResult, requestError, mode = 'video', currentBin, currentMedia, mediaText } = $props();
     const binsOnly = $derived(mode === 'bins');
-    const pickerText = $derived({ bins: text.outputBin, audio: text.music, background: text.output }[mode]);
+    const pickerText = $derived(mediaText ?? { bins: text.outputBin, audio: text.music, background: text.output }[mode]);
     let frame;
     let viewport = $state();
     let loading = $state(true);
@@ -220,7 +220,7 @@
                 {/each}
             </div>
         {:else}
-            <p class="message" role="status">{pickerText?.empty ?? text.emptyMediaPool}</p>
+            <p class="message" role="status">{pickerText?.empty ?? (mode === 'background' ? text.output.empty : text.emptyMediaPool)}</p>
         {/if}
     {/if}
 

@@ -20,6 +20,13 @@ test('envelopes preserve partial ramps at the clip start and never extend past a
     assert.deepEqual(duckingKeyframes({ ...music, ducking: false }, tracks, 30, 24), []);
 });
 
+test('music starting over the intro shifts the ducking envelope to the voiceover in the main video', () => {
+    const tracks = [{ lanes: [[{ start: 10, end: 40 }]] }];
+    assert.deepEqual(duckingKeyframes(defaults, tracks, 30, 180, 40), [
+        [0, -18], [38, -18], [47, -30], [86, -30], [107, -18], [179, -18],
+    ]);
+});
+
 test('music settings require a positive trim fade and preserve signed offsets', () => {
     assert.equal(defaults.fadeOut, 1.5);
     assert.equal(readProjectMusic({ ...defaults, fadeOut: 0 }), null);

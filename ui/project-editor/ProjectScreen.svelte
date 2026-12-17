@@ -91,13 +91,11 @@
     let pending = $state('');
     let showWarning = $state(false);
     let showPicker = $state(false);
-    let showOutputBinPicker = $state(false);
     let frameColorField = $state.raw(null);
-    let musicPickerTrigger = $state.raw(null);
-    let backgroundPickerTrigger = $state.raw(null);
-    let dialogOpen = $derived(showWarning || showPicker || showOutputBinPicker || showTimelineDialog || showVoicePicker
+    let projectMediaPicker = $state.raw(null);
+    let dialogOpen = $derived(showWarning || showPicker || projectMediaPicker || showTimelineDialog || showVoicePicker
         || showLanguagePicker || instructionEditor || publishInstruction || showTranslations || generation || showShortcutHelp
-        || pending === 'creating' || sceneScan || frameColorField || musicPickerTrigger || backgroundPickerTrigger);
+        || pending === 'creating' || sceneScan || frameColorField);
     let allowExistingEvents = false;
     let preview;
     let timeline = $state();
@@ -238,7 +236,7 @@
     function syncShortcutContext() {
         const target = document.activeElement;
         const local = target?.closest('[data-shortcut-scope]')?.dataset.shortcutScope;
-        const context = local === 'native' ? local : showPicker || showOutputBinPicker || musicPickerTrigger ? 'mediaTree' : dialogOpen ? 'native'
+        const context = local === 'native' ? local : showPicker || projectMediaPicker ? 'mediaTree' : dialogOpen ? 'native'
             : local ?? (hasEditFocus({ target }) ? 'native' : 'editor');
         if (active) window.kkInterface?.setShortcutContext?.(context);
     }
@@ -627,14 +625,6 @@
         return fieldWrites;
     }
 
-    async function finishMusicPicker(source) {
-        const trigger = musicPickerTrigger;
-        musicPickerTrigger = null;
-        if (source) await editMusic('source', source);
-        await tick();
-        trigger?.focus();
-    }
-
     function editOutput(field, value) {
         fieldWrites = fieldWrites.then(async () => {
             await pendingWrite;
@@ -645,17 +635,16 @@
         return fieldWrites;
     }
 
-    async function finishBackgroundPicker(source) {
-        const trigger = backgroundPickerTrigger;
-        backgroundPickerTrigger = null;
-        if (source) await editOutput('background', source);
+    async function finishProjectMediaPicker(source) {
+        const { mode, field, trigger } = projectMediaPicker;
+        projectMediaPicker = null;
+        if (source) {
+            if (mode === 'bins') await changeOutputBin(source);
+            else if (mode === 'audio') await editMusic('source', source);
+            else await editOutput(field, source);
+        }
         await tick();
-        trigger?.focus();
-    }
-
-    function finishOutputBin(bin) {
-        showOutputBinPicker = false;
-        if (bin) void changeOutputBin(bin);
+        trigger.focus();
     }
 
     async function applyHistory(action) {
@@ -1448,12 +1437,14 @@
             <ProjectInspector name={project.name} {text} {voices} {availableKeys} busy={Boolean(pending)}
                 selectedTab={projectInspectorTab} onSelectTab={onProjectInspectorTabChange}
                 {deviceFrame} onEditFrame={editDeviceFrame} onChooseFrameColor={(field, trigger) => frameColorField = { field, trigger }}
-                {output} onEditOutput={editOutput} onChooseBackground={(trigger) => backgroundPickerTrigger = trigger}
+                {output} onEditOutput={editOutput}
+                onChooseOutputMedia={(field, trigger) => projectMediaPicker = { mode: 'background', field, trigger }}
                 {clickStyle} {clickAppearance} canApplyClick={events.some(hasClickOverride)}
                 onClickStyle={editClickStyle} onClickAppearance={editClickAppearance} onApplyClick={applyClickToAll}
-                {music} onEditMusic={editMusic} onChooseMusic={(trigger) => musicPickerTrigger = trigger}
+                {music} onEditMusic={editMusic} onChooseMusic={(trigger) => projectMediaPicker = { mode: 'audio', trigger }}
                 onRename={renameProject} onAdd={() => showVoicePicker = true}
-                {outputBin} onChooseBin={() => showOutputBinPicker = true} onClearBin={() => changeOutputBin(null)}
+                {outputBin} onChooseBin={(trigger) => projectMediaPicker = { mode: 'bins', trigger }}
+                onClearBin={() => changeOutputBin(null)}
                 onApply={assignAllVoices} onRemove={removePreferredVoice}
                 instructions={projectInstructions} {instructionText} {instructionActions}
                 {glossary} onGlossary={changeGlossary} onPrimary={makePrimary}
@@ -1504,15 +1495,11 @@
 {:else if showPicker}
     <SourceClipDialog editorId={project.id} {resolve} {text} closeLabel={dialogs.close}
         {requestError} onResult={sourcePicked} />
-{:else if showOutputBinPicker}
-    <SourceClipDialog editorId={project.id} {resolve} {text} closeLabel={dialogs.close} mode="bins" currentBin={outputBin}
-        {requestError} onResult={finishOutputBin} />
-{:else if musicPickerTrigger}
-    <SourceClipDialog editorId={project.id} {resolve} {text} closeLabel={dialogs.close} mode="audio" currentMedia={music.source}
-        {requestError} onResult={finishMusicPicker} />
-{:else if backgroundPickerTrigger}
-    <SourceClipDialog editorId={project.id} {resolve} {text} closeLabel={dialogs.close} mode="background" currentMedia={output.background}
-        {requestError} onResult={finishBackgroundPicker} />
+{:else if projectMediaPicker}
+    {@const { mode, field } = projectMediaPicker}
+    <SourceClipDialog editorId={project.id} {resolve} {text} closeLabel={dialogs.close} {mode} currentBin={outputBin}
+        currentMedia={mode === 'audio' ? music.source : output[field]} mediaText={text.output[field]}
+        {requestError} onResult={finishProjectMediaPicker} />
 {:else if frameColorField}
     <FrameColorDialog title={text.deviceFrame[frameColorField.field]} value={deviceFrame[frameColorField.field]}
         projectColors={deviceFrames.deviceFrameColors.map((field) => deviceFrame[field])}

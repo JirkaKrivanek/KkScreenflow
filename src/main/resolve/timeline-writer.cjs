@@ -2,6 +2,7 @@ const { ResolveError } = require('./bridge.cjs');
 const { applyEffects } = require('./timeline-effects.cjs');
 const { finishMusicClip } = require('./timeline-music.cjs');
 const { writeBackground } = require('./timeline-background.cjs');
+const { writeBookendVideo, writeBookendAudio } = require('./timeline-bookends.cjs');
 const { outputRaster } = require('../../project-output.cjs');
 
 function check(value, code = 'timeline-create-failed') {
@@ -52,7 +53,8 @@ async function addSegment(pool, clip, segment, start, track, mediaType) {
     return item;
 }
 
-async function writeTimeline({ project, pool, clip, properties }, timeline, plan, assets, checkCurrent, labels, music, background) {
+async function writeTimeline({ project, pool, clip, properties }, timeline, plan, assets, checkCurrent, labels,
+    { music, visuals: { background, intro, outro }, timing, silence }) {
     check(await project.SetCurrentTimeline(timeline));
     const resolution = String(properties.Resolution ?? '').match(/(\d+)\s*[x×]\s*(\d+)/iu);
     const raster = resolution && { width: Number(resolution[1]), height: Number(resolution[2]) };
@@ -78,17 +80,24 @@ async function writeTimeline({ project, pool, clip, properties }, timeline, plan
         check(await matchesRate(), 'timeline-rate-mismatch');
         if (plan.video) check(await matchesRaster(timeline, viewport), 'timeline-resolution-mismatch');
     }
-    const start = Number(await timeline.GetStartFrame());
-    check(Number.isSafeInteger(start), 'timeline-position-failed');
+    const timelineStart = Number(await timeline.GetStartFrame());
+    check(Number.isSafeInteger(timelineStart), 'timeline-position-failed');
     const audioChannels = Number(properties['Audio Ch'] ?? properties['Audio Channels']);
     const sourceHasAudio = Number.isFinite(audioChannels) ? audioChannels > 0
         : Boolean(properties['Audio Codec'] && properties['Audio Codec'] !== 'None');
     let nextAudio = 1;
     await checkCurrent(timeline);
     const videoTrack = background && plan.video ? 2 : 1;
+    let introDuration = timing?.introDuration ?? 0;
+    let outroDuration = timing?.outroDuration ?? 0;
     if (plan.video) {
         const videoTracks = await timeline.GetTrackCount('video');
         for (let index = videoTracks; index < videoTrack; index++) check(await timeline.AddTrack('video'));
+        introDuration = await writeBookendVideo(pool, intro, timelineStart, 'intro');
+    }
+    const start = timelineStart + introDuration;
+    const mainEnd = start + plan.duration;
+    if (plan.video) {
         if (background) {
             check(await timeline.SetTrackName('video', 1, labels.background), 'timeline-background-failed');
             await writeBackground(pool, timeline, background, start, plan.duration, checkCurrent);
@@ -107,6 +116,21 @@ async function writeTimeline({ project, pool, clip, properties }, timeline, plan
         }
         if (sourceHasAudio && segment.speed) await addSegment(pool, clip, segment, start, 1, 2);
     }
+    if (plan.video && outro) {
+        await checkCurrent(timeline);
+        outroDuration = await writeBookendVideo(pool, outro, mainEnd, 'outro');
+    }
+    const outputEnd = mainEnd + outroDuration;
+    if (intro?.hasAudio || outro?.hasAudio) {
+        const track = nextAudio++;
+        await checkCurrent(timeline);
+        await addTrack(timeline, track, labels.bookends);
+        if (intro?.hasAudio) await writeBookendAudio(pool, intro, track, timelineStart, introDuration, 'intro');
+        if (outro?.hasAudio) {
+            await checkCurrent(timeline);
+            await writeBookendAudio(pool, outro, track, mainEnd, outroDuration, 'outro');
+        }
+    }
     for (const { language, lanes } of plan.tracks) {
         for (const [index, entries] of lanes.entries()) {
             const track = nextAudio++;
@@ -115,9 +139,9 @@ async function writeTimeline({ project, pool, clip, properties }, timeline, plan
             for (const entry of entries) {
                 await checkCurrent(timeline);
                 const item = await append(pool, assets.get(entry.path), track, start + entry.start, 2);
-                if (plan.exactEnd && Number(await item.GetEnd()) > start + plan.duration) {
-                    check(await item.SetEnd?.(start + plan.duration, false, false), 'timeline-position-failed');
-                    check(Number(await item.GetEnd()) === start + plan.duration, 'timeline-position-failed');
+                if ((plan.exactEnd || outroDuration > 0) && Number(await item.GetEnd()) > mainEnd) {
+                    check(await item.SetEnd?.(mainEnd, false, false), 'timeline-position-failed');
+                    check(Number(await item.GetEnd()) === mainEnd, 'timeline-position-failed');
                 }
                 check(Math.abs(Number(await item.GetStart()) - start - entry.start) < 1, 'timeline-position-failed');
             }
@@ -127,25 +151,28 @@ async function writeTimeline({ project, pool, clip, properties }, timeline, plan
         // Empty new timelines usually contain a default V1. Remove it from audio-only deliverables.
         await timeline.DeleteTrack?.('video', 1);
     }
-    if (plan.silence) {
+    if (silence) {
         await checkCurrent(timeline);
         const track = nextAudio++;
         await addTrack(timeline, track, labels.padding);
-        const item = await append(pool, assets.get(plan.silence), track, start, 2);
-        if (Number(await item.GetEnd()) !== start + plan.duration) {
-            check(await item.SetEnd?.(start + plan.duration, false, false), 'timeline-position-failed');
+        const item = await append(pool, silence, track, timelineStart, 2);
+        if (Number(await item.GetEnd()) !== outputEnd) {
+            check(await item.SetEnd?.(outputEnd, false, false), 'timeline-position-failed');
         }
     }
     if (music) {
         await checkCurrent(timeline);
         await addTrack(timeline, nextAudio, labels.music);
-        const item = await append(pool, music.item, nextAudio, start, 2);
-        await finishMusicClip({ project, pool, timeline, item, plan, music: music.settings, start });
+        const musicStart = plan.output.musicOverIntro ? timelineStart : start;
+        const musicEnd = plan.output.musicOverOutro ? outputEnd : mainEnd;
+        const item = await append(pool, music.item, nextAudio, musicStart, 2);
+        await finishMusicClip({ project, pool, timeline, item, plan, music: music.settings, start: musicStart,
+            duration: musicEnd - musicStart, voiceoverOffset: start - musicStart });
         await checkCurrent(timeline);
     }
     const markersByFrame = new Map();
     for (const marker of plan.markers) {
-        const frame = plan.picture.toOutput(marker.frame);
+        const frame = introDuration + plan.picture.toOutput(marker.frame);
         if (!markersByFrame.has(frame)) markersByFrame.set(frame, []);
         markersByFrame.get(frame).push(marker);
     }
@@ -158,7 +185,8 @@ async function writeTimeline({ project, pool, clip, properties }, timeline, plan
         check(await timeline.AddMarker(frame, color, first.note || labels.marker, note, 1, `screenflow:${ids}`), 'timeline-marker-failed');
     }
     const end = Number(await timeline.GetEndFrame());
-    check(Number.isFinite(end) && Math.abs(end - (start + plan.duration)) <= (plan.exactEnd ? 0 : 1), 'timeline-position-failed');
+    check(Number.isFinite(end) && Math.abs(end - outputEnd) <= (plan.exactEnd || outroDuration > 0 ? 0 : 1), 'timeline-position-failed');
+    return { introDuration, outroDuration };
 }
 
 module.exports = { writeTimeline };

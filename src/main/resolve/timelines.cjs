@@ -110,19 +110,25 @@ function createResolveTimelines(getResolve, editorProject, ai, settings) {
         throw new ResolveError('timeline-music-unavailable');
     }
 
-    async function selectedBackground(source, current) {
+    async function selectedVisual(source, current, field) {
         if (source.poolId === current.poolId) {
             for await (const item of mediaItems(await current.pool.GetRootFolder())) {
                 if (await item.GetMediaId() !== source.id) continue;
-                const kind = backgroundKind(await item.GetClipProperty());
-                if (kind) return { item, kind, id: source.id };
+                const properties = await item.GetClipProperty();
+                const kind = backgroundKind(properties);
+                if (kind) {
+                    const channels = Number(properties['Audio Ch'] ?? properties['Audio Channels']);
+                    const hasAudio = Number.isFinite(channels) ? channels > 0
+                        : Boolean(properties['Audio Codec'] && properties['Audio Codec'] !== 'None');
+                    return { item, kind, hasAudio };
+                }
                 break;
             }
         }
-        throw new ResolveError('timeline-background-unavailable');
+        throw new ResolveError(`timeline-${field}-unavailable`);
     }
 
-    const builder = createTimelineBuilder({ activeMediaPool, selectedSource, selectedMusic, selectedBackground, editorProject, ai, settings, findBin });
+    const builder = createTimelineBuilder({ activeMediaPool, selectedSource, selectedMusic, selectedVisual, editorProject, ai, settings, findBin });
     return {
         getBuildHistory: builder.getBuildHistory,
         async sourceProperties(poolId, clipId) {

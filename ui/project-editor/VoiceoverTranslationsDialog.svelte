@@ -7,6 +7,7 @@
     import StandardDialog from '../components/dialogs/StandardDialog.svelte';
     import RecordingWaveform from './RecordingWaveform.svelte';
     import ActionIcon from '../components/ActionIcon.svelte';
+    import SplitButton from '../components/SplitButton.svelte';
     import scriptModel from '../../src/voiceover-text.cjs';
     import { createRecordingPlayer } from './recording-player.mjs';
     import { recordingStatus } from './recording-status.mjs';
@@ -23,8 +24,8 @@
     let playback = $state(0);
     let targetId = $state(untrack(() => initialSelection.language ?? null));
     let more = $state(null);
-    let split;
-    let translationSplit;
+    let split = $state.raw();
+    let translationSplit = $state.raw();
     const target = $derived(languages.slice(1).find(({id}) => id === targetId) ?? languages[1]);
     const visible = $derived(target ? [languages[0], target] : languages.slice(0, 1));
     const dirty = $derived(Object.keys(drafts).length > 0);
@@ -345,27 +346,37 @@
             <strong>{text.projectScope}</strong>
             <button type="button" class="button secondary" disabled={!translationTasks('check').length || busy}
                 onclick={() => run('check', translationTasks('check'))}><ActionIcon type="check"/>{text.checkAll}</button>
-            <div class="split translation" bind:this={translationSplit}>
-                <button type="button" class="button secondary changed" disabled={busy || !changedTranslations.length}
-                    onclick={() => { more = null; run('translate', changedTranslations); }}>
-                    <ActionIcon type="translate"/>{text.translateChanged(changedTranslations.length)}</button>
-                <button type="button" class="button secondary more" aria-expanded={more === 'translate'}
-                    aria-label={text.moreTranslations} title={text.moreTranslations} disabled={busy || !allTranslations.length}
-                    onclick={() => more = more === 'translate' ? null : 'translate'}><ActionIcon type="down"/></button>
+            <SplitButton bind:element={translationSplit}>
+                {#snippet main()}
+                    <button type="button" class="button secondary split-main" disabled={busy || !changedTranslations.length}
+                        onclick={() => { more = null; run('translate', changedTranslations); }}>
+                        <ActionIcon type="translate"/>{text.translateChanged(changedTranslations.length)}</button>
+                {/snippet}
+                {#snippet side()}
+                    <button type="button" class="button secondary split-side" aria-expanded={more === 'translate'}
+                        aria-label={text.moreTranslations} title={text.moreTranslations} disabled={busy || !allTranslations.length}
+                        onclick={() => more = more === 'translate' ? null : 'translate'}><ActionIcon type="down"/></button>
+                {/snippet}
                 {#if more === 'translate'}
                     <button type="button" class="button secondary all" disabled={busy}
                         onclick={() => { more = null; run('translate', allTranslations); }}><ActionIcon type="translate"/>{text.translateAll}</button>
                 {/if}
-            </div>
-            <div class="split" bind:this={split}>
-                <button type="button" class="button primary changed" disabled={busy || saving || (!plan?.changed && !dirty)}
-                    onclick={() => { more = null; generate('changed'); }}>{text.generateChanged(plan?.changed ?? 0)}</button>
-                <button type="button" class="button primary more" aria-expanded={more === 'generate'} aria-label={text.more} title={text.more}
-                    disabled={busy || !events.length} onclick={() => more = more === 'generate' ? null : 'generate'}><ActionIcon type="down"/></button>
-                {#if more === 'generate'}
-                    <button type="button" class="button secondary all" disabled={busy}
-                        onclick={() => { more = null; generate('all'); }}><ActionIcon type="regenerate"/>{audioText.regenerateAll}</button>
-                {/if}
+            </SplitButton>
+            <div class="generation-actions">
+                <SplitButton bind:element={split}>
+                    {#snippet main()}
+                        <button type="button" class="button primary split-main" disabled={busy || saving || (!plan?.changed && !dirty)}
+                            onclick={() => { more = null; generate('changed'); }}>{text.generateChanged(plan?.changed ?? 0)}</button>
+                    {/snippet}
+                    {#snippet side()}
+                        <button type="button" class="button primary split-side" aria-expanded={more === 'generate'} aria-label={text.more} title={text.more}
+                            disabled={busy || !events.length} onclick={() => more = more === 'generate' ? null : 'generate'}><ActionIcon type="down"/></button>
+                    {/snippet}
+                    {#if more === 'generate'}
+                        <button type="button" class="button secondary all" disabled={busy}
+                            onclick={() => { more = null; generate('all'); }}><ActionIcon type="regenerate"/>{audioText.regenerateAll}</button>
+                    {/if}
+                </SplitButton>
             </div>
         </div>
     {/snippet}
@@ -389,7 +400,7 @@
 {/if}
 
 <style>
-    .save-state, h3, .language-heading, .field-actions, .audio, .footer, .split, nav button, .field-actions button {
+    .save-state, h3, .language-heading, .field-actions, .audio, .footer, nav button, .field-actions button {
         display: flex; align-items: center; gap: 10px;
     }
     .save-state { font-size: 13px; color: var(--muted); gap: 5px; }
@@ -433,7 +444,7 @@
         background: var(--surface); border-radius: var(--radius-panel); border: 1px solid var(--border); }
     .language-heading strong { font-size: 19px; }
     .warning { font-size: 13px; }
-    .language-heading .warning, .generate, .split { margin-inline-start: auto; }
+    .language-heading .warning, .generate, .generation-actions { margin-inline-start: auto; }
     textarea { flex: 1 0 auto; display: block; width: 100%; min-height: 76px; padding: 10px 12px; border: 1px solid var(--border-strong);
         border-radius: var(--radius-control); background: var(--surface); color: var(--text); font: 15px/1.5 system-ui,sans-serif; resize: vertical; }
     .field-actions, .audio, .footer, .language-heading { flex-wrap: wrap; }
@@ -447,10 +458,6 @@
     .play :global(svg) { fill: currentColor; }
     .footer { width: 100%; }
     .footer strong { padding-right: 15px; border-right: 1px solid var(--border); }
-    .split { position: relative; gap: 0; align-items: stretch; }
-    .translation { margin-inline-start: 0; }
-    .changed { border-radius: 8px 0 0 8px; }
-    .more { border-radius: 0 8px 8px 0; border-left-color: #ffffff66; }
     .all { position: absolute; bottom: calc(100% + 6px); right: 0; width: max-content; z-index: 3;
         box-shadow: 0 4px 16px var(--dialog-shadow); }
     .comparison { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr)); gap: 12px; }

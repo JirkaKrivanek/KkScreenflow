@@ -7,7 +7,7 @@ const resolutions = Object.freeze({
 const outputFormats = Object.freeze(['source', '1080p', '4k', '720p', '480p']);
 const outputOrientations = Object.freeze(['landscape', 'portrait', 'square']);
 
-function readBackground(value) {
+function readVisualClip(value) {
     if (!value || !['poolId', 'id', 'name'].every((key) => typeof value[key] === 'string'
         && value[key].trim() && value[key].length <= 2048)) return null;
     const { poolId, id, name } = value;
@@ -18,13 +18,19 @@ function normalizeProjectOutput(value) {
     return {
         format: outputFormats.includes(value?.format) ? value.format : 'source',
         orientation: outputOrientations.includes(value?.orientation) ? value.orientation : 'landscape',
-        background: readBackground(value?.background),
+        background: readVisualClip(value?.background),
+        intro: readVisualClip(value?.intro),
+        outro: readVisualClip(value?.outro),
+        musicOverIntro: value?.musicOverIntro === true,
+        musicOverOutro: value?.musicOverOutro === true,
     };
 }
 
 function readProjectOutput(value) {
     if (!outputFormats.includes(value?.format) || !outputOrientations.includes(value?.orientation)
-        || (value.background !== null && !readBackground(value.background))) return null;
+        || (value.background !== null && !readVisualClip(value.background))
+        || ['intro', 'outro'].some((key) => value[key] !== undefined && value[key] !== null && !readVisualClip(value[key]))
+        || ['musicOverIntro', 'musicOverOutro'].some((key) => value[key] !== undefined && typeof value[key] !== 'boolean')) return null;
     return normalizeProjectOutput(value);
 }
 

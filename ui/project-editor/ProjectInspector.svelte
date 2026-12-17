@@ -12,13 +12,14 @@
     import ClickAppearanceFields from './ClickAppearanceFields.svelte';
     import ProjectMusicFields from './ProjectMusicFields.svelte';
     import ProjectOutputFields from './ProjectOutputFields.svelte';
+    import MediaPickerButton from '../components/MediaPickerButton.svelte';
 
     let { name, voices, availableKeys, text, busy, onRename, onAdd, onApply, onRemove,
         instructions, instructionText, canApplyInstruction, instructionActions,
         languages, canAddLanguage, onAddLanguage, onRemoveLanguage,
         glossary, onGlossary, onPrimary, outputBin, onChooseBin, onClearBin, selectedTab, onSelectTab,
         deviceFrame, onEditFrame, onChooseFrameColor, music, onEditMusic, onChooseMusic,
-        output, onEditOutput, onChooseBackground, clickStyle, clickAppearance, canApplyClick, onClickStyle, onClickAppearance, onApplyClick,
+        output, onEditOutput, onChooseOutputMedia, clickStyle, clickAppearance, canApplyClick, onClickStyle, onClickAppearance, onApplyClick,
     } = $props();
     const id = $props.id();
     const nameId = `${id}-name`;
@@ -81,19 +82,12 @@
 
 {#snippet outputTab()}
     <ProjectOutputFields {output} contentScale={deviceFrame.contentScale} text={text.output} disabled={busy}
-        onEdit={onEditOutput} onScale={(value) => onEditFrame('contentScale', value)} {onChooseBackground} />
+        onEdit={onEditOutput} onScale={(value) => onEditFrame('contentScale', value)} onChooseMedia={onChooseOutputMedia} />
     <section class="output-bin-section">
         <header><h3>{text.outputBin.title}</h3></header>
-        <div class="output-bin">
-            <button class="button secondary" type="button" aria-haspopup="dialog" disabled={busy}
-                title={outputBin?.path.join(' / ') ?? text.outputBin.choose} onclick={onChooseBin}>
-                <span>{outputBin?.name ?? text.outputBin.current}</span>
-            </button>
-            {#if outputBin}
-                <button class="icon remove" type="button" disabled={busy} onclick={onClearBin}
-                    aria-label={text.outputBin.clear} title={text.outputBin.clear}><VoiceActionIcon type="trash" /></button>
-            {/if}
-        </div>
+        <MediaPickerButton label={outputBin?.name ?? text.outputBin.current}
+            title={outputBin?.path.join(' / ') ?? text.outputBin.choose} clearLabel={text.outputBin.clear}
+            disabled={busy} onChoose={onChooseBin} onClear={outputBin ? onClearBin : undefined} />
     </section>
 {/snippet}
 
@@ -202,9 +196,6 @@
     header { display: flex; align-items: center; justify-content: space-between; gap: 4px; margin-block-end: 4px; }
     h3 { margin: 0; font-size: 13px; }
     .project-languages { font-size: 13px; }
-    .output-bin { display: flex; align-items: center; gap: 4px; }
-    .output-bin .button { min-width: 0; max-width: 100%; min-height: 27px; padding: 3px 7px; }
-    .output-bin .button span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .primary-language { text-align: end; color: var(--muted); line-height: 1.15; }
     .icon {
         flex: none;

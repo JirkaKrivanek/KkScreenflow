@@ -1,14 +1,31 @@
 <script>
-    import ActionIcon from '../components/ActionIcon.svelte';
+    import MediaPickerButton from '../components/MediaPickerButton.svelte';
     import EventNumber from './EventNumber.svelte';
     import config from '../../src/project-output.cjs';
     import deviceFrames from '../../src/device-frame.cjs';
 
-    let { output, contentScale, text, disabled, onEdit, onScale, onChooseBackground } = $props();
+    let { output, contentScale, text, disabled, onEdit, onScale, onChooseMedia } = $props();
     const { outputFormats, outputOrientations, outputRaster } = config;
     const { contentScaleRange } = deviceFrames;
     const raster = $derived(outputRaster(output));
 </script>
+
+{#snippet media(field, label, picker)}
+    <section>
+        <h3>{label}</h3>
+        <MediaPickerButton label={output[field]?.name ?? picker.choose} title={output[field]?.name ?? picker.choose}
+            clearLabel={picker.remove} {disabled} onChoose={(trigger) => onChooseMedia(field, trigger)}
+            onClear={output[field] ? () => onEdit(field, null) : undefined} />
+        {#if field !== 'background'}
+            {@const musicField = field === 'intro' ? 'musicOverIntro' : 'musicOverOutro'}
+            <label class="music-over-clip">
+                <input type="checkbox" checked={output[musicField]} disabled={disabled || !output[field]}
+                    onchange={(event) => onEdit(musicField, event.currentTarget.checked)} />
+                <span>{text[musicField]}</span>
+            </label>
+        {/if}
+    </section>
+{/snippet}
 
 <div class="output-fields">
     <label>
@@ -30,19 +47,9 @@
     {/if}
     <EventNumber label={text.contentScale} min={contentScaleRange.min} max={contentScaleRange.max}
         step={0.1} inputStep={0.01} value={contentScale} {disabled} onChange={onScale} />
-    <section>
-        <h3>{text.background}</h3>
-        <div class="source-row">
-            <button type="button" class="button secondary source" aria-haspopup="dialog" {disabled}
-                title={output.background?.name ?? text.choose} onclick={(event) => onChooseBackground(event.currentTarget)}>
-                <span>{output.background?.name ?? text.choose}</span>
-            </button>
-            {#if output.background}
-                <button type="button" class="remove" aria-label={text.remove} title={text.remove} {disabled}
-                    onclick={() => onEdit('background', null)}><ActionIcon type="trash" /></button>
-            {/if}
-        </div>
-    </section>
+    {@render media('background', text.background, text)}
+    {@render media('intro', text.intro.title, text.intro)}
+    {@render media('outro', text.outro.title, text.outro)}
 </div>
 
 <style>
@@ -53,11 +60,6 @@
     output { margin-top: -7px; color: var(--muted); font-size: 11px; }
     section { display: grid; min-width: 0; gap: 8px; padding-top: 10px; border-top: 1px solid var(--border); }
     h3 { margin: 0; font-size: 13px; font-weight: 680; }
-    .source-row { display: flex; align-items: center; gap: 4px; min-width: 0; }
-    .source { justify-content: flex-start; min-width: 0; min-height: 31px; padding: 4px 7px; font-size: 12px; }
-    .source span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-    .remove { flex: none; display: grid; place-items: center; width: 25px; padding: 4px 0; border: 0; border-radius: 4px;
-        color: var(--muted); background: transparent; cursor: pointer; }
-    .remove:hover:enabled { color: var(--error-text); background: var(--selection); }
-    .remove:disabled { opacity: .48; cursor: default; }
+    .music-over-clip { display: flex; align-items: start; gap: 6px; font-weight: 650; }
+    .music-over-clip input { margin: 3px 0 0; accent-color: var(--accent); }
 </style>
