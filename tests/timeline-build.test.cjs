@@ -358,6 +358,35 @@ test('intro and outro keep picture, sound, markers and audio-only versions align
     assert.equal(mock.timelines.length, count);
 });
 
+test('the selected background extends under intro and outro independently', async (t) => {
+    const { mock, build, commit } = await setup(t);
+    mock.addMedia('loop', { Type: 'Compound' }, 70);
+    mock.addMedia('intro', { ...video, 'Audio Ch': '0' }, 18);
+    mock.addMedia('outro', { ...video, 'Audio Ch': '0' }, 24);
+    const select = (id) => ({ id, poolId: source.poolId, name: id });
+    const base = { ...normalizeProjectOutput(), background: select('loop'), intro: select('intro'), outro: select('outro') };
+    const span = ({ recordFrame, end }) => [recordFrame - 108000, end - 108000];
+    let previous = normalizeProjectOutput();
+    for (const [backgroundUnderIntro, backgroundUnderOutro, expected] of [
+        [false, false, [[18, 88], [88, 138]]],
+        [true, false, [[0, 70], [70, 138]]],
+        [false, true, [[18, 88], [88, 158], [158, 162]]],
+        [true, true, [[0, 70], [70, 140], [140, 162]]],
+    ]) {
+        const output = { ...base, backgroundUnderIntro, backgroundUnderOutro };
+        await commit('output', { expected: previous, output });
+        await build('audio-only');
+        const [main, audio] = mock.timelines.slice(-2);
+        const picture = main.items.filter(({ mediaType }) => mediaType === 1);
+        assert.deepEqual(picture.filter(({ trackIndex }) => trackIndex === 1).map(span), expected);
+        assert.deepEqual(picture.filter(({ trackIndex }) => trackIndex === 2).map(span), [[0, 18], [18, 138], [138, 162]]);
+        assert.equal(await main.GetEndFrame(), 108162);
+        assert.equal(await audio.GetEndFrame(), 108162);
+        assert.deepEqual(audio.tracks.video, []);
+        previous = output;
+    }
+});
+
 test('a failed replacement keeps the previous timeline intact', async (t) => {
     const { mock, build, record } = await setup(t);
     await build('multitrack');

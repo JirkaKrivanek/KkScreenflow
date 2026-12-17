@@ -93,16 +93,10 @@ async function writeTimeline({ project, pool, clip, properties }, timeline, plan
     if (plan.video) {
         const videoTracks = await timeline.GetTrackCount('video');
         for (let index = videoTracks; index < videoTrack; index++) check(await timeline.AddTrack('video'));
-        introDuration = await writeBookendVideo(pool, intro, timelineStart, 'intro');
+        introDuration = await writeBookendVideo(pool, intro, videoTrack, timelineStart, 'intro');
     }
     const start = timelineStart + introDuration;
     const mainEnd = start + plan.duration;
-    if (plan.video) {
-        if (background) {
-            check(await timeline.SetTrackName('video', 1, labels.background), 'timeline-background-failed');
-            await writeBackground(pool, timeline, background, start, plan.duration, checkCurrent);
-        }
-    }
     if (sourceHasAudio) {
         await addTrack(timeline, nextAudio, labels.source);
         nextAudio += 1;
@@ -118,9 +112,16 @@ async function writeTimeline({ project, pool, clip, properties }, timeline, plan
     }
     if (plan.video && outro) {
         await checkCurrent(timeline);
-        outroDuration = await writeBookendVideo(pool, outro, mainEnd, 'outro');
+        outroDuration = await writeBookendVideo(pool, outro, videoTrack, mainEnd, 'outro');
     }
     const outputEnd = mainEnd + outroDuration;
+    if (plan.video && background) {
+        await checkCurrent(timeline);
+        const backgroundStart = plan.output.backgroundUnderIntro ? timelineStart : start;
+        const backgroundEnd = plan.output.backgroundUnderOutro ? outputEnd : mainEnd;
+        check(await timeline.SetTrackName('video', 1, labels.background), 'timeline-background-failed');
+        await writeBackground(pool, timeline, background, backgroundStart, backgroundEnd - backgroundStart, checkCurrent);
+    }
     if (intro?.hasAudio || outro?.hasAudio) {
         const track = nextAudio++;
         await checkCurrent(timeline);

@@ -8,9 +8,9 @@ async function append(pool, media, trackIndex, recordFrame, mediaType, field) {
     return { item, end };
 }
 
-async function writeBookendVideo(pool, media, start, field) {
+async function writeBookendVideo(pool, media, track, start, field) {
     if (!media) return 0;
-    const { end } = await append(pool, media, 1, start, 1, field);
+    const { end } = await append(pool, media, track, start, 1, field);
     return end - start;
 }
 

@@ -23,7 +23,7 @@
     } = $props();
     const id = $props.id();
     const nameId = `${id}-name`;
-    const tabIcons = { project: 'folder', voices: 'wave', instructions: 'document', languages: 'globe', frame: 'device', output: 'output', music: 'music', interactions: 'tap' };
+    const tabIcons = { project: 'folder', voices: 'wave', interactions: 'tap', music: 'music', frame: 'device', output: 'output' };
     const tabs = $derived(preferences.projectInspectorTabs.map((id) => ({
         id, icon: tabIcons[id], label: text.projectInspectorTabs[id],
     })));
@@ -76,14 +76,17 @@
 {/snippet}
 
 {#snippet projectTab()}
-    <label for={nameId}>{text.projectName}</label>
-    <input id={nameId} type="text" bind:this={nameField} value={name} readonly={busy} onchange={change} onkeydown={keydown} />
+    <div class="form">
+        <label for={nameId}>{text.projectName}</label>
+        <input id={nameId} type="text" bind:this={nameField} value={name} readonly={busy} onchange={change} onkeydown={keydown} />
+    </div>
+    {@render projectLanguages()}
 {/snippet}
 
 {#snippet outputTab()}
-    <ProjectOutputFields {output} contentScale={deviceFrame.contentScale} text={text.output} disabled={busy}
-        onEdit={onEditOutput} onScale={(value) => onEditFrame('contentScale', value)} onChooseMedia={onChooseOutputMedia} />
-    <section class="output-bin-section">
+    <ProjectOutputFields {output} text={text.output} disabled={busy}
+        onEdit={onEditOutput} onChooseMedia={onChooseOutputMedia} />
+    <section class="divided">
         <header><h3>{text.outputBin.title}</h3></header>
         <MediaPickerButton label={outputBin?.name ?? text.outputBin.current}
             title={outputBin?.path.join(' / ') ?? text.outputBin.choose} clearLabel={text.outputBin.clear}
@@ -100,19 +103,22 @@
         </header>
         <ProjectVoiceList {voices} {availableKeys} {text} actions={voiceActions} />
     </section>
+    {@render voiceInstructions()}
 {/snippet}
 
-{#snippet instructionsTab()}
-    <InstructionLibrary entries={instructions} text={instructionText} disabled={busy} wrapActions
-        canApply={canApplyInstruction} {...instructionActions} />
+{#snippet voiceInstructions()}
+    <div class="divided">
+        <InstructionLibrary entries={instructions} text={instructionText} disabled={busy} wrapActions
+            canApply={canApplyInstruction} {...instructionActions} />
+    </div>
     <div class="glossary">
         <MarkdownField label={text.narration.glossary} value={glossary} rows={4} wrap="soft"
             onInput={(value) => glossaryDraft = value} onBlur={saveGlossary} />
     </div>
 {/snippet}
 
-{#snippet languagesTab()}
-    <section class="project-languages">
+{#snippet projectLanguages()}
+    <section class="project-languages divided">
         <header>
             <h3>{text.projectLanguages.title}</h3>
             <button class="icon" type="button" aria-haspopup="dialog" disabled={busy || !canAddLanguage}
@@ -146,18 +152,9 @@
             hidden={selectedTab !== tab.id} tabindex="0">
             {#if selectedTab === tab.id}
                 {#if tab.id === 'project'}
-                    <div class="form">{@render projectTab()}</div>
+                    {@render projectTab()}
                 {:else if tab.id === 'voices'}
                     {@render voicesTab()}
-                {:else if tab.id === 'instructions'}
-                    {@render instructionsTab()}
-                {:else if tab.id === 'languages'}
-                    {@render languagesTab()}
-                {:else if tab.id === 'frame'}
-                    <DeviceFrameFields frame={deviceFrame} text={text.deviceFrame} disabled={busy}
-                        onEdit={onEditFrame} onChooseColor={onChooseFrameColor} />
-                {:else if tab.id === 'output'}
-                    {@render outputTab()}
                 {:else if tab.id === 'interactions'}
                     <section>
                         <header>
@@ -172,6 +169,11 @@
                     </section>
                 {:else if tab.id === 'music'}
                     <ProjectMusicFields {music} text={text.music} disabled={busy} onEdit={onEditMusic} onChooseSource={onChooseMusic} />
+                {:else if tab.id === 'frame'}
+                    <DeviceFrameFields frame={deviceFrame} text={text.deviceFrame} disabled={busy}
+                        onEdit={onEditFrame} onChooseColor={onChooseFrameColor} />
+                {:else if tab.id === 'output'}
+                    {@render outputTab()}
                 {/if}
             {/if}
         </div>
@@ -192,7 +194,7 @@
         font: 13px system-ui, sans-serif;
     }
     .glossary { margin-block-start: 6px; padding-block-start: 8px; border-top: 1px solid var(--border); }
-    .output-bin-section { margin-block-start: 12px; padding-block-start: 10px; border-top: 1px solid var(--border); }
+    .divided { margin-block-start: 12px; padding-block-start: 10px; border-top: 1px solid var(--border); }
     header { display: flex; align-items: center; justify-content: space-between; gap: 4px; margin-block-end: 4px; }
     h3 { margin: 0; font-size: 13px; }
     .project-languages { font-size: 13px; }

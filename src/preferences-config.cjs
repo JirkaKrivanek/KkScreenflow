@@ -1,6 +1,7 @@
 const languages = { cs: 'Čeština', en: 'English' };
 const themes = ['dark', 'light'];
-const projectInspectorTabs = ['project', 'voices', 'instructions', 'languages', 'frame', 'music', 'interactions', 'output'];
+const projectInspectorTabs = ['project', 'voices', 'interactions', 'music', 'frame', 'output'];
+const mergedInspectorTabs = new Map([['languages', 'project'], ['instructions', 'voices']]);
 
 const frameColorTabs = ['palettes', 'pencils', 'rgb'];
 const isFrameColorTab = (value) => frameColorTabs.includes(value);
@@ -10,7 +11,8 @@ const isLanguage = (value) => typeof value === 'string' && Object.hasOwn(languag
 const isTheme = (value) => themes.includes(value);
 
 const isProjectInspectorTab = (value) => projectInspectorTabs.includes(value);
-const normalizeProjectInspectorTab = (value) => isProjectInspectorTab(value) ? value : projectInspectorTabs[0];
+const normalizeProjectInspectorTab = (value) => isProjectInspectorTab(value)
+    ? value : mergedInspectorTabs.get(value) ?? projectInspectorTabs[0];
 
 module.exports = {
     languages, themes, projectInspectorTabs, isLanguage, isTheme, isProjectInspectorTab, normalizeProjectInspectorTab,

@@ -214,9 +214,9 @@ export default {
         projects: 'Projects',
         projectName: 'Project name',
         projectSettings: 'Project settings',
-        projectInspectorTabs: { project: 'Project', voices: 'Voices', instructions: 'Instructions', languages: 'Languages', frame: 'Frame', output: 'Output', music: 'Music', interactions: 'Interactions' },
+        projectInspectorTabs: { project: 'Project', voices: 'Voices', interactions: 'Interactions', music: 'Music', frame: 'Frame', output: 'Output' },
         output: {
-            format: 'Format', orientation: 'Orientation', contentScale: 'Content size (%)',
+            format: 'Format', orientation: 'Orientation',
             formats: { source: 'Match source video', '1080p': '1080p', '4k': '4K UHD', '720p': '720p', '480p': '480p' },
             orientations: { landscape: 'Landscape', portrait: 'Portrait', square: 'Square' },
             background: 'Background', choose: 'Choose background', select: 'Use as background',
@@ -227,6 +227,8 @@ export default {
                 empty: 'There are no supported clips in the Media Pool.' },
             musicOverIntro: 'Play background music over the intro',
             musicOverOutro: 'Play background music over the outro',
+            backgroundUnderIntro: 'Show background under the intro',
+            backgroundUnderOutro: 'Show background under the outro',
         },
         music: {
             source: 'Background music', choose: 'Choose music', select: 'Use music',
@@ -237,6 +239,7 @@ export default {
             startOffset: 'N offset from start (s)', endOffset: 'Z offset from end (s)',
         },
         deviceFrame: {
+            contentScale: 'Content size (%)',
             enabled: 'Add frame to timeline',
             units: 'Measurements are percentages of the shorter side of the source video.',
             bezel: 'Display bezel',

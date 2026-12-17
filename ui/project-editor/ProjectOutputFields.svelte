@@ -1,14 +1,19 @@
 <script>
     import MediaPickerButton from '../components/MediaPickerButton.svelte';
-    import EventNumber from './EventNumber.svelte';
     import config from '../../src/project-output.cjs';
-    import deviceFrames from '../../src/device-frame.cjs';
 
-    let { output, contentScale, text, disabled, onEdit, onScale, onChooseMedia } = $props();
+    let { output, text, disabled, onEdit, onChooseMedia } = $props();
     const { outputFormats, outputOrientations, outputRaster } = config;
-    const { contentScaleRange } = deviceFrames;
     const raster = $derived(outputRaster(output));
 </script>
+
+{#snippet toggle(field, inactive)}
+    <label class="clip-option">
+        <input type="checkbox" checked={output[field]} disabled={disabled || inactive}
+            onchange={(event) => onEdit(field, event.currentTarget.checked)} />
+        <span>{text[field]}</span>
+    </label>
+{/snippet}
 
 {#snippet media(field, label, picker)}
     <section>
@@ -17,12 +22,9 @@
             clearLabel={picker.remove} {disabled} onChoose={(trigger) => onChooseMedia(field, trigger)}
             onClear={output[field] ? () => onEdit(field, null) : undefined} />
         {#if field !== 'background'}
-            {@const musicField = field === 'intro' ? 'musicOverIntro' : 'musicOverOutro'}
-            <label class="music-over-clip">
-                <input type="checkbox" checked={output[musicField]} disabled={disabled || !output[field]}
-                    onchange={(event) => onEdit(musicField, event.currentTarget.checked)} />
-                <span>{text[musicField]}</span>
-            </label>
+            {@render toggle(field === 'intro' ? 'musicOverIntro' : 'musicOverOutro', !output[field])}
+            {@render toggle(field === 'intro' ? 'backgroundUnderIntro' : 'backgroundUnderOutro',
+                !output[field] || !output.background)}
         {/if}
     </section>
 {/snippet}
@@ -45,8 +47,6 @@
         </label>
         <output>{raster.width} × {raster.height} px</output>
     {/if}
-    <EventNumber label={text.contentScale} min={contentScaleRange.min} max={contentScaleRange.max}
-        step={0.1} inputStep={0.01} value={contentScale} {disabled} onChange={onScale} />
     {@render media('background', text.background, text)}
     {@render media('intro', text.intro.title, text.intro)}
     {@render media('outro', text.outro.title, text.outro)}
@@ -60,6 +60,6 @@
     output { margin-top: -7px; color: var(--muted); font-size: 11px; }
     section { display: grid; min-width: 0; gap: 8px; padding-top: 10px; border-top: 1px solid var(--border); }
     h3 { margin: 0; font-size: 13px; font-weight: 680; }
-    .music-over-clip { display: flex; align-items: start; gap: 6px; font-weight: 650; }
-    .music-over-clip input { margin: 3px 0 0; accent-color: var(--accent); }
+    .clip-option { display: flex; align-items: start; gap: 6px; font-weight: 650; }
+    .clip-option input { margin: 3px 0 0; accent-color: var(--accent); }
 </style>

@@ -214,9 +214,9 @@ export default {
         projects: 'Projekty',
         projectName: 'Název projektu',
         projectSettings: 'Nastavení projektu',
-        projectInspectorTabs: { project: 'Projekt', voices: 'Hlasy', instructions: 'Pokyny', languages: 'Jazyky', frame: 'Rámeček', output: 'Výstup', music: 'Hudba', interactions: 'Interakce' },
+        projectInspectorTabs: { project: 'Projekt', voices: 'Hlasy', interactions: 'Interakce', music: 'Hudba', frame: 'Rámeček', output: 'Výstup' },
         output: {
-            format: 'Formát', orientation: 'Orientace', contentScale: 'Velikost obsahu (%)',
+            format: 'Formát', orientation: 'Orientace',
             formats: { source: 'Podle zdrojového videa', '1080p': '1080p', '4k': '4K UHD', '720p': '720p', '480p': '480p' },
             orientations: { landscape: 'Na šířku', portrait: 'Na výšku', square: 'Čtverec' },
             background: 'Pozadí', choose: 'Vybrat pozadí', select: 'Použít jako pozadí',
@@ -227,6 +227,8 @@ export default {
                 empty: 'V Media Poolu není žádný použitelný klip.' },
             musicOverIntro: 'Přehrávat podkladovou hudbu i během úvodu',
             musicOverOutro: 'Přehrávat podkladovou hudbu i během závěru',
+            backgroundUnderIntro: 'Zobrazit pozadí pod úvodem',
+            backgroundUnderOutro: 'Zobrazit pozadí pod závěrem',
         },
         music: {
             source: 'Podkladová hudba', choose: 'Vybrat hudbu', select: 'Použít skladbu',
@@ -237,6 +239,7 @@ export default {
             startOffset: 'Offset N od začátku (s)', endOffset: 'Offset Z od konce (s)',
         },
         deviceFrame: {
+            contentScale: 'Velikost obsahu (%)',
             enabled: 'Přidat rámeček do timeline',
             units: 'Rozměry v % kratší strany zdrojového videa.',
             bezel: 'Lem displeje',
