@@ -539,8 +539,11 @@
                 const moved = previous && (previous.frame !== next?.frame || previous.retimeOffset !== next?.retimeOffset);
                 if (next && dragPlayhead) {
                     finishEventDrag(next, dragPlayhead, selectedId === selectionAtStart && selectedMarker?.id === markerAtStart?.id);
+                } else if (selectedId === selectionAtStart && next && (!previous || (!selectedMarker && moved))) {
+                    selectEvent(next);
+                    const addedZoomOut = action === 'commit' && !previous && isZoom(next) && next.scale === minZoomScale;
+                    if (!addedZoomOut) jumpToEvent(next);
                 }
-                else if (selectedId === selectionAtStart && next && (!previous || (!selectedMarker && moved))) selectAndJumpToEvent(next);
                 if (applied.changes.some(({ id, event }) => id === selectedId && !event)) selectedId = null;
             }
             return true;
