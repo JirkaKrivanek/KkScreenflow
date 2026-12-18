@@ -11,6 +11,7 @@
     import ClickAppearanceFields from './ClickAppearanceFields.svelte';
     import ClickInspector from './ClickInspector.svelte';
     import ZoomInspector from './ZoomInspector.svelte';
+    import RetimeInspector from './RetimeInspector.svelte';
     import NarrationInspector from './NarrationInspector.svelte';
     import VoiceoverGenerationDialog from './VoiceoverGenerationDialog.svelte';
     import VoiceoverTranslationsDialog from './VoiceoverTranslationsDialog.svelte';
@@ -38,7 +39,8 @@
     import projectMarkers from '../../src/project-markers.cjs';
     import projectNames from '../../src/project-names.cjs';
     import zoomEvents from '../../src/zoom-event.cjs';
-    import narrationEvents from '../../src/narration-events.cjs';
+    import retimeEvent from '../../src/retime-event.cjs';
+    import { createRetimePlacement, placeRetime } from './retime-placement.mjs';
     import projectVoices from '../../src/project-voices.cjs';
     import projectLanguages from '../../src/project-languages.cjs';
     import timelineOutput from '../../src/timeline-output.cjs';
@@ -57,7 +59,7 @@
     const { sameEvent, shiftedFrame, containsFrame, canOffsetEvent } = projectEvents;
     const { makeMarker, shiftedMarkerFrame } = projectMarkers;
     const { zoomType, zoomEasing, minZoomScale, maxGestureScale, isZoom, zoomInsertion, zoomOutputLimits, validateZoomSequence } = zoomEvents;
-    const { freezeLimits, clipSpeed } = narrationEvents;
+    const { retimeType, isRetime, isSpeedChange, isFreeze, freezeLimits, clipSpeed, retimeSourceLimits } = retimeEvent;
     const { readVoiceRef, voiceKey } = projectVoices;
     const { outputModes, outputNames } = timelineOutput;
     let history = $state.raw({ canUndo: false, canRedo: false });
@@ -120,7 +122,12 @@
     const grid = $derived(outputGrid(clock, events, media?.fps));
     const bounds = $derived(grid && !grid.error ? trimBounds(grid, trim) : null);
     const timelineClock = $derived(outputClock(clock, events, media?.fps, trim, grid));
-    const hasRetime = (items) => items.some(({ type }) => type === 'freeze' || type === 'slowdown');
+    const hasRetime = (items) => items.some(isRetime);
+    function makeRetimeClock(items) {
+        const picture = outputGrid(clock, items.filter(isRetime), media?.fps);
+        if (!picture || picture.error) return null;
+        return outputClock(clock, items, media?.fps, trim, picture, true);
+    }
     const retimed = $derived(hasRetime(events));
     const visibleEvents = $derived(!trimmed || !bounds ? events : events.filter((event) =>
         visibleAt(outputEventRange(event, grid, timelineClock.fps, retimed).start, bounds) || overflowingVoiceovers.has(event.id)));
@@ -252,7 +259,7 @@
     });
 
     $effect(() => {
-        const error = timelineClock?.retimeError ?? (timelineClock?.picture && events.some(({ speed }) => speed > 100)
+        const error = timelineClock?.retimeError ?? (timelineClock?.picture && events.some((event) => isSpeedChange(event) && event.speed > 100)
             ? validateZoomSequence(visibleEvents, timelineClock.picture) : undefined);
         if (error) reportError(error, undefined, { type: 'warning' });
     });
@@ -879,9 +886,14 @@
             keyboardStep = { clock, event: selected, marker: selectedMarker, ...anchor };
             preview?.pause();
         }
-        const origin = timelineClock.position(keyboardStep.frame, keyboardStep.retimeOffset);
-        const targetTime = origin + (seconds ? direction : direction / timelineClock.fps);
         const { event, marker } = keyboardStep;
+        const delta = seconds ? direction : direction / timelineClock.fps;
+        if (isRetime(event)) {
+            stepRetime(keyboardStep, event, delta);
+            return;
+        }
+        const origin = timelineClock.position(keyboardStep.frame, keyboardStep.retimeOffset);
+        const targetTime = origin + delta;
         const retimedZoom = timelineClock.retimed && isZoom(event);
         const target = retimedZoom ? editOutputZoom(timelineClock, events, event, targetTime)
             : timelineClock.picture || seconds ? timelineClock.nearestAnchor(targetTime)
@@ -895,6 +907,24 @@
         keyboardStep.retimeOffset = keyboardStep.frame === target.frame && !marker && (!event || canOffsetEvent(event)) ? target.retimeOffset : 0;
         keyboardPreview = { frame: keyboardStep.frame, retimeOffset: keyboardStep.retimeOffset };
         timeline?.showKeyboardPosition(keyboardStep.frame, (event ?? marker)?.id, keyboardStep.retimeOffset);
+    }
+
+    function stepRetime(step, event, delta) {
+        if (!step.gaps) {
+            const others = events.filter((other) => other.id !== event.id);
+            step.gaps = createRetimePlacement(makeRetimeClock(others), others, event);
+            step.time = timelineClock.eventPosition(event);
+        }
+        step.time = Math.max(0, Math.min(timelineClock.duration, step.time + delta));
+        const placement = placeRetime(step.gaps, step.time, event, step.gap);
+        if (!placement) return;
+        const next = { ...event, ...placement.edit };
+        const proposed = makeRetimeClock(events.map((other) => other.id === next.id ? next : other));
+        if (!proposed) return;
+        step.gap = placement.gap;
+        step.retime = next;
+        keyboardPreview = proposed.nearestAnchor(proposed.eventPosition(next));
+        timeline?.showKeyboardRetime(next, proposed, keyboardPreview);
     }
 
     function clearRevealKey() {
@@ -928,7 +958,9 @@
         arrowsDown.clear();
         try {
             if (clock !== final.clock) return;
-            if (final.event) await moveEvent(final.event, final.frame, final.retimeOffset);
+            if (isRetime(final.event)) {
+                if (final.retime) await commitEvent(final.event, final.retime);
+            } else if (final.event) await moveEvent(final.event, final.frame, final.retimeOffset);
             else if (final.marker) await moveMarker(final.marker, final.frame);
             else seek(final.frame, true, final.retimeOffset);
         } finally {
@@ -1031,6 +1063,10 @@
                 delete next.retimeOffset;
                 if (isZoom(event) && timelineClock.retimed) Object.assign(next, editOutputZoom(timelineClock, events, event, timelineClock.position(values.frame)));
             }
+            if (isRetime(next) && next.mode !== event.mode && isFreeze(next) && next.holdOrder === undefined) {
+                const holds = events.filter((other) => other.id !== id && isFreeze(other) && other.frame === next.frame);
+                if (holds.length) next.holdOrder = Math.max(...holds.map((hold) => hold.holdOrder ?? 0)) + 1;
+            }
             if (values.point) next.point = { ...event.point, ...values.point };
             return commitEvent(event, next, dragPlayhead);
         });
@@ -1074,20 +1110,23 @@
         const id = crypto.randomUUID();
         const anchor = timelineClock.nearestAnchor(timelineClock.position(frame, retimeOffset));
         const base = { id, type, frame, ...(canOffsetEvent({ type }) && anchor.retimeOffset ? { retimeOffset: anchor.retimeOffset } : {}) };
-        const narrationDefaults = {
-            voiceover: () => ({
-                text: '',
+        if (type === retimeType) {
+            const event = { ...base, mode: 'slowdown', durationFrames: 1, durationMs: freezeLimits.initial, speed: clipSpeed.initial };
+            const { first, maxDuration } = retimeSourceLimits(event, events, clock.count);
+            if (frame < first || maxDuration < 1 || frame >= clock.count) {
+                reportError('timeline-retime-overlap', undefined, { type: 'warning' });
+                return;
+            }
+            event.durationFrames = framesForDuration(clock, frame, 2, maxDuration);
+            void commitEvent(null, event);
+            return;
+        }
+        if (type === 'voiceover') {
+            void commitEvent(null, {
+                ...base, text: '',
                 voice: readVoiceRef(availableVoices[0]) ?? undefined,
                 instructionId: (projectInstructions[0] ?? appInstructions[0])?.id,
-            }),
-            freeze: () => ({ durationMs: freezeLimits.initial }),
-            slowdown: () => ({
-                durationFrames: framesForDuration(clock, frame, 2, clock.count - frame),
-                speed: clipSpeed.initial,
-            }),
-        };
-        if (Object.hasOwn(narrationDefaults, type)) {
-            void commitEvent(null, { ...base, ...narrationDefaults[type]() });
+            });
             return;
         }
         const center = { x: Math.floor(raster.width / 2), y: Math.floor(raster.height / 2) };
@@ -1423,6 +1462,9 @@
                         <ZoomInspector event={inspecting} {events} clock={timelineClock?.retimed ? timelineClock : clock} {raster} {text}
                             onEdit={(values) => editFields(inspecting.id, values)}
                             onScalePreview={(scale) => previewScale(inspecting.id, scale)} />
+                    {:else if isRetime(inspecting)}
+                        <RetimeInspector event={inspecting} {events} {clock} {text} busy={Boolean(pending)}
+                            onEdit={(values) => editFields(inspecting.id, values)} />
                     {:else}
                         <NarrationInspector event={inspecting} {clock} {text} {voices} {availableKeys} busy={Boolean(pending)}
                             {projectInstructions} {appInstructions} {instructionText}
@@ -1458,7 +1500,7 @@
         {#key media?.url}
             <SourceTimeline bind:this={timeline} {clip} {media} {display} clock={timelineClock} {frame} {retimeOffset} {text} {platform} {shortcuts}
                 initialView={timelineView} onRestorePlayhead={restoreTimelinePlayhead} onSaveView={saveTimelineView}
-                events={visibleEvents} markers={visibleMarkers} {trimActions} onTrim={changeTrim} {snapping} {selected} {selectedMarker} warnings={timelineWarnings} {voiceoverDurations} {crossesVoiceoverBoundary} busy={Boolean(pending)}
+                events={visibleEvents} allEvents={events} {makeRetimeClock} markers={visibleMarkers} {trimActions} onTrim={changeTrim} {snapping} {selected} {selectedMarker} warnings={timelineWarnings} {voiceoverDurations} {crossesVoiceoverBoundary} busy={Boolean(pending)}
                 onToggleMarker={() => changeMarkers()} onClearMarkers={() => changeMarkers(true)}
                 canScanScenes={Boolean(media && clock?.count > 1)} onScanScenes={scanSourceScenes}
                 {editorLayout} onTrackHeights={(changes) => onLayoutChange({ ...editorLayout, ...changes })}

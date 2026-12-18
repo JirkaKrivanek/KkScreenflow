@@ -1,3 +1,4 @@
+const { isRetime } = require('./retime-event.cjs');
 const { zoomOutputRange } = require('./zoom-event.cjs');
 
 const emptyTrim = { start: null, end: null };
@@ -44,7 +45,7 @@ function visibleAt(frame, { start, end }) {
 }
 
 function rangesFor(events, picture, fps, durations) {
-    const retimed = events.some(({ type }) => type === 'freeze' || type === 'slowdown');
+    const retimed = events.some(isRetime);
     return new Map(events.map((event) => [event.id, outputEventRange(event, picture, fps, retimed, durations.get(event.id))]));
 }
 
@@ -89,6 +90,7 @@ function trimPicture(picture, { start, end }) {
     return {
         segments, ranges, duration: end - start,
         toOutput: (frame, offset) => picture.toOutput(frame, offset) - start,
+        afterHolds: (frame) => picture.afterHolds(frame) - start,
         fromOutput: (frame) => picture.fromOutput(Math.max(start, Math.min(end - 1, start + frame))),
     };
 }

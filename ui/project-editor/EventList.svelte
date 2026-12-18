@@ -2,23 +2,23 @@
     import EditorPanel from './EditorPanel.svelte';
     import EventIcon from './EventIcon.svelte';
     import { formatSourceTime } from './source-time.mjs';
-    import { compareEvents, eventLabel } from './event-layout.mjs';
+    import { compareEvents, eventLabel, eventAppearance } from './event-layout.mjs';
 
     let { events, selected, clock, text, canAdd, onAdd, onSelect, onDeselect, warnings, aiReady } = $props();
     let sorted = $derived([...events].sort(compareEvents));
     let addButtons = $derived([
-        { type: 'click', label: text.addClickShort },
-        ...['zoom', 'voiceover', 'freeze', 'slowdown'].map((type) => ({ type, label: text.eventTypes[type] })),
+        { type: 'click', label: text.addClickShort, appearance: 'click' },
+        ...['zoom', 'voiceover', 'retime'].map((type) => ({ type, label: text.eventTypes[type], appearance: type === 'retime' ? 'slowdown' : type })),
     ]);
 </script>
 
 <EditorPanel title={text.events} scroll onBlankClick={onDeselect}>
     {#snippet actions()}
         <div class="add-row" role="group" aria-label={text.addEvent}>
-            {#each addButtons as { type, label } (type)}
-                <button class="button secondary add" type="button" data-type={type} disabled={!canAdd || (type === 'voiceover' && !aiReady)}
+            {#each addButtons as { type, label, appearance } (type)}
+                <button class="button secondary add" type="button" data-type={appearance} disabled={!canAdd || (type === 'voiceover' && !aiReady)}
                     onclick={() => onAdd(type)} title={label} aria-label={text.addNamedEvent(label)}>
-                    <span class="icon"><EventIcon {type} /></span>
+                    <span class="icon"><EventIcon type={appearance} /></span>
                 </button>
             {/each}
         </div>
@@ -29,13 +29,13 @@
                 {@const warning = warnings.get(event.id)}
                 {@const invalid = Boolean(warning)}
                 <li>
-                    <button class="event-row" data-type={event.type} class:chosen={selected?.id === event.id} class:invalid
+                    <button class="event-row" data-type={eventAppearance(event)} class:chosen={selected?.id === event.id} class:invalid
                         title={warning} aria-pressed={selected?.id === event.id}
                         type="button" onclick={() => onSelect(event)}>
                         {#if event.type === 'click' || event.type === 'zoom'}
                             <span class="event-glyph" aria-hidden="true"></span>
                         {:else}
-                            <span class="icon"><EventIcon type={event.type} size={14} /></span>
+                            <span class="icon"><EventIcon type={eventAppearance(event)} size={14} /></span>
                         {/if}
                         <span class="name">{eventLabel(event, text)}{#if invalid} · !{/if}</span>
                         <span class="time">{clock && event.frame < clock.count

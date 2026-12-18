@@ -192,7 +192,7 @@ test('click appearance defaults and bulk reset preserve unrelated events and sup
     const click = { type: 'click', variant: 'double', frame: 5, retimeOffset: 3, point: { x: 3, y: 4 } };
     const first = { ...click, id: '23456789-0000-0000-0000-000000000001', style: 'ring', appearance: { size: 120 } };
     const second = { ...click, id: '23456789-0000-0000-0000-000000000002', appearance: { color: '#00AA33', alpha: 0 } };
-    const freeze = { id: '23456789-0000-0000-0000-000000000003', type: 'freeze', frame: 5, durationMs: 300 };
+    const freeze = { id: '23456789-0000-0000-0000-000000000003', type: 'retime', mode: 'freeze', frame: 5, durationMs: 300, durationFrames: 1, speed: 100 };
     await commit('events', { changes: [first, second, freeze].map((event) => ({ id: event.id, expected: null, event })) });
     const reset = [first, second].map(({ id }) => ({ ...click, id }));
     const cleared = await commit('events', { changes: reset.map((event, index) => ({ id: event.id, expected: [first, second][index], event })) });

@@ -1,27 +1,26 @@
+const { isRetime, isFreeze, compareRetimes, retimeSourceEnd, validateRetimeSequence } = require('./retime-event.cjs');
+
 function normalFrameRate(reported) {
     const rate = [23.976, 29.97, 47.952, 59.94, 119.88].find((fps) => Math.abs(reported - fps) < .001);
     return rate ? Math.round(rate) * 1000 / 1001 : reported;
 }
 
 function picturePlan(events, count, fps) {
+    if (events.some(({ frame }) => frame >= count)) return { error: 'timeline-event-outside-source' };
+    const error = validateRetimeSequence(events, count);
+    if (error) return { error };
     const boundaries = new Map([[0, {}], [count, {}]]);
     const at = (frame) => {
         if (!boundaries.has(frame)) boundaries.set(frame, {});
         return boundaries.get(frame);
     };
-    for (const event of events) {
-        if (event.frame >= count || (event.type === 'slowdown' && event.frame + event.durationFrames > count)) {
-            return { error: 'timeline-event-outside-source' };
-        }
-        if (event.type === 'freeze') {
-            const boundary = at(event.frame);
+    for (const event of events.filter(isRetime).sort(compareRetimes)) {
+        const boundary = at(event.frame);
+        if (isFreeze(event)) {
             (boundary.holds ??= []).push(event);
-        }
-        if (event.type === 'slowdown') {
-            const section = at(event.frame);
-            if (section.speed !== undefined) return { error: 'timeline-overlapping-slowdowns' };
-            section.speed = event.speed;
-            at(event.frame + event.durationFrames).normal = true;
+        } else {
+            boundary.speedChange = event;
+            at(retimeSourceEnd(event)).speedEnd = event;
         }
     }
     let sourceFrame = 0;
@@ -30,6 +29,7 @@ function picturePlan(events, count, fps) {
     let exactOutput = 0;
     const segments = [];
     const holds = new Map();
+    const afterHolds = new Map();
     const ranges = new Map();
     for (const [frame, boundary] of [...boundaries].sort(([a], [b]) => a - b)) {
         if (frame > sourceFrame) {
@@ -42,10 +42,9 @@ function picturePlan(events, count, fps) {
             outputFrame = end;
             sourceFrame = frame;
         }
-        if (boundary.normal) activeSpeed = undefined;
-        if (boundary.speed !== undefined) {
-            if (activeSpeed !== undefined) return { error: 'timeline-overlapping-slowdowns' };
-            activeSpeed = boundary.speed;
+        if (boundary.speedEnd) {
+            activeSpeed = undefined;
+            ranges.get(boundary.speedEnd.id).end = outputFrame;
         }
         if (boundary.holds?.length) {
             const start = outputFrame;
@@ -57,6 +56,11 @@ function picturePlan(events, count, fps) {
                 exactOutput += length;
             }
             segments.push({ source: frame, sourceEnd: frame + 1, start, end: outputFrame, speed: 0 });
+            afterHolds.set(frame, outputFrame);
+        }
+        if (boundary.speedChange) {
+            activeSpeed = boundary.speedChange.speed;
+            ranges.set(boundary.speedChange.id, { start: outputFrame, end: outputFrame });
         }
     }
 
@@ -93,33 +97,52 @@ function picturePlan(events, count, fps) {
         return { frame: low, retimeOffset: target - sourceStart(low) };
     }
 
-    for (const event of events) {
-        if (event.type === 'slowdown') ranges.set(event.id, { start: toOutput(event.frame), end: toOutput(event.frame + event.durationFrames) });
-    }
-    return { segments, ranges, duration: outputFrame, toOutput, fromOutput };
+    const after = (frame) => afterHolds.get(frame) ?? toOutput(frame);
+    return { segments, ranges, duration: outputFrame, toOutput, afterHolds: after, fromOutput };
 }
 
 // Editor events address decoded frames. Resolve addresses a constant-rate grid,
 // even for a screen recording with irregular presentation timestamps.
 function indexedPicturePlan(events, count, fps, starts) {
     if (!starts?.length) return picturePlan(events, count, fps);
+    if (events.some(({ frame }) => frame >= starts.length)) return { error: 'timeline-event-outside-source' };
+    const error = validateRetimeSequence(events, starts.length);
+    if (error) return { error };
     const origin = starts[0];
-    const project = (frame) => frame >= starts.length ? count
+    const nominal = (frame) => frame >= starts.length ? count
         : Math.min(count - 1, Math.round((starts[frame] - origin) * fps));
-    const freezes = new Map();
-    const changes = [];
-    for (const event of events) {
-        if (event.frame >= starts.length) return { error: 'timeline-event-outside-source' };
-        const frame = project(event.frame);
-        if (event.type === 'freeze') {
-            freezes.set(frame, event.frame);
-            changes.push({ ...event, frame });
-        } else if (event.type === 'slowdown') {
-            const end = event.frame + event.durationFrames;
-            if (end > starts.length) return { error: 'timeline-event-outside-source' };
-            changes.push({ ...event, frame, durationFrames: Math.max(1, project(end) - frame) });
-        }
+    const retimes = events.filter(isRetime);
+    // Keep distinct retime boundaries distinct when irregular samples round to the same Resolve frame.
+    const boundaries = [...new Set(retimes.flatMap((event) => [event.frame, retimeSourceEnd(event)]))].sort((a, b) => a - b);
+    if (boundaries.length > count + Number(boundaries.at(-1) === starts.length)) {
+        return { error: 'timeline-retime-grid' };
     }
+    const cells = boundaries.map((frame, i) => {
+        const remaining = boundaries.length - i - Number(boundaries.at(-1) === starts.length);
+        return Math.min(count - remaining, nominal(frame));
+    });
+    for (let i = 1; i < cells.length; i++) cells[i] = Math.max(cells[i], cells[i - 1] + 1);
+    function project(frame) {
+        let low = 0;
+        let high = boundaries.length;
+        while (low < high) {
+            const middle = Math.floor((low + high) / 2);
+            if (boundaries[middle] < frame) low = middle + 1;
+            else high = middle;
+        }
+        if (boundaries[low] === frame) return cells[low];
+        return Math.max(cells[low - 1] ?? 0, Math.min(cells[low] ?? count, nominal(frame)));
+    }
+
+    const freezes = new Map();
+    const changes = retimes.map((event) => {
+        const frame = project(event.frame);
+        if (isFreeze(event)) {
+            freezes.set(frame, event.frame);
+            return { ...event, frame };
+        }
+        return { ...event, frame, durationFrames: project(retimeSourceEnd(event)) - frame };
+    });
     const grid = picturePlan(changes, count, fps);
     if (grid.error) return grid;
     function toOutput(frame, offset = 0) {
@@ -146,7 +169,7 @@ function indexedPicturePlan(events, count, fps, starts) {
         // Keep sub-frame offsets when a single source sample spans multiple grid cells.
         return { frame: low, retimeOffset: Math.max(0, output - toOutput(low)) };
     }
-    return { ...grid, toOutput, fromOutput };
+    return { ...grid, toOutput, afterHolds: (frame) => grid.afterHolds(project(frame)), fromOutput };
 }
 
 module.exports = { normalFrameRate, picturePlan, indexedPicturePlan };

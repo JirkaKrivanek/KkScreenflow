@@ -5,6 +5,8 @@ const { readVersion } = require('./versions.cjs');
 const { isEventId, isClickStyle, normalizeClickStyle } = require('../../click-event.cjs');
 const { normalizeClickAppearance, readClickAppearance } = require('../../click-appearance.cjs');
 const { readEvent, sameEvent, validateZoomSequence } = require('../../project-event.cjs');
+const { isRetime, validateRetimeSequence } = require('../../retime-event.cjs');
+const { migrateRetimeEvents } = require('./retime-migration.cjs');
 const { upgradeStoredZoom } = require('../../zoom-event.cjs');
 const { readPreferredVoices } = require('../../project-voices.cjs');
 const { readInstructions } = require('../../voice-instructions.cjs');
@@ -42,7 +44,7 @@ function editorData(record) {
     const preferredVoices = readPreferredVoices(record.data.settings?.preferredVoices);
     const voiceInstructions = readInstructions(record.data.settings?.voiceInstructions);
     const languages = readProjectLanguages(record.data.settings?.languages);
-    const editorEvents = (events ?? []).map(readEvent).filter(Boolean);
+    const editorEvents = migrateRetimeEvents(events ?? []).events.map(readEvent).filter(Boolean);
     const markers = readMarkers(record.data.markers) ?? [];
     const sourceHashes = Object.fromEntries(editorEvents.filter(({ type, translations }) => type === 'voiceover' && translations)
         .map(({ id, text }) => [id, sourceFingerprint(languages[0], text)]));
@@ -221,13 +223,14 @@ function applyEventEdit(record, edit) {
     const ids = new Set(changes.map((change) => change?.id));
     if (!changes.length || ids.size !== changes.length) throw new ProjectError('invalid-event');
     const current = editorData(record);
-    const events = record.data.events = (record.data.events ?? []).map(upgradeStoredZoom);
+    const events = record.data.events = migrateRetimeEvents(record.data.events ?? []).events.map(upgradeStoredZoom);
     const applied = changes.map((change) => applyEventChange(events, change, current.source));
     const updated = editorData(record).events;
     // The Resolve clip's frame rate is available to the timeline editor and exporter, not this file operation.
     const zoomChanged = applied.some(({ event }) => event?.type === 'zoom');
-    const retimed = updated.some(({ type }) => type === 'freeze' || type === 'slowdown');
-    const validation = zoomChanged && !retimed ? validateZoomSequence(updated) : undefined;
+    const retimeChanged = applied.some(({ expected, event }) => isRetime(expected) || isRetime(event));
+    const retimeError = retimeChanged && validateRetimeSequence(updated);
+    const validation = retimeError || (zoomChanged && !updated.some(isRetime) ? validateZoomSequence(updated) : undefined);
     if (validation) throw new ProjectError(validation);
     return { kind: 'events', changes: applied };
 }
@@ -251,7 +254,7 @@ function applyEventChange(events, edit, source) {
     if (index === -1) {
         if (next) events.push(next);
     } else if (next) {
-        events[index] = { ...events[index], ...next };
+        events[index] = isRetime(next) ? next : { ...events[index], ...next };
         if (!Object.hasOwn(next, 'retimeOffset')) delete events[index].retimeOffset;
         if (next.type === 'click') {
             if (!Object.hasOwn(next, 'style')) delete events[index].style;

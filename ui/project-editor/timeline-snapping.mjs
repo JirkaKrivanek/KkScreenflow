@@ -1,3 +1,4 @@
+import retime from '../../src/retime-event.cjs';
 import projectEvents from '../../src/project-event.cjs';
 
 const { hasSourceRange } = projectEvents;
@@ -15,7 +16,7 @@ export function sourceSnapPoints(clock, markers, events, voiceoverDurations) {
         if (voiceDuration && start + voiceDuration <= clock.duration) {
             points.push({ time: start + voiceDuration, itemId: event.id });
         } else if ((event.type === 'zoom' && clock.picture) || (hasSourceRange(event) && event.frame + event.durationFrames <= clock.count)
-            || (event.type === 'freeze' && clock.picture)) {
+            || (retime.isFreeze(event) && clock.picture)) {
             points.push({ time: clock.eventEnd?.(event) ?? clock.boundary(event.frame + event.durationFrames), itemId: event.id });
         }
     }

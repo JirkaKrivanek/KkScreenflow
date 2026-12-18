@@ -2,28 +2,28 @@ const { readClickEvent, sameClickEvent } = require('./click-event.cjs');
 const { zoomType, isLegacyZoom, readZoomEvent, sameZoomEvent, zoomLimits, validateZoomSequence } = require('./zoom-event.cjs');
 const { readNarrationEvent, sameNarrationEvent } = require('./narration-events.cjs');
 
+const { retimeType, readRetimeEvent, sameRetimeEvent, isRetime, isSpeedChange, retimeSourceLimits } = require('./retime-event.cjs');
+
 const narration = { read: readNarrationEvent, same: sameNarrationEvent };
 
 const models = new Map([
     ['click', { read: readClickEvent, same: sameClickEvent }],
     [zoomType, { read: readZoomEvent, same: sameZoomEvent, sourceSpan: (event) => event.durationFrames, moveBounds: zoomLimits }],
     ['voiceover', narration],
-    ['freeze', narration],
-    ['slowdown', { ...narration, sourceSpan: (event) => event.durationFrames }],
+    [retimeType, { read: readRetimeEvent, same: sameRetimeEvent, moveBounds: retimeSourceLimits }],
 ]);
 
 const tracks = new Map([
     ['click', 'clicks'],
     [zoomType, 'zooms'],
     ['voiceover', 'voiceovers'],
-    ['freeze', 'freezes'],
-    ['slowdown', 'slowdowns'],
+    [retimeType, 'retimes'],
 ]);
 
 const trackOrder = [...new Set(tracks.values())];
 
 function readEvent(value) {
-    const type = isLegacyZoom(value) ? zoomType : value?.type;
+    const type = isLegacyZoom(value) ? zoomType : isRetime(value) ? retimeType : value?.type;
     const event = models.get(type)?.read(value);
     if (!event || !canOffsetEvent(event) || value.retimeOffset === undefined) return event ?? null;
     const { retimeOffset } = value;
@@ -42,19 +42,19 @@ function canOffsetEvent(event) {
 }
 
 function trackOf(event) {
-    return tracks.get(event.type) ?? event.type;
+    return tracks.get(isRetime(event) ? retimeType : event.type) ?? event.type;
 }
 
 function sourceSpan(event) {
-    return models.get(event.type)?.sourceSpan?.(event) ?? 1;
+    return isSpeedChange(event) ? event.durationFrames : models.get(event.type)?.sourceSpan?.(event) ?? 1;
 }
 
 function hasSourceRange(event) {
-    return Boolean(models.get(event.type)?.sourceSpan);
+    return isSpeedChange(event) || Boolean(models.get(event.type)?.sourceSpan);
 }
 
 function sourceRangeLimits(event, events, count = Infinity) {
-    return models.get(event.type)?.moveBounds?.(event, events, count) ?? {
+    return models.get(isRetime(event) ? retimeType : event.type)?.moveBounds?.(event, events, count) ?? {
         first: 0,
         last: count - sourceSpan(event),
         maxDuration: count - event.frame,

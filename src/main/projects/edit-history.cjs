@@ -8,6 +8,8 @@ const { applyGlossaryEdit, narrationChanges } = require('./narration-text.cjs');
 const { applyTrimEdit, applySourceEdit, applyEventEdit, applyVoicesEdit, applyInstructionsEdit, applyLanguagesEdit, applyMarkersEdit,
     applyOutputBinEdit, applyDeviceFrameEdit, applyMusicEdit, applyOutputEdit, applyClickStyleEdit, applyClickAppearanceEdit, editorData } = require('./editor.cjs');
 
+const { migrateRetimeEvents, migrateRetimeHistory } = require('./retime-migration.cjs');
+
 const historyLimit = 1000;
 
 function versionHistory(value) {
@@ -36,7 +38,13 @@ async function load(directory, id, versionId) {
         if (writtenVersion?.editorRevision === pending.revision) allHistory[pending.versionId] = pending.history;
     }
     delete project.pendingEdit;
-    return { project, version, allHistory, history: versionHistory(allHistory[versionId]) };
+    const storedEvents = version.data.events;
+    const migrated = migrateRetimeEvents(Array.isArray(storedEvents) ? storedEvents : []);
+    if (migrated.events !== storedEvents && Array.isArray(storedEvents)) version.data.events = migrated.events;
+    const history = (migrated.resetHistory ? null : migrateRetimeHistory(versionHistory(allHistory[versionId]), migrated.events))
+        ?? versionHistory();
+    if (Object.hasOwn(allHistory, versionId)) allHistory[versionId] = history;
+    return { project, version, allHistory, history };
 }
 
 function reverseChanges(changes) {

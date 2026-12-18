@@ -1,21 +1,24 @@
+import retime from '../../src/retime-event.cjs';
 import projectEvents from '../../src/project-event.cjs';
 import { formatFrameDuration } from './source-time.mjs';
+const { isRetime, isFreeze, compareRetimes, retimeMode } = retime;
 const { trackOf, trackOrder, sourceSpan, hasSourceRange } = projectEvents;
 
 export function compareEvents(left, right) {
+    if (isRetime(left) && isRetime(right)) return compareRetimes(left, right);
     return left.frame - right.frame || (left.retimeOffset ?? 0) - (right.retimeOffset ?? 0) || left.id.localeCompare(right.id);
 }
 
 export function neighboringEvents(events, selected) {
     if (!selected) return {};
-    const siblings = events.filter(({ type }) => type === selected.type).sort(compareEvents);
+    const siblings = events.filter((event) => trackOf(event) === trackOf(selected)).sort(compareEvents);
     const position = siblings.findIndex(({ id }) => id === selected.id);
     return position < 0 ? {} : { previous: siblings[position - 1], next: siblings[position + 1] };
 }
 
 export function markerBox(position, span, trackWidth, type, compactStart = false, compactEnd = false) {
     const padding = 7;
-    const minWidth = type === 'slowdown' && span > 0 ? 0 : 42;
+    const minWidth = ['slowdown', 'freeze'].includes(type) && span > 0 ? 0 : 42;
     const width = Math.min(trackWidth, Math.max(minWidth, span + padding * 2));
     const start = position * trackWidth;
     const left = Math.max(0, Math.min(trackWidth - width, start - (span ? padding : width / 2)));
@@ -66,7 +69,7 @@ export function longestVoiceovers(recordings, languages) {
 }
 
 export function eventDurationLabel(event, clock, fps, voiceoverDuration) {
-    if (event.type === 'freeze') return formatFrameDuration(Math.max(1, Math.round(event.durationMs * fps / 1000)) / fps, fps);
+    if (isFreeze(event)) return formatFrameDuration(Math.max(1, Math.round(event.durationMs * fps / 1000)) / fps, fps);
     if (event.type === 'voiceover') return formatFrameDuration(voiceoverDuration, fps);
     if (!clock || !hasSourceRange(event) || event.frame >= clock.count) return '';
     if (event.type === 'zoom' && clock.retimed) return formatFrameDuration(event.durationFrames / clock.fps, clock.fps);
@@ -80,7 +83,7 @@ export function voiceoverSpan(duration, position, clock, width) {
 
 function eventEndTime(event, clock, start, voiceoverDuration) {
     if (event.type === 'voiceover' && voiceoverDuration > 0) return Math.min(clock.duration, start + voiceoverDuration);
-    if (hasSourceRange(event) || (event.type === 'freeze' && clock.picture)) {
+    if (hasSourceRange(event) || (isFreeze(event) && clock.picture)) {
         return clock.eventEnd?.(event) ?? clock.boundary(event.frame + sourceSpan(event));
     }
     return start;
@@ -114,7 +117,7 @@ export function eventLanes(events, clock, width, voiceoverDurations) {
         const voiceoverDuration = event.type === 'voiceover' ? voiceoverDurations?.get(event.id) ?? 0 : 0;
         const end = eventEndTime(event, clock, start, voiceoverDuration);
         const span = Math.max(0, (end / clock.duration - position) * width);
-        const box = markerBox(position, span, width, event.type);
+        const box = markerBox(position, span, width, eventAppearance(event));
         const hasRoom = (previous) => box.left - previous.right >= 3;
         const follows = (previous) => span > 0 && previous.marker.span > 0 && start >= previous.end - 1e-8;
         let lane = laneEnds.findIndex((previous) => follows(previous) && Math.abs(start - previous.end) < 1e-8);
@@ -141,8 +144,10 @@ export function eventTracks(events, clock, width, voiceoverDurations) {
         .map((track) => ({ track, ...eventLanes(groups.get(track), clock, width, voiceoverDurations) }));
 }
 
+export const eventAppearance = (event) => retimeMode(event) ?? event.type;
+
 export function eventLabel(event, text) {
     return event.type === 'click'
         ? text.clickVariants[event.variant]
-        : text.eventTypes[event.type] ?? event.type;
+        : text.eventTypes[eventAppearance(event)] ?? event.type;
 }

@@ -8,7 +8,8 @@ import editor from '../src/main/projects/editor.cjs';
 import projects from '../src/main/projects/projects.cjs';
 import pickerState from '../src/main/resolve/picker-state.cjs';
 import projectEvents from '../src/project-event.cjs';
-import narrationEvents from '../src/narration-events.cjs';
+import retimeEvents from '../src/retime-event.cjs';
+import { createRetimePlacement, placeRetime, trimRetime } from '../ui/project-editor/retime-placement.mjs';
 import projectMarkers from '../src/project-markers.cjs';
 import zoomEvents from '../src/zoom-event.cjs';
 import deviceFrames from '../src/device-frame.cjs';
@@ -176,7 +177,7 @@ test('event headers format source ranges and recorded audio with a three-digit f
 
 test('new speed changes preserve duration and short spans use compact timeline boxes', () => {
     const source = sourceClock({ fps: 30, frames: 300 }, null, 10);
-    const speed = narrationEvents.clipSpeed.initial;
+    const speed = retimeEvents.clipSpeed.initial;
     assert.equal(speed, 100);
     const events = [
         { id: 'first', type: 'slowdown', frame: 100, durationFrames: 1, speed },
@@ -269,10 +270,71 @@ test('editor output time lengthens the ruler and keeps independent click anchors
     assert.deepEqual(sourceSnapPoints(clock, [], events, new Map()).filter(({ itemId }) => itemId === 'hold'), [
         { time: 1, itemId: 'hold' }, { time: 3, itemId: 'hold' },
     ]);
-    assert.equal(eventTracks(events, clock, 900).find(({ track }) => track === 'freezes').markers[0].span, 200);
+    assert.equal(eventTracks(events, clock, 900).find(({ track }) => track === 'retimes').markers[0].span, 200);
     const shortened = outputClock(source, [{ ...events[0], durationMs: 500 }], 30);
     const clamped = shortened.eventPosition(events[2]);
     assert.deepEqual(shortened.nearestAnchor(clamped), { frame: 30, retimeOffset: 15 });
+});
+
+test('dragging a speed change holds at the freeze edge before crossing and touches on either side', () => {
+    const source = sourceClock({ fps: 30, frames: 180 }, null, 6);
+    const freeze = { id: 'hold', type: 'retime', mode: 'freeze', frame: 30, durationMs: 2000, durationFrames: 1, speed: 100 };
+    const speed = { ...freeze, id: 'speed', mode: 'slowdown', frame: 90, durationFrames: 30, speed: 50 };
+    const base = outputClock(source, [freeze], 30);
+    const gaps = createRetimePlacement(base, [freeze], speed);
+    let gap;
+    for (const [pointer, expectedFrame] of [[4, 60], [3.04, 31], [3.01, 30], [2.98, 30], [1.50, 30], [1.40, 0], [1.50, 0], [1.60, 30]]) {
+        const place = placeRetime(gaps, pointer, speed, gap, .05);
+        gap = place.gap;
+        const moved = { ...speed, ...place.edit };
+        assert.equal(moved.frame, expectedFrame, `at pointer time ${pointer}`);
+        const clock = outputClock(source, [freeze, moved], 30);
+        const first = moved.frame < freeze.frame ? moved : freeze;
+        const second = first === moved ? freeze : moved;
+        assert.ok(clock.eventEnd(first) <= clock.eventPosition(second));
+        if (moved.frame === 30 || moved.frame === 0) assert.equal(clock.eventEnd(first), clock.eventPosition(second));
+        assert.equal(eventTracks([moved, freeze], clock, 600)[0].lanes, 1);
+    }
+});
+
+test('same-frame freeze order is editable and both ends of a speed change stop at adjacent retimes', () => {
+    const source = sourceClock({ fps: 10, frames: 80 }, null, 8);
+    const first = { id: 'first', type: 'retime', mode: 'freeze', frame: 20, durationMs: 2000, durationFrames: 1, speed: 100 };
+    const moving = { ...first, id: 'moving', frame: 30 };
+    const third = { ...first, id: 'third', holdOrder: 1 };
+    const clock = outputClock(source, [first, third], 10);
+    const gaps = createRetimePlacement(clock, [first, third], moving);
+    const inserted = { ...moving, ...placeRetime(gaps, 4, moving).edit };
+    assert.equal(inserted.frame, 20);
+    const result = outputClock(source, [first, third, inserted], 10);
+    assert.deepEqual(['first', 'moving', 'third'].map((id) => result.picture.ranges.get(id)),
+        [{ start: 20, end: 40 }, { start: 40, end: 60 }, { start: 60, end: 80 }]);
+
+    const last = { ...first, id: 'last', frame: 55 };
+    const speed = { ...first, id: 'speed', mode: 'slowdown', frame: 30, durationFrames: 20, speed: 50 };
+    const base = outputClock(source, [first, last], 10);
+    const old = outputClock(source, [first, speed, last], 10);
+    const start = { ...speed, ...trimRetime(old, base, [first, speed, last], speed, 'start', 0, false) };
+    const end = { ...speed, ...trimRetime(old, base, [first, speed, last], speed, 'end', 30, false) };
+    assert.deepEqual([start.frame, start.durationFrames, end.durationFrames], [20, 30, 25]);
+    const startClock = outputClock(source, [first, start, last], 10);
+    const endClock = outputClock(source, [first, end, last], 10);
+    assert.equal(startClock.eventEnd(first), startClock.eventPosition(start));
+    assert.equal(endClock.eventEnd(end), endClock.eventPosition(last));
+});
+
+test('adjacent retimes stay disjoint when variable-rate source samples round to the same Resolve frame', () => {
+    const starts = [0, .04, .08, .10, .4, .45, .6, .9, .92, .95, .96, .97];
+    const source = sourceClock({ fps: 10, frames: 10 }, { starts, end: 1 }, 1);
+    const speed = { id: 'speed', type: 'retime', mode: 'slowdown', frame: 7, durationFrames: 1, durationMs: 1000, speed: 50 };
+    const hold = { ...speed, id: 'hold', mode: 'freeze', frame: 8 };
+    const faster = { ...speed, id: 'fast', frame: 8, durationFrames: 3, speed: 200 };
+    const clock = outputClock(source, [speed, hold, faster], 10);
+    assert.equal(clock.retimeError, undefined);
+    assert.equal(clock.eventEnd(speed), clock.eventPosition(hold));
+    assert.equal(clock.eventEnd(hold), clock.eventPosition(faster));
+    assert.ok(clock.eventEnd(faster) > clock.eventPosition(faster));
+    assert.equal(clock.eventPosition(hold), clock.position(8));
 });
 
 test('zoom movement and edge trims stay continuous around a four-second freeze', () => {
@@ -477,7 +539,7 @@ test('trimming either zoom edge preserves the opposite edge and respects adjacen
     assert.deepEqual(trimSourceRange(clock, event, 'end', 1, false, limits), { frame: 20, durationFrames: 1 });
 });
 
-test('persists voiceover text, output hold time and slowdown source ranges as independent events', async (t) => {
+test('persists the two independent retime configurations and validates mode switches', async (t) => {
     const parent = await mkdtemp(path.join(tmpdir(), 'screenflow-narration-'));
     t.after(() => rm(parent, { recursive: true, force: true }));
     const { directory } = await projects.createProject(parent, 'Example', 'First version');
@@ -486,8 +548,8 @@ test('persists voiceover text, output hold time and slowdown source ranges as in
 
     const voice = { id: randomUUID(), type: 'voiceover', frame: 18, text: '' };
     const editedVoice = { ...voice, text: 'Nahrajeme český text.\nDruhý řádek.' };
-    const freeze = { id: randomUUID(), type: 'freeze', frame: 18, durationMs: 1250 };
-    const slow = { id: randomUUID(), type: 'slowdown', frame: 18, durationFrames: 20, speed: 50 };
+    const freeze = { id: randomUUID(), type: 'retime', mode: 'freeze', frame: 18, durationMs: 1250, durationFrames: 1, speed: 100 };
+    const slow = { ...freeze, id: randomUUID(), mode: 'slowdown', durationFrames: 20, speed: 50 };
     const save = (expected, event) => editor.saveEvent(directory, 'v1', { id: (event ?? expected).id, expected, event });
     for (const event of [voice, freeze, slow]) await save(null, event);
     await save(voice, editedVoice);
@@ -497,16 +559,77 @@ test('persists voiceover text, output hold time and slowdown source ranges as in
     const fast = { ...slow, speed: 1600 };
     await save(slow, normal);
     await save(normal, fast);
+    const held = { ...fast, mode: 'freeze', durationMs: 2500 };
+    await save(fast, held);
+    const blocker = { ...freeze, id: randomUUID(), frame: 27 };
+    await save(null, blocker);
+    await assert.rejects(save(held, { ...held, mode: 'slowdown' }), { code: 'timeline-retime-overlap' });
+    assert.ok((await editor.loadEditor(directory, 'v1')).events.some((event) => projectEvents.sameEvent(event, held)));
+    await save(blocker, null);
+    await save(held, { ...held, mode: 'slowdown' });
+    await assert.rejects(save({ ...held, mode: 'slowdown' }, { ...held, mode: 'slowdown', frame: 17 }),
+        { code: 'timeline-retime-overlap' });
     const { events } = await editor.loadEditor(directory, 'v1');
-    assert.deepEqual(events, [editedVoice, freeze, fast]);
+    assert.deepEqual(events, [editedVoice, freeze, { ...fast, durationMs: 2500 }]);
 
     const clock = sourceClock({ fps: 10, frames: 40 }, null, 4);
-    assert.deepEqual(eventTracks(events, clock, 400).map(({ track }) => track), ['voiceovers', 'freezes', 'slowdowns']);
+    assert.deepEqual(eventTracks(events, clock, 400).map(({ track }) => track), ['voiceovers', 'retimes']);
     assert.equal(projectEvents.sourceSpan(freeze), 1);
     assert.equal(projectEvents.shiftedFrame(slow, 39, 40, events), 20);
     const limits = projectEvents.sourceRangeLimits(slow, events, clock.count);
     assert.deepEqual(trimSourceRange(clock, slow, 'start', 3.2, false, limits), { frame: 32, durationFrames: 6 });
     assert.deepEqual(trimSourceRange(clock, slow, 'end', 20, false, limits), { frame: 18, durationFrames: 22 });
+});
+
+test('legacy retime history converts both sides of edits including a recovered pending redo branch', async (t) => {
+    const parent = await mkdtemp(path.join(tmpdir(), 'screenflow-retime-migration-'));
+    t.after(() => rm(parent, { recursive: true, force: true }));
+    const { directory, id } = await projects.createProject(parent, 'Example', 'First version');
+    const source = { poolId: 'pool', id: 'clip', name: 'Capture.mov' };
+    await editor.saveSourceClip(directory, 'v1', { expected: null, source });
+    const projectFile = path.join(directory, 'project.json');
+    const versionFile = path.join(directory, 'v1', 'version.json');
+    const project = JSON.parse(await readFile(projectFile));
+    const version = JSON.parse(await readFile(versionFile));
+    const freeze = { id: randomUUID(), type: 'freeze', frame: 25, durationMs: 1250 };
+    const moved = { ...freeze, durationMs: 2100 };
+    const speed = { id: randomUUID(), type: 'slowdown', frame: 25, durationFrames: 20, speed: 75 };
+    const changes = (id, expected, event) => ({ kind: 'events', changes: [{ id, expected, event }] });
+    version.data.events = [freeze, speed];
+    version.editorRevision = randomUUID();
+    project.pendingEdit = { versionId: 'v1', revision: version.editorRevision, history: {
+        entries: [changes(freeze.id, null, freeze), changes(speed.id, null, speed), changes(freeze.id, freeze, moved)], cursor: 2,
+    } };
+    await writeFile(projectFile, JSON.stringify(project));
+    await writeFile(versionFile, JSON.stringify(version));
+
+    const opened = await durableHistory.readEditor(directory, id, 'v1');
+    assert.deepEqual(opened.events, [freeze, speed].map(retimeEvents.readRetimeEvent));
+    assert.deepEqual(opened.history, { canUndo: true, canRedo: true });
+    const apply = (action, edit) => durableHistory.editProject(directory, id, 'v1', action, edit);
+    assert.deepEqual((await apply('redo')).events[0], retimeEvents.readRetimeEvent(moved));
+    assert.deepEqual((await apply('undo')).events[0], retimeEvents.readRetimeEvent(freeze));
+    assert.equal((await apply('undo')).events.length, 1);
+
+    project.pendingEdit.history.entries[2] = changes(speed.id, speed, { ...speed, frame: 15 });
+    await writeFile(projectFile, JSON.stringify(project));
+    await writeFile(versionFile, JSON.stringify(version));
+    assert.deepEqual((await durableHistory.readEditor(directory, id, 'v1')).history, { canUndo: false, canRedo: false });
+
+    const legacySpeed = { ...speed, frame: 15, durationFrames: 30 };
+    version.data.events = [freeze, legacySpeed];
+    project.pendingEdit.history.entries[1] = changes(speed.id, null, legacySpeed);
+    await writeFile(projectFile, JSON.stringify(project));
+    await writeFile(versionFile, JSON.stringify(version));
+    const repaired = await durableHistory.readEditor(directory, id, 'v1');
+    assert.deepEqual(repaired.history, { canUndo: false, canRedo: false });
+    assert.deepEqual(repaired.events.filter(retimeEvents.isSpeedChange).map(({ frame, durationFrames, speed }) =>
+        [frame, durationFrames, speed]), [[15, 10, 75], [25, 20, 75]]);
+    const clock = outputClock(sourceClock({ fps: 20, frames: 80 }, null, 4), repaired.events, 20);
+    const [hold, before, after] = repaired.events;
+    assert.equal(clock.eventEnd(before), clock.eventPosition(hold));
+    assert.equal(clock.eventEnd(hold), clock.eventPosition(after));
+    assert.deepEqual((await durableHistory.readEditor(directory, id, 'v1')).events, repaired.events);
 });
 
 test('zoom preview eases between fixed crops without a lateral excursion on the return to 100%', () => {

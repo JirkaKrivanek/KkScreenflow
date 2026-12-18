@@ -1,7 +1,10 @@
+import retimeEvent from '../../src/retime-event.cjs';
 import retime from '../../src/retime.cjs';
 import zoomEvents from '../../src/zoom-event.cjs';
 import timelineTrim from '../../src/timeline-trim.cjs';
 import { minuteTime } from '../minute-time.mjs';
+
+const { isRetime, retimeSourceEnd } = retimeEvent;
 
 export function sourceClock(media, index, mediaDuration) {
     if (!media || !Number.isFinite(mediaDuration) || mediaDuration <= 0) return null;
@@ -60,12 +63,16 @@ export function outputGrid(source, events, rate) {
     return retime.indexedPicturePlan(events, source.gridCount, fps, source.starts);
 }
 
-export function outputClock(source, events, rate, trim, grid) {
+export function outputClock(source, events, rate, trim, grid, forceGrid = false) {
     if (!source) return null;
     const fps = retime.normalFrameRate(rate);
-    const changes = events.filter(({ frame, durationFrames, type }) => (type === 'freeze' || type === 'slowdown')
-        && frame < source.count && (durationFrames === undefined || frame + durationFrames <= source.count));
-    const picture = changes.length && Number.isFinite(fps) && fps > 0 ? retime.indexedPicturePlan(changes, source.starts ? source.gridCount : source.count, fps, source.starts) : null;
+    const changes = events.filter((event) => isRetime(event) && event.frame < source.count && retimeSourceEnd(event) <= source.count);
+    const complete = (source.starts || source.count === source.gridCount) && events.filter(isRetime).length === changes.length;
+    const displayGrid = grid && !grid.error && complete ? grid : null;
+    const picture = (changes.length || forceGrid) && Number.isFinite(fps) && fps > 0
+        ? displayGrid ?? retime.indexedPicturePlan(changes, source.starts ? source.gridCount : source.count, fps, source.starts)
+        : null;
+    const retimed = changes.length > 0;
     if ((trim?.start || trim?.end) && grid && !grid.error) {
         const bounds = timelineTrim.trimBounds(grid, trim);
         if (bounds.end > bounds.start) {
@@ -73,9 +80,10 @@ export function outputClock(source, events, rate, trim, grid) {
             const position = (frame, offset) => cropped.toOutput(frame, offset) / fps;
             const anchorAt = (time) => cropped.fromOutput(Math.floor(time * fps + 1e-8));
             const nearestAnchor = (time) => cropped.fromOutput(Math.round(time * fps));
-            const range = (event) => timelineTrim.outputEventRange(event, grid, fps, Boolean(picture));
-            return { ...source, picture: cropped, retimed: Boolean(picture), fps, duration: cropped.duration / fps,
+            const range = (event) => timelineTrim.outputEventRange(event, grid, fps, retimed);
+            return { ...source, picture: cropped, retimed, fps, duration: cropped.duration / fps,
                 position, boundary: position, anchorAt, nearestAnchor,
+                afterHolds: (frame) => cropped.afterHolds(frame) / fps,
                 frameAt: (time) => anchorAt(time).frame, nearestFrame: (time) => nearestAnchor(time).frame,
                 eventPosition: (event) => (range(event).start - bounds.start) / fps,
                 eventEnd: (event) => (range(event).end - bounds.start) / fps,
@@ -86,6 +94,7 @@ export function outputClock(source, events, rate, trim, grid) {
         return { ...source, fps: Number.isFinite(fps) && fps > 0 ? fps : source.fps, retimeError: picture?.error,
             anchorAt: (time) => ({ frame: source.frameAt(time), retimeOffset: 0 }),
             nearestAnchor: (time) => ({ frame: source.nearestFrame(time), retimeOffset: 0 }),
+            afterHolds: source.boundary,
             eventPosition: (event) => source.position(event.frame),
             eventEnd: (event) => source.boundary(event.frame + event.durationFrames),
         };
@@ -94,7 +103,8 @@ export function outputClock(source, events, rate, trim, grid) {
     const boundary = (frame) => picture.toOutput(Math.max(0, Math.min(source.count, frame))) / fps;
     const anchorAt = (time) => picture.fromOutput(Math.floor(time * fps + 1e-8));
     const nearestAnchor = (time) => picture.fromOutput(Math.round(time * fps));
-    return { ...source, picture, retimed: true, fps, duration: picture.duration / fps, position, boundary, anchorAt, nearestAnchor,
+    return { ...source, picture, retimed, fps, duration: picture.duration / fps, position, boundary, anchorAt, nearestAnchor,
+        afterHolds: (frame) => picture.afterHolds(frame) / fps,
         frameAt: (time) => anchorAt(time).frame, nearestFrame: (time) => nearestAnchor(time).frame,
         eventPosition: (event) => (picture.ranges.get(event.id)?.start ?? picture.toOutput(event.frame, event.retimeOffset)) / fps,
         eventEnd: (event) => (zoomEvents.isZoom(event) ? zoomEvents.zoomOutputRange(event, picture).end

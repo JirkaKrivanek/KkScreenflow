@@ -1,3 +1,4 @@
+const { isRetime } = require('../../retime-event.cjs');
 const { resolveClickAppearance } = require('../../click-appearance.cjs');
 const { resolveClickStyle } = require('../../click-event.cjs');
 const { ResolveError } = require('./bridge.cjs');
@@ -64,7 +65,7 @@ function planTimelines(data, recordings, properties, base, mode, starts, source 
     const visible = (frame, offset) => visibleAt(full.toOutput(frame, offset), bounds);
     // Without retiming the editor measures zoom spans in original frames.
     // Once retimed, durationFrames is already expressed in output frames.
-    const retimed = data.events.some(({ type }) => type === 'freeze' || type === 'slowdown');
+    const retimed = data.events.some(isRetime);
     if (trimmed && data.events.some((event) => {
         if (event.type === 'voiceover') return false;
         const range = outputEventRange(event, full, fps, retimed);
