@@ -86,17 +86,7 @@ function zoomOutputLimits(event, events, picture) {
         previous: previous?.event };
 }
 
-function zoomInsertion(frame, events, count) {
-    const zooms = sortedZooms(events);
-    const index = zooms.findIndex((event) => event.frame >= frame);
-    const previous = index < 0 ? zooms.at(-1) : zooms[index - 1];
-    const following = index < 0 ? undefined : zooms[index];
-    const available = Math.min(count, following?.frame ?? Infinity) - frame;
-    if (available < 1 || (previous && frame < previous.frame + previous.durationFrames)) return { error: 'zoom-overlap' };
-    return { previous, available };
-}
-
 module.exports = {
     zoomType, zoomEasing, minZoomScale, maxGestureScale, isZoom, isLegacyZoom, readZoomEvent, upgradeStoredZoom,
-    sameZoomEvent, zoomLimits, validateZoomSequence, zoomInsertion, zoomOutputRange, zoomOutputLimits, outputZooms,
+    sameZoomEvent, zoomLimits, validateZoomSequence, zoomOutputRange, zoomOutputLimits, outputZooms,
 };

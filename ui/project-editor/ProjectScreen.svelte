@@ -40,6 +40,7 @@
     import projectNames from '../../src/project-names.cjs';
     import zoomEvents from '../../src/zoom-event.cjs';
     import retimeEvent from '../../src/retime-event.cjs';
+    import { placeZoom, zoomInsertionAt, zoomMoveGaps, zoomPlacementAxis } from './zoom-placement.mjs';
     import { createRetimePlacement, placeRetime } from './retime-placement.mjs';
     import projectVoices from '../../src/project-voices.cjs';
     import projectLanguages from '../../src/project-languages.cjs';
@@ -58,7 +59,7 @@
     setContext(shortcutContextKey, () => ({ platform, shortcuts }));
     const { sameEvent, shiftedFrame, containsFrame, canOffsetEvent } = projectEvents;
     const { makeMarker, shiftedMarkerFrame } = projectMarkers;
-    const { zoomType, zoomEasing, minZoomScale, maxGestureScale, isZoom, zoomInsertion, zoomOutputLimits, validateZoomSequence } = zoomEvents;
+    const { zoomType, zoomEasing, minZoomScale, maxGestureScale, isZoom, validateZoomSequence } = zoomEvents;
     const { retimeType, isRetime, isSpeedChange, isFreeze, freezeLimits, clipSpeed, retimeSourceLimits } = retimeEvent;
     const { readVoiceRef, voiceKey } = projectVoices;
     const { outputModes, outputNames } = timelineOutput;
@@ -131,6 +132,8 @@
     const retimed = $derived(hasRetime(events));
     const visibleEvents = $derived(!trimmed || !bounds ? events : events.filter((event) =>
         visibleAt(outputEventRange(event, grid, timelineClock.fps, retimed).start, bounds) || overflowingVoiceovers.has(event.id)));
+    const zoomAxis = $derived(zoomPlacementAxis(timelineClock, events));
+    const newZoom = $derived(zoomInsertionAt(timelineClock, zoomAxis, frame, retimeOffset));
     const visibleMarkers = $derived(!trimmed || !bounds ? markers : markers.filter(markerInTrim));
     const cutFrame = $derived(bounds ? grid.toOutput(frame, retimeOffset) : 0);
     const cutBlocked = $derived(Boolean(bounds && events.some((event) => insideRange(cutFrame,
@@ -892,21 +895,38 @@
             stepRetime(keyboardStep, event, delta);
             return;
         }
+        if (isZoom(event)) {
+            stepZoom(keyboardStep, event, delta);
+            return;
+        }
         const origin = timelineClock.position(keyboardStep.frame, keyboardStep.retimeOffset);
         const targetTime = origin + delta;
-        const retimedZoom = timelineClock.retimed && isZoom(event);
-        const target = retimedZoom ? editOutputZoom(timelineClock, events, event, targetTime)
-            : timelineClock.picture || seconds ? timelineClock.nearestAnchor(targetTime)
+        const target = timelineClock.picture || seconds ? timelineClock.nearestAnchor(targetTime)
             : { frame: keyboardStep.frame + direction, retimeOffset: 0 };
         let targetFrame = target.frame;
         if (marker || (event && !canOffsetEvent(event))) {
             if (!seconds && targetFrame === keyboardStep.frame) targetFrame += direction;
         }
-        keyboardStep.frame = retimedZoom ? target.frame : event ? shiftedFrame(event, targetFrame, clock.count, events)
+        keyboardStep.frame = event ? shiftedFrame(event, targetFrame, clock.count, events)
             : marker ? shiftedMarkerFrame(marker, targetFrame, clock.count, markers, direction) : clock.clampFrame(targetFrame);
         keyboardStep.retimeOffset = keyboardStep.frame === target.frame && !marker && (!event || canOffsetEvent(event)) ? target.retimeOffset : 0;
         keyboardPreview = { frame: keyboardStep.frame, retimeOffset: keyboardStep.retimeOffset };
         timeline?.showKeyboardPosition(keyboardStep.frame, (event ?? marker)?.id, keyboardStep.retimeOffset);
+    }
+
+    function stepZoom(step, event, delta) {
+        if (!zoomAxis) return;
+        if (!step.gaps) {
+            step.gaps = zoomMoveGaps(zoomAxis, event);
+            step.time = timelineClock.eventPosition(event);
+        }
+        step.time = Math.max(0, Math.min(timelineClock.duration, step.time + delta));
+        const placement = placeZoom(zoomAxis, step.gaps, event, step.time, 'start', step.gap);
+        if (!placement) return;
+        step.gap = placement.gap;
+        step.zoom = { ...event, ...placement.edit };
+        keyboardPreview = placement.edit;
+        timeline?.showKeyboardPosition(step.zoom.frame, event.id, step.zoom.retimeOffset);
     }
 
     function stepRetime(step, event, delta) {
@@ -960,6 +980,8 @@
             if (clock !== final.clock) return;
             if (isRetime(final.event)) {
                 if (final.retime) await commitEvent(final.event, final.retime);
+            } else if (isZoom(final.event)) {
+                if (final.zoom) await commitEvent(final.event, final.zoom);
             } else if (final.event) await moveEvent(final.event, final.frame, final.retimeOffset);
             else if (final.marker) await moveMarker(final.marker, final.frame);
             else seek(final.frame, true, final.retimeOffset);
@@ -973,9 +995,7 @@
 
     async function moveEvent(event, target, offset = 0, dragPlayhead) {
         if (!clock || pending) return;
-        const position = timelineClock.retimed && isZoom(event)
-            ? editOutputZoom(timelineClock, events, event, timelineClock.position(target, offset))
-            : { frame: shiftedFrame(event, target, clock.count, events), retimeOffset: offset };
+        const position = { frame: shiftedFrame(event, target, clock.count, events), retimeOffset: offset };
         const next = { ...event, ...position, retimeOffset: position.retimeOffset || undefined };
         if (!dragPlayhead && sameEvent(event, next)) {
             selectEvent(event);
@@ -1105,7 +1125,7 @@
     }
 
     function addEvent(type) {
-        if (!clock || !raster || pending) return;
+        if (!clock || !raster || pending || (type === zoomType && !newZoom)) return;
         preview?.pause();
         const id = crypto.randomUUID();
         const anchor = timelineClock.nearestAnchor(timelineClock.position(frame, retimeOffset));
@@ -1134,24 +1154,9 @@
             void commitEvent(null, { ...base, variant: 'single', point: center });
             return;
         }
-        if (type !== zoomType) return;
-        const outputLimits = timelineClock.retimed && zoomOutputLimits(base, events, timelineClock.picture);
-        const insertion = outputLimits ? {
-            previous: outputLimits.previous,
-            available: outputLimits.end - outputLimits.start,
-            error: outputLimits.first > outputLimits.start || outputLimits.end <= outputLimits.start ? 'zoom-overlap' : undefined,
-        } : zoomInsertion(frame, events, clock.count);
-        if (insertion.error) {
-            reportError(insertion.error, undefined, { type: 'warning' });
-            return;
+        if (type === zoomType && newZoom) {
+            void commitEvent(null, { ...base, ...newZoom, point: newZoom.point ?? center, easing: zoomEasing });
         }
-        const { previous, available } = insertion;
-        const durationFrames = outputLimits ? Math.max(1, Math.min(available, Math.round(timelineClock.fps * .6)))
-            : framesForDuration(clock, frame, 0.6, available);
-        const returning = previous && previous.scale > minZoomScale;
-        const scale = returning ? minZoomScale : 180;
-        const point = returning ? previous.point : center;
-        void commitEvent(null, { ...base, point, scale, durationFrames, easing: zoomEasing });
     }
 
     async function openTimelineDialog() {
@@ -1390,7 +1395,7 @@
     </header>
 
     {#snippet eventsPane()}
-        <EventList events={visibleEvents} {selected} {clock} {text} {warnings} canAdd={Boolean(clock && raster && !pending)} {aiReady}
+        <EventList events={visibleEvents} {selected} {clock} {text} {warnings} canAdd={Boolean(clock && raster && !pending)} canAddZoom={Boolean(newZoom)} {aiReady}
             onAdd={addEvent} onSelect={selectEvent} onDeselect={deselect} />
     {/snippet}
     {#snippet previewPane()}

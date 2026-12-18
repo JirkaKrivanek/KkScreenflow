@@ -4,7 +4,7 @@
     import { formatSourceTime } from './source-time.mjs';
     import { compareEvents, eventLabel, eventAppearance } from './event-layout.mjs';
 
-    let { events, selected, clock, text, canAdd, onAdd, onSelect, onDeselect, warnings, aiReady } = $props();
+    let { events, selected, clock, text, canAdd, canAddZoom, onAdd, onSelect, onDeselect, warnings, aiReady } = $props();
     let sorted = $derived([...events].sort(compareEvents));
     let addButtons = $derived([
         { type: 'click', label: text.addClickShort, appearance: 'click' },
@@ -16,7 +16,7 @@
     {#snippet actions()}
         <div class="add-row" role="group" aria-label={text.addEvent}>
             {#each addButtons as { type, label, appearance } (type)}
-                <button class="button secondary add" type="button" data-type={appearance} disabled={!canAdd || (type === 'voiceover' && !aiReady)}
+                <button class="button secondary add" type="button" data-type={appearance} disabled={!canAdd || (type === 'zoom' && !canAddZoom) || (type === 'voiceover' && !aiReady)}
                     onclick={() => onAdd(type)} title={label} aria-label={text.addNamedEvent(label)}>
                     <span class="icon"><EventIcon type={appearance} /></span>
                 </button>

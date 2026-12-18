@@ -1,22 +1,7 @@
+import { firstFrame, nearestFrameBetween } from './source-time.mjs';
 import retimeEvent from '../../src/retime-event.cjs';
 
 const { isRetime, isFreeze, compareRetimes, retimeSourceEnd, retimeSourceLimits, freezeLimits } = retimeEvent;
-
-function firstFrame(first, last, matches) {
-    let high = last + 1;
-    while (first < high) {
-        const middle = Math.floor((first + high) / 2);
-        if (matches(middle)) high = middle;
-        else first = middle + 1;
-    }
-    return first;
-}
-
-function nearestFrame(first, last, time, at) {
-    const near = firstFrame(first, last, (frame) => at(frame) >= time);
-    if (near > last) return last;
-    return near > first && Math.abs(at(near - 1) - time) < Math.abs(at(near) - time) ? near - 1 : near;
-}
 
 function holdOrder(event, frame, previous, next) {
     const left = isFreeze(previous) && previous.frame === frame ? previous.holdOrder ?? 0 : -Infinity;
@@ -62,7 +47,7 @@ export function placeRetime(gaps, time, event, previousGap, hysteresis = 0, edge
     let best;
     let distance = Infinity;
     for (const gap of gaps) {
-        const frame = nearestFrame(gap.first, gap.last, time, gap[edge]);
+        const frame = nearestFrameBetween(gap.first, gap.last, time, gap[edge]);
         const score = Math.abs(gap[edge](frame) - time) - (gap === previousGap ? hysteresis : 0);
         if (score >= distance) continue;
         distance = score;
@@ -86,12 +71,12 @@ export function trimRetime(clock, base, events, event, edge, time, snapToSeconds
     if (edge === 'start') {
         const target = end - seconds(end - time);
         const first = firstFrame(limits.first, event.frame, (frame) => base.afterHolds(frame) >= 0);
-        const frame = nearestFrame(Math.min(first, event.frame), sourceEnd - 1, target, base.afterHolds);
+        const frame = nearestFrameBetween(Math.min(first, event.frame), sourceEnd - 1, target, base.afterHolds);
         return { frame, durationFrames: sourceEnd - frame };
     }
     const sourceTarget = base.afterHolds(event.frame) + seconds(time - start) * event.speed / 100;
     const first = event.frame + 1;
     const max = firstFrame(sourceEnd, event.frame + limits.maxDuration, (frame) => base.boundary(frame) > base.duration) - 1;
-    const frame = nearestFrame(first, Math.max(sourceEnd, max), sourceTarget, base.boundary);
+    const frame = nearestFrameBetween(first, Math.max(sourceEnd, max), sourceTarget, base.boundary);
     return { durationFrames: frame - event.frame };
 }

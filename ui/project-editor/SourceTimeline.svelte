@@ -2,12 +2,14 @@
     import { onMount, tick, untrack } from 'svelte';
     import EditorPanel from './EditorPanel.svelte';
     import SourceThumbnails from './SourceThumbnails.svelte';
-    import { draggedPlayheadAnchor, editOutputZoom, formatFrameDuration, formatFrameTime, rulerTicks, trimSourceRange } from './source-time.mjs';
+    import { draggedPlayheadAnchor, formatFrameDuration, formatFrameTime, rulerTicks, trimSourceRange } from './source-time.mjs';
     import { eventTracks, eventLabel, eventAppearance, markerBox, voiceoverSpan } from './event-layout.mjs';
     import { shortcutTitle, shortcutAria } from '../shortcuts.mjs';
     import projectEvents from '../../src/project-event.cjs';
     import projectMarkers from '../../src/project-markers.cjs';
     import layoutConfig from '../../src/editor-layout.cjs';
+    import zoomEvents from '../../src/zoom-event.cjs';
+    import { placeZoom, trimZoom, zoomMoveGaps, zoomPlacementAxis } from './zoom-placement.mjs';
     import retimeEvent from '../../src/retime-event.cjs';
     import { createRetimePlacement, placeRetime, trimRetime } from './retime-placement.mjs';
     import EventIcon from './EventIcon.svelte';
@@ -15,6 +17,7 @@
     import { nearestBoundary, pickSnap, sourceSnapPoints } from './timeline-snapping.mjs';
 
     const { shiftedFrame, hasSourceRange, sourceRangeLimits, canOffsetEvent } = projectEvents;
+    const { isZoom } = zoomEvents;
     const { isRetime, isFreeze, isSpeedChange } = retimeEvent;
     const { shiftedMarkerFrame } = projectMarkers;
 
@@ -340,6 +343,44 @@
         };
     }
 
+    function updateZoom(time) {
+        const { item, edge, shift } = gesture;
+        if (!gesture.zoomAxis) {
+            gesture.zoomAxis = zoomPlacementAxis(clock, allEvents);
+            if (!gesture.zoomAxis) return;
+            gesture.gaps = zoomMoveGaps(gesture.zoomAxis, item);
+        }
+        const axis = gesture.zoomAxis;
+        const start = clock.eventPosition(item);
+        const end = clock.eventEnd(item);
+        let target = time;
+        if (shift) {
+            if (edge === 'start') target = end - Math.max(1, Math.round(end - time));
+            else if (edge === 'end') target = start + Math.max(1, Math.round(time - start));
+            else target = Math.round(time);
+        }
+
+        const placement = edge ? trimZoom(axis, item, edge, target)
+            : placeZoom(axis, gesture.gaps, item, target, 'start', gesture.gap, 3 * clock.duration / timelineWidth);
+        if (!placement) return;
+        gesture.gap = placement.gap;
+        const anchors = edge ? [{ edge, time }] : [{ edge: 'start', time }, { edge: 'end', time: time + end - start }];
+        const snapped = snap(anchors, (side, point) => {
+            const result = edge ? trimZoom(axis, item, side, point) : placeZoom(axis, [placement.gap], item, point, side);
+            return result && Math.abs(result.boundary - point) <= .51 / clock.fps ? result.edit : null;
+        });
+        const edit = snapped ?? placement.edit;
+        if (dragPreview?.frame !== edit.frame || dragPreview?.retimeOffset !== edit.retimeOffset
+            || dragPreview?.durationFrames !== edit.durationFrames) previewItem(edit);
+        if (edge) {
+            const proposed = { ...item, ...edit };
+            durationFeedback = {
+                left: Math.max(4, Math.min(window.innerWidth - 104, gesture.x + 12)), top: Math.max(4, gesture.y - 32),
+                seconds: clock.eventEnd(proposed) - clock.eventPosition(proposed),
+            };
+        }
+    }
+
     function updatePointer() {
         const time = pointerTime();
         if (gesture.item) {
@@ -356,32 +397,8 @@
                 updateRetime(time);
                 return;
             }
-            if (event.type === 'zoom' && clock.retimed) {
-                const edge = gesture.edge;
-                const duration = event.durationFrames / clock.fps;
-                const anchors = edge ? [{ edge, time }] : [{ edge: 'start', time }, { edge: 'end', time: time + duration }];
-                const snapZoom = snap(anchors, (side, target) => {
-                    const edit = editOutputZoom(clock, events, event, !edge && side === 'end' ? target - duration : target, edge);
-                    const position = clock.position(edit.frame, edit.retimeOffset) + (side === 'end' ? edit.durationFrames / clock.fps : 0);
-                    return Math.abs(position - target) <= .51 / clock.fps ? edit : null;
-                });
-                let position = time;
-                if (gesture.shift) {
-                    if (edge === 'start') {
-                        const end = clock.eventEnd(event);
-                        position = end - Math.max(1, Math.round(end - time));
-                    } else if (edge === 'end') {
-                        const start = clock.eventPosition(event);
-                        position = start + Math.max(1, Math.round(time - start));
-                    } else position = Math.round(time);
-                }
-                const edit = snapZoom ?? editOutputZoom(clock, events, event, position, edge);
-                if (dragPreview?.frame !== edit.frame || dragPreview?.retimeOffset !== edit.retimeOffset
-                    || dragPreview?.durationFrames !== edit.durationFrames) {
-                    previewItem(edit);
-                }
-                if (edge) durationFeedback = { left: Math.max(4, Math.min(window.innerWidth - 104, gesture.x + 12)),
-                    top: Math.max(4, gesture.y - 32), seconds: edit.durationFrames / clock.fps };
+            if (isZoom(event)) {
+                updateZoom(time);
                 return;
             }
             if (gesture.edge) {
@@ -448,7 +465,7 @@
         event.currentTarget.focus({ preventScroll: true });
         const bounds = ruler.getBoundingClientRect();
         const edge = (hasSourceRange(item) || isFreeze(item)) ? event.target.closest('.duration-handle')?.dataset.edge : undefined;
-        const limits = edge && !isRetime(item) && !(item.type === 'zoom' && clock.retimed)
+        const limits = edge && !isRetime(item) && !isZoom(item)
             ? sourceRangeLimits(item, events, clock.count) : undefined;
         if (limits && limits.maxDuration < 1) return;
         const ratio = edge === 'end' ? clock.eventEnd(item) / clock.duration : position;

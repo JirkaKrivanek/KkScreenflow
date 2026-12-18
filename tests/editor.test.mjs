@@ -16,6 +16,7 @@ import deviceFrames from '../src/device-frame.cjs';
 import projectMusic from '../src/project-music.cjs';
 import projectOutput from '../src/project-output.cjs';
 import { draggedPlayheadAnchor, editOutputZoom, framesForDuration, outputClock, outputGrid, sourceClock, trimSourceRange } from '../ui/project-editor/source-time.mjs';
+import { placeZoom, trimZoom, zoomInsertionAt, zoomMoveGaps, zoomPlacementAxis } from '../ui/project-editor/zoom-placement.mjs';
 import { zoomAtFrame, zoomTransform } from '../ui/project-editor/zoom-preview.mjs';
 import { draggedValue } from '../ui/project-editor/numeric-drag.mjs';
 import durableHistory from '../src/main/projects/edit-history.cjs';
@@ -337,6 +338,53 @@ test('adjacent retimes stay disjoint when variable-rate source samples round to 
     assert.equal(clock.eventPosition(hold), clock.position(8));
 });
 
+test('new zooms use the current scale and stay in the playhead gap', () => {
+    const source = sourceClock({ fps: 10, frames: 100 }, null, 10);
+    const example = { id: 'existing', type: 'zoom', frame: 20, durationFrames: 15, scale: 150, point: { x: 10, y: 30 } };
+    const reset = { ...example, id: 'reset', frame: 55, durationFrames: 10, scale: 100 };
+    const events = [example, reset];
+    const clock = outputClock(source, events, 10);
+    const axis = zoomPlacementAxis(clock, events);
+    const add = (frame) => zoomInsertionAt(clock, axis, frame, 0);
+    assert.deepEqual(add(0), { frame: 0, retimeOffset: 0, durationFrames: 10, scale: 200, point: undefined });
+    assert.equal(add(20), null);
+    assert.equal(add(30), null);
+    assert.deepEqual(add(35), { frame: 35, retimeOffset: 0, durationFrames: 10, scale: 100, point: example.point });
+    assert.equal(add(50).frame, 40);
+    assert.equal(add(65).frame, 65);
+    assert.equal(add(97).frame, 90);
+    assert.equal(add(17).frame, 10);
+
+    const trimmed = { start: { frame: 42, retimeOffset: 0 }, end: { frame: 53, retimeOffset: 0 } };
+    const cropped = outputClock(source, events, 10, trimmed, outputGrid(source, events, 10));
+    assert.deepEqual(zoomInsertionAt(cropped, zoomPlacementAxis(cropped, events), 47, 0),
+        { frame: 42, retimeOffset: 0, durationFrames: 10, scale: 100, point: example.point });
+    const close = { ...reset, frame: 40 };
+    const short = zoomInsertionAt(clock, zoomPlacementAxis(clock, [example, close]), 38, 0);
+    assert.deepEqual([short.frame, short.durationFrames], [35, 5]);
+});
+
+test('zoom placement inside a freeze uses the exact output frame and can cross another zoom', () => {
+    const source = sourceClock({ fps: 10, frames: 100 }, null, 10);
+    const hold = { id: 'hold', type: 'freeze', frame: 30, durationMs: 4000 };
+    const fixed = { id: 'fixed', type: 'zoom', frame: 30, retimeOffset: 9, durationFrames: 10, scale: 180, point: { x: 3, y: 4 } };
+    const moving = { ...fixed, id: 'moving', retimeOffset: 24 };
+    const events = [hold, fixed, moving];
+    const clock = outputClock(source, events, 10);
+    const axis = zoomPlacementAxis(clock, events);
+    assert.equal(zoomInsertionAt(clock, axis, 30, 12), null);
+    const gaps = zoomMoveGaps(axis, moving);
+    const after = placeZoom(axis, gaps, moving, 4.8);
+    assert.equal(after.edit.retimeOffset, 19);
+    const before = placeZoom(axis, gaps, moving, 3.8, 'start', after.gap, .05);
+    assert.equal(before.edit.frame, 29);
+    assert.equal(before.boundary + 1, clock.eventPosition(fixed));
+    assert.equal(trimZoom(axis, moving, 'start', 3).edit.retimeOffset, 19);
+    assert.equal(trimZoom(axis, fixed, 'end', 6).edit.durationFrames, 15);
+    const add = zoomInsertionAt(clock, zoomPlacementAxis(clock, [hold, fixed]), 30, 30);
+    assert.deepEqual([add.frame, add.retimeOffset, add.durationFrames, add.scale], [30, 20, 10, 100]);
+});
+
 test('zoom movement and edge trims stay continuous around a four-second freeze', () => {
     const fps = 43;
     const source = sourceClock({ fps, frames: 1292 }, null, 1292 / fps);
@@ -477,9 +525,6 @@ test('zoom transitions can stand alone and are limited by neighboring transition
     assert.equal(projectEvents.shiftedFrame(zoomStart, 49, 80, [zoomStart, zoomEnd]), 25);
     assert.equal(projectEvents.shiftedFrame(zoomEnd, 0, 80, [zoomStart, zoomEnd]), 15);
     assert.equal(projectEvents.shiftedFrame(zoomEnd, 70, 80, [zoomStart, zoomEnd, following]), 43);
-    assert.equal(zoomEvents.zoomInsertion(14, [zoomStart, zoomEnd], 80).error, 'zoom-overlap');
-    assert.equal(zoomEvents.zoomInsertion(22, [zoomStart, zoomEnd], 80).available, 8);
-    assert.equal(zoomEvents.zoomInsertion(25, [zoomStart], 80).previous.id, zoomStart.id);
     assert.equal(projectEvents.containsFrame(zoomStart, 14), true);
     assert.equal(projectEvents.containsFrame(zoomStart, 15), false);
 });
@@ -750,6 +795,25 @@ test('trim boundaries persist separately through reset, undo and redo with edits
     assert.deepEqual(reopened.events, [click]);
     assert.deepEqual((await edit('undo')).trim, both);
     assert.deepEqual((await edit('redo')).events, [click]);
+});
+
+test('saving a retime or a zoom cannot create overlapping output zooms in an untrimmed clip', async () => {
+    const { createTrimValidation } = await import('../src/main/projects/trim-validation.cjs');
+    const validator = createTrimValidation(async () => ({ FPS: '10', Frames: '80' }));
+    const first = { id: 'first', type: 'zoom', frame: 2, durationFrames: 10, scale: 200 };
+    const second = { ...first, id: 'second', frame: 15, scale: 100 };
+    const fast = { id: 'fast', type: 'retime', mode: 'slowdown', frame: 0, durationFrames: 30, durationMs: 1000, speed: 200 };
+    const source = { poolId: 'pool', id: 'clip' };
+    const data = { source, events: [first, second], markers: [] };
+    const changes = (expected, event) => ({ kind: 'events', changes: [{ expected, event }] });
+    await assert.rejects(validator.edit(data, { ...data, events: [...data.events, fast] }, changes(null, fast)),
+        { code: 'zoom-overlap' });
+    const adjacent = { ...second, frame: 21 };
+    const retimed = { ...data, events: [first, adjacent, fast] };
+    await validator.edit(data, retimed, changes(second, adjacent));
+    const overlapping = { ...adjacent, frame: 18 };
+    await assert.rejects(validator.edit(retimed, { ...retimed, events: [first, overlapping, fast] }, changes(adjacent, overlapping)),
+        { code: 'zoom-overlap' });
 });
 
 test('trim validation permits exact retimed boundaries and rejects cutting or editing through an event', async () => {

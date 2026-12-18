@@ -137,6 +137,22 @@ export function editOutputZoom(clock, events, event, time, edge) {
     return { ...picture.fromOutput(start), durationFrames: length };
 }
 
+export function firstFrame(first, last, matches) {
+    let high = last + 1;
+    while (first < high) {
+        const middle = Math.floor((first + high) / 2);
+        if (matches(middle)) high = middle;
+        else first = middle + 1;
+    }
+    return first;
+}
+
+export function nearestFrameBetween(first, last, time, at) {
+    const near = firstFrame(first, last, (frame) => at(frame) >= time);
+    if (near > last) return last;
+    return near > first && Math.abs(at(near - 1) - time) < Math.abs(at(near) - time) ? near - 1 : near;
+}
+
 export function framesForDuration(clock, start, seconds, maxDuration) {
     let low = start + 1;
     let high = start + maxDuration;
