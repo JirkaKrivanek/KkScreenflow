@@ -38,18 +38,50 @@ async function append(pool, media, track, start, rateType, bounds) {
     return check(item);
 }
 
-async function addSegment(pool, clip, segment, start, track, mediaType) {
-    const item = await append(pool, clip, track, start + segment.start, mediaType, segment);
-    if (segment.speed !== 100) {
-        check(await item.SetSpeed?.({ Percentage: segment.speed, PitchCorrection: true, RippleTimeline: false }), 'timeline-retime-failed');
+async function setSegmentSpeed(item, speed) {
+    try {
+        return await item.SetSpeed?.({ Percentage: speed, PitchCorrection: true, RippleTimeline: false });
+    } catch (error) {
+        console.warn('Resolve could not apply clip speed:', error.message);
+        return false;
     }
-    const end = start + segment.end;
+}
+
+async function setSegmentEnd(item, end) {
     if (Number(await item.GetEnd()) !== end) {
         // Resolve may keep a freeze at the clip's original length or round a speed boundary differently.
         check(await item.SetEnd?.(end, false, false), 'timeline-retime-failed');
         check(Number(await item.GetEnd()) === end, 'timeline-retime-failed');
     }
-    check(Number(await item.GetStart()) === start + segment.start, 'timeline-position-failed');
+}
+
+async function placeFreeze(timeline, item, start, end) {
+    const scratch = Math.max(Number(await timeline.GetEndFrame()), end) + 1;
+    check(Number.isSafeInteger(scratch), 'timeline-retime-failed');
+    // Resolve can refuse a freeze at specific record frames. Apply it in empty space, then move it intact.
+    for (let frame = scratch; frame < scratch + 3; frame += 1) {
+        check(await item.SetPosition?.({ startFrame: frame }, false, false), 'timeline-retime-failed');
+        check(Number(await item.GetStart()) === frame, 'timeline-retime-failed');
+        if (!await setSegmentSpeed(item, 0)) continue;
+        await setSegmentEnd(item, frame + end - start);
+        check(await item.SetPosition({ startFrame: start }, false, false), 'timeline-retime-failed');
+        check(Number(await item.GetEnd()) === end, 'timeline-retime-failed');
+        return;
+    }
+    throw new ResolveError('timeline-retime-failed');
+}
+
+async function addSegment(pool, timeline, clip, segment, start, track, mediaType) {
+    const first = start + segment.start;
+    const end = start + segment.end;
+    const item = await append(pool, clip, track, first, mediaType, segment);
+    if (segment.speed === 100 || await setSegmentSpeed(item, segment.speed)) {
+        await setSegmentEnd(item, end);
+    } else {
+        check(segment.speed === 0, 'timeline-retime-failed');
+        await placeFreeze(timeline, item, first, end);
+    }
+    check(Number(await item.GetStart()) === first, 'timeline-position-failed');
     return item;
 }
 
@@ -105,10 +137,10 @@ async function writeTimeline({ project, pool, clip, properties }, timeline, plan
         if (segment.start >= plan.duration || (!plan.video && !sourceHasAudio)) break;
         await checkCurrent(timeline);
         if (plan.video) {
-            const item = await addSegment(pool, clip, segment, start, videoTrack, 1);
+            const item = await addSegment(pool, timeline, clip, segment, start, videoTrack, 1);
             await applyEffects(item, plan, segment, raster, viewport);
         }
-        if (sourceHasAudio && segment.speed) await addSegment(pool, clip, segment, start, 1, 2);
+        if (sourceHasAudio && segment.speed) await addSegment(pool, timeline, clip, segment, start, 1, 2);
     }
     if (plan.video && outro) {
         await checkCurrent(timeline);

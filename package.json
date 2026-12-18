@@ -1,6 +1,6 @@
 {
   "name": "kk-screenflow-development",
-  "version": "0.43.3",
+  "version": "0.43.4",
   "private": true,
   "engines": {
     "node": ">=20"

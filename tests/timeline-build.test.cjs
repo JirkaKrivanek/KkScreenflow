@@ -33,6 +33,7 @@ function fakeResolve() {
     const destinations = new Map();
     let selected;
     let fail = false;
+    let rejectedFreezePosition;
     let forceTimelineInRoot = false;
     let importCount = 0;
     function makeMedia(id, properties, seconds) {
@@ -136,7 +137,18 @@ function fakeResolve() {
             const row = { ...info, end: info.recordFrame + length,
                 GetStart: async () => row.recordFrame, GetEnd: async () => row.end,
                 GetMediaPoolItem: async () => info.mediaPoolItem,
-                SetSpeed: async ({ Percentage }) => { row.speed = Percentage; return true; },
+                SetSpeed: async ({ Percentage }) => {
+                    if (Percentage === 0 && row.recordFrame === rejectedFreezePosition) {
+                        throw new Error('Resolve refused a freeze at this position');
+                    }
+                    row.speed = Percentage;
+                    return true;
+                },
+                SetPosition: async ({ startFrame }) => {
+                    row.end += startFrame - row.recordFrame;
+                    row.recordFrame = startFrame;
+                    return true;
+                },
                 SetEnd: async (end) => { row.end = end; return true; },
                 SetProperty: async (key, value) => { row[key] = value; return true; },
                 SetProperties: async (properties) => { Object.assign(row, properties); return true; },
@@ -160,6 +172,7 @@ function fakeResolve() {
         timelines, media, deletedMedia, createTimeline, pool, root, destination, get importCount() { return importCount; },
         addMedia: (id, properties, durationFrames) => media.push({ ...makeMedia(id, properties), durationFrames }),
         fail: () => { fail = true; },
+        refuseFreezeAt: (frame) => { rejectedFreezePosition = frame; },
         disregardTimelineDestination: () => { forceTimelineInRoot = true; },
         resolve: { GetProjectManager: async () => ({ GetCurrentProject: async () => project }) },
     };
@@ -253,6 +266,22 @@ test('a saved frame covers every video segment including an explicit freeze with
         }
         assert.ok(timeline.items.filter(item => item.mediaType === 2).every(item => !item.fusion));
     }
+});
+
+test('a freeze refused at its record frame is created off the edit and moved back intact', async (t) => {
+    const { mock, build, commit } = await setup(t);
+    const freeze = { id: randomUUID(), type: 'freeze', frame: 30, durationMs: 200 };
+    await commit('events', { changes: [{ id: freeze.id, expected: null, event: freeze }] });
+    mock.refuseFreezeAt(108030);
+
+    await build('multitrack');
+    const timeline = mock.timelines[0];
+    const items = await timeline.GetItemListInTrack('video', 1);
+    assert.deepEqual(items.map(({ recordFrame, end }) => [recordFrame, end]),
+        [[108000, 108030], [108030, 108036], [108036, 108126]]);
+    assert.equal(items[1].speed, 0);
+    assert.equal(items[1].startFrame, 30);
+    assert.equal(await timeline.GetEndFrame(), 108126);
 });
 
 test('replacement only removes owned approved timelines and retires only their unreferenced WAVs', async (t) => {
