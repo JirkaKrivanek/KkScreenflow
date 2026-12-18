@@ -20,7 +20,7 @@ Kk Screenflow helps you create multilingual video tutorials from a screen record
 
 Kk Screenflow is a **DaVinci Resolve Studio** plugin for turning screen recordings into video tutorials. Use it to time click highlights, zooms, and voiceovers, then build editable Resolve timelines in multiple languages from the same recording.
 
-**Version 0.43.2** · [Download as ZIP](https://github.com/JirkaKrivanek/KkScreenflow/archive/refs/heads/main.zip) · [Detailed specification (Czech)](specification.md)
+**Version 0.43.3** · [Download as ZIP](https://github.com/JirkaKrivanek/KkScreenflow/archive/refs/heads/main.zip) · [Detailed specification (Czech)](specification.md)
 
 Use the three controls next to the timeline magnet to trim everything before the playhead, reset both boundaries, or trim everything from the playhead onward. The visible timeline starts at zero. Cuts can land at event boundaries or in gaps between events, including gaps around recorded voiceovers. The source recording, hidden events, and markers remain in the project version, and each cut or reset supports Undo and Redo. Resolve timelines use the visible range in every output mode. Screenflow saves generated voiceovers at their full length. A voiceover that crosses either timeline boundary appears red and is clipped visually. Resolve timeline creation is disabled until every visible voiceover fits. Drag the red voiceover into the visible range, adjust or reset the trim, or shorten and regenerate the script. If the voiceover is longer than the entire source, shorten it or use a longer source.
 
@@ -77,7 +77,7 @@ Duration events in the same track can share a row whenever their time ranges do 
 
 The editor restores each project’s timeline zoom and scroll position when you reopen it on the same computer. It also restores the playhead for the same source clip.
 
-The editor defaults are **Z** for Undo, **Shift+Z** for Redo, and **I**, **O**, and **F** to zoom in, zoom out, and fit the source timeline. **Shift+S** toggles snapping. Hold **S** to temporarily invert snapping while dragging. Use **⌘+←/→** on macOS or **Ctrl+←/→** on Windows to select the previous or next event of the same type.
+The editor defaults are **Z** for Undo, **Shift+Z** for Redo, and **I**, **O**, and **F** to zoom in, zoom out, and fit the source timeline. **Shift+S** toggles snapping. Hold **S** to temporarily invert snapping while dragging. With snapping enabled, event boundaries and timeline markers can snap to the playhead. The playhead itself still snaps to markers and event boundaries when dragged. Use **⌘+←/→** on macOS or **Ctrl+←/→** on Windows to select the previous or next event of the same type.
 
 Open the **Output** tab to match the source video or choose 480p, 720p, 1080p, or 4K UHD in landscape, portrait, or square. Square output uses the preset's shorter side for both dimensions.
 

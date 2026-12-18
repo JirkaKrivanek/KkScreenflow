@@ -23,6 +23,15 @@ export function sourceSnapPoints(clock, markers, events, voiceoverDurations) {
     return points.sort((left, right) => left.time - right.time);
 }
 
+export function snapPointsWithPlayhead(points, clock, playhead) {
+    if (!playhead || playhead.frame < 0 || playhead.frame >= clock.count) return points;
+    const time = clock.position(playhead.frame, playhead.retimeOffset);
+    if (!Number.isFinite(time) || time < 0 || time >= clock.duration) return points;
+    const point = { time, playhead: true };
+    const index = points.findIndex((other) => other.time > time);
+    return index < 0 ? [...points, point] : [...points.slice(0, index), point, ...points.slice(index)];
+}
+
 export function nearestBoundary(clock, time) {
     const frame = clock.nearestFrame(time);
     return Math.abs(clock.boundary(clock.count) - time) < Math.abs(clock.position(frame) - time) ? clock.count : frame;
@@ -32,9 +41,10 @@ export function pickSnap(points, anchors, pixelsPerSecond, previous, itemId, res
     if (!(pixelsPerSecond > 0)) return null;
     if (previous) {
         const anchor = anchors.find(({ edge }) => edge === previous.edge);
-        if (anchor && Math.abs(anchor.time - previous.time) * pixelsPerSecond <= releasePixels) {
-            const value = resolve(anchor.edge, previous.time);
-            if (value) return { ...previous, value };
+        const point = previous.point.playhead ? points.find((entry) => entry.playhead) : previous.point;
+        if (anchor && point && Math.abs(anchor.time - point.time) * pixelsPerSecond <= releasePixels) {
+            const value = resolve(anchor.edge, point.time, point);
+            if (value) return { ...previous, time: point.time, point, value };
         }
     }
     let best = null;
@@ -44,10 +54,10 @@ export function pickSnap(points, anchors, pixelsPerSecond, previous, itemId, res
             const delta = point.time - anchor.time;
             if (delta > bestDistance) break;
             if (Math.abs(delta) > bestDistance || (itemId && point.itemId === itemId)) continue;
-            const value = resolve(anchor.edge, point.time);
+            const value = resolve(anchor.edge, point.time, point);
             if (!value) continue;
             bestDistance = Math.abs(delta);
-            best = { time: point.time, edge: anchor.edge, value };
+            best = { time: point.time, edge: anchor.edge, point, value };
         }
     }
     return best;

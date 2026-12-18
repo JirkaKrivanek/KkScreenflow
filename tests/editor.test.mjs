@@ -24,7 +24,7 @@ import { retainedBins, visibleRows, scrollAnchors } from '../ui/project-editor/m
 import { shortcutAction, shortcutLabel } from '../ui/shortcuts.mjs';
 import { eventDurationLabel, eventJumpAnchor, eventLanes, eventTracks, fitPicture, longestVoiceovers, markerBox, rasterSize, videoPoint } from '../ui/project-editor/event-layout.mjs';
 import { voiceoverCues } from '../ui/project-editor/preview-audio.mjs';
-import { nearestBoundary, pickSnap, sourceSnapPoints } from '../ui/project-editor/timeline-snapping.mjs';
+import { nearestBoundary, pickSnap, sourceSnapPoints, snapPointsWithPlayhead } from '../ui/project-editor/timeline-snapping.mjs';
 
 test('allows an approved source change, keeps existing events, and rejects stale edits', async (t) => {
     const parent = await mkdtemp(path.join(tmpdir(), 'screenflow-editor-'));
@@ -448,6 +448,28 @@ test('timeline snap points cover event boundaries, reject self targets and stay 
     assert.equal(acquire.time, 2);
     assert.equal(pickSnap(points, [{ edge: 'end', time: 2.1 }], 100, acquire, 'zoom', resolve).time, 2);
     assert.equal(pickSnap(points, [{ edge: 'end', time: 2.14 }], 100, acquire, 'zoom', resolve), null);
+});
+
+test('the playhead supplies a separate snap point and follows retimed output offsets', () => {
+    const source = sourceClock({ fps: 25, frames: 125 }, null, 5);
+    const hold = { id: 'hold', type: 'freeze', frame: 25, durationMs: 2000 };
+    const clock = outputClock(source, [hold], 25);
+    const points = sourceSnapPoints(clock, [], [hold], new Map());
+    const frame = 25;
+    const playhead = { frame, retimeOffset: 20 };
+    const targets = snapPointsWithPlayhead(points, clock, playhead);
+    assert.deepEqual(targets.map(({ time }) => time), [1, 1.8, 3]);
+    const resolve = (_edge, target) => clock.nearestAnchor(target);
+    const snap = pickSnap(targets, [{ edge: 'end', time: 1.84 }], 100, null, 'hold', resolve);
+    assert.equal(snap.edge, 'end');
+    assert.equal(snap.time, 1.8);
+    assert.deepEqual(snap.value, playhead);
+
+    const moved = snapPointsWithPlayhead(points, clock, { frame, retimeOffset: 26 });
+    assert.equal(pickSnap(moved, [{ edge: 'end', time: 2 }], 100, snap, 'hold', resolve).time, 2.04);
+    assert.equal(pickSnap(points, [{ edge: 'end', time: 1.84 }], 100, snap, 'hold', resolve), null);
+    assert.equal(snapPointsWithPlayhead(points, clock, null), points);
+    assert.deepEqual(points.map(({ time }) => time), [1, 3]);
 });
 
 test('version markers persist in frame order and participate in undo and redo', async (t) => {

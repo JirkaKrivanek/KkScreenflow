@@ -14,7 +14,7 @@
     import { createRetimePlacement, placeRetime, trimRetime } from './retime-placement.mjs';
     import EventIcon from './EventIcon.svelte';
     import ActionIcon from '../components/ActionIcon.svelte';
-    import { nearestBoundary, pickSnap, sourceSnapPoints } from './timeline-snapping.mjs';
+    import { nearestBoundary, pickSnap, sourceSnapPoints, snapPointsWithPlayhead } from './timeline-snapping.mjs';
 
     const { shiftedFrame, hasSourceRange, sourceRangeLimits, canOffsetEvent } = projectEvents;
     const { isZoom } = zoomEvents;
@@ -241,7 +241,10 @@
 
     function snap(anchors, resolve, points = snapPoints) {
         const active = snapping !== Boolean(heldSnapKey);
-        gesture.snap = active ? pickSnap(points, anchors, timelineWidth / clock.duration, gesture.snap, gesture.item?.id, resolve) : null;
+        // Keep the committed playhead as the target while a drag previews a different playhead position.
+        const playhead = gesture.item ? { frame, retimeOffset } : null;
+        gesture.snap = active ? pickSnap(snapPointsWithPlayhead(points, clock, playhead), anchors, timelineWidth / clock.duration,
+            gesture.snap, gesture.item?.id, resolve) : null;
         snapGuide = gesture.snap?.time ?? null;
         return gesture.snap?.value;
     }
@@ -267,11 +270,18 @@
         } else if (voiceDuration) {
             anchors.push({ edge: 'end', time: time + voiceDuration });
         }
-        return snap(anchors, (edge, target) => {
+        return snap(anchors, (edge, target, point) => {
             const anchor = clock.nearestAnchor(edge === 'start' || durationFrames ? target : target - voiceDuration);
             const frame = edge === 'end' && durationFrames ? nearestBoundary(clock, target) - durationFrames : anchor.frame;
-            if (edge === 'end' && voiceDuration && target < voiceDuration) return null;
-            if (moveTarget(frame) === frame) return { frame, retimeOffset: !gesture.marker && canOffsetEvent(event) ? anchor.retimeOffset : 0 };
+            if (moveTarget(frame) !== frame || (edge === 'end' && voiceDuration && target < voiceDuration)) return null;
+            const offset = !gesture.marker && canOffsetEvent(event) ? anchor.retimeOffset : 0;
+            if (point.playhead) {
+                const start = clock.position(frame, offset);
+                const boundary = edge === 'start' ? start : durationFrames ? clock.boundary(frame + durationFrames) : start + voiceDuration;
+                const tolerance = edge === 'end' && voiceDuration ? .51 / clock.fps : 1e-8;
+                if (Math.abs(boundary - target) > tolerance) return null;
+            }
+            return { frame, retimeOffset: offset };
         });
     }
 
