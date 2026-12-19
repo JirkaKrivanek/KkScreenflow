@@ -77,7 +77,7 @@ Drag any selected event to move the group. The move preserves the spacing in dis
 
 Dragging an event keeps the playhead at its current timeline position. Hold **E** while dragging to move the playhead with the event at the same time offset from its start. The playhead stops at the first or last available frame if the offset would take it past the timeline. Release **E** during the drag to leave the playhead at its current position.
 
-From top to bottom, the source timeline shows zooms, the recording, voiceovers, and clicks. Zoom and voiceover blocks show a magnifier and microphone respectively. Click markers are diamonds with a pointer icon and stack into additional rows when they are too close together at the current zoom.
+From top to bottom, the source timeline shows clicks, zooms, the recording, and voiceovers. Zoom and voiceover blocks show a magnifier and microphone respectively. Click markers are diamonds with a pointer icon and stack into additional rows when they are too close together at the current zoom.
 
 Duration events in the same track can share a row whenever their time ranges do not overlap, including when a small gap separates them. Drag an event's start or end handle to trim that event. When two events touch, grab the handle just inside the event you want to trim. The timeline updates the rows after you release the handle.
 

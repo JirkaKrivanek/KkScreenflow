@@ -71,10 +71,10 @@
         ? events.map((event) => event.id === draftRetime.id ? { ...event, ...draftRetime.retimeEdit } : event) : events);
     const tracks = $derived(eventTracks(layoutEvents.filter((event) => !isRetime(event)), layoutClock, timelineWidth, voiceoverDurations));
     const orderedTracks = $derived([
+        tracks.find((group) => group.track === 'clicks'),
         tracks.find((group) => group.track === 'zooms'),
         { track: 'recording' },
         tracks.find((group) => group.track === 'voiceovers'),
-        tracks.find((group) => group.track === 'clicks'),
     ].filter(Boolean));
     const retimes = $derived(layoutClock?.picture ? layoutEvents.filter((event) => layoutClock.picture.ranges.has(event.id)) : []);
     let positionPreview = $derived(groupDraft ? null : dragPreview ?? keyboardPreview);
