@@ -18,7 +18,7 @@ export function neighboringEvents(events, selected) {
 
 export function markerBox(position, span, trackWidth, type, compactStart = false, compactEnd = false) {
     const start = position * trackWidth;
-    if (type === 'voiceover' && span > 0) return { left: start, width: span };
+    if ((type === 'zoom' || type === 'voiceover') && span > 0) return { left: start, width: span };
     const padding = 7;
     const minWidth = type === 'click' ? 18 : ['slowdown', 'freeze'].includes(type) && span > 0 ? 0 : 42;
     const width = Math.min(trackWidth, Math.max(minWidth, span + padding * 2));
@@ -78,11 +78,7 @@ export function eventDurationLabel(event, clock, fps, voiceoverDuration) {
     return formatFrameDuration(duration, fps);
 }
 
-export function voiceoverSpan(duration, position, clock, width) {
-    return Math.max(0, Math.min(duration / clock.duration, 1 - position) * width);
-}
-
-function eventEndTime(event, clock, start, voiceoverDuration) {
+export function eventEndTime(event, clock, start, voiceoverDuration) {
     if (event.type === 'voiceover' && voiceoverDuration > 0) {
         return Math.min(clock.duration, voiceoverEndTime(clock, event, start, voiceoverDuration));
     }

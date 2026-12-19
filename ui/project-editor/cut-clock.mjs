@@ -9,7 +9,7 @@ export function expandCut(playback, source, cut) {
     const length = source.boundary(sourceEnd) - sourceStart;
     const seam = playback.eventPosition(cut);
     const end = seam + length;
-    const displayTime = (time) => time <= seam ? time : time + length;
+    const displayTime = (time, edge) => time < seam || (time === seam && edge !== 'start') ? time : time + length;
     const outputTime = (time) => time <= seam ? time : Math.max(seam, time - length);
     const position = (frame, offset) => {
         if (frame < cut.frame) return playback.position(frame, offset);

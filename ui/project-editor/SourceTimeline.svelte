@@ -3,7 +3,7 @@
     import EditorPanel from './EditorPanel.svelte';
     import SourceThumbnails from './SourceThumbnails.svelte';
     import { draggedPlayheadAnchor, formatFrameDuration, formatFrameTime, rulerTicks, trimSourceRange, voiceoverEndTime } from './source-time.mjs';
-    import { eventTracks, eventLabel, eventAppearance, markerBox, voiceoverSpan } from './event-layout.mjs';
+    import { eventTracks, eventLabel, eventAppearance, eventEndTime, markerBox } from './event-layout.mjs';
     import { shortcutTitle, shortcutAria } from '../shortcuts.mjs';
     import projectEvents from '../../src/project-event.cjs';
     import projectMarkers from '../../src/project-markers.cjs';
@@ -405,13 +405,7 @@
     function updateZoom(time) {
         const { item, edge, shift } = gesture;
         if (!gesture.zoomAxis) {
-            const playback = clock.playback ?? clock;
-            const axis = zoomPlacementAxis(playback, allEvents);
-            if (axis && clock.displayTime) {
-                const at = axis.at;
-                axis.at = (index) => clock.displayTime(at(index));
-            }
-            gesture.zoomAxis = axis;
+            gesture.zoomAxis = zoomPlacementAxis(clock, allEvents);
             if (!gesture.zoomAxis) return;
             gesture.gaps = zoomMoveGaps(gesture.zoomAxis, item);
         }
@@ -429,7 +423,9 @@
             : placeZoom(axis, gesture.gaps, item, target, 'start', gesture.gap, 3 * clock.duration / timelineWidth);
         if (!placement) return;
         gesture.gap = placement.gap;
-        const anchors = edge ? [{ edge, time }] : [{ edge: 'start', time }, { edge: 'end', time: time + end - start }];
+        const proposed = { ...item, ...placement.edit };
+        const proposedSpan = clock.eventEnd(proposed) - clock.eventPosition(proposed);
+        const anchors = edge ? [{ edge, time }] : [{ edge: 'start', time }, { edge: 'end', time: time + proposedSpan }];
         const snapped = snap(anchors, (side, point) => {
             const result = edge ? trimZoom(axis, item, side, point) : placeZoom(axis, [placement.gap], item, point, side);
             return result && Math.abs(result.boundary - point) <= .51 / clock.fps ? result.edit : null;
@@ -438,10 +434,10 @@
         if (dragPreview?.frame !== edit.frame || dragPreview?.retimeOffset !== edit.retimeOffset
             || dragPreview?.durationFrames !== edit.durationFrames) previewItem(edit);
         if (edge) {
-            const proposed = { ...item, ...edit };
+            const edited = { ...item, ...edit };
             durationFeedback = {
                 left: Math.max(4, Math.min(window.innerWidth - 104, gesture.x + 12)), top: Math.max(4, gesture.y - 32),
-                seconds: clock.eventEnd(proposed) - clock.eventPosition(proposed),
+                seconds: clock.eventEnd(edited) - clock.eventPosition(edited),
             };
         }
     }
@@ -906,18 +902,15 @@
                             {#each group.markers as marker (marker.event.id)}
                                 {@const moving = positionPreview?.id === marker.event.id}
                                 {@const picked = positionPreview && !groupDraft ? moving : selectedIds.has(marker.event.id)}
-                                {@const durationDraft = moving ? dragPreview?.durationFrames : undefined}
-                                {@const markerPosition = moving && !draftRetime ? itemPosition : marker.position}
                                 {@const appearance = eventAppearance(marker.event)}
+                                {@const durationBlock = appearance === 'zoom' || appearance === 'voiceover'}
                                 {@const voiceDuration = marker.voiceoverDuration}
-                                {@const markerStart = markerPosition * clock.duration}
-                                {@const span = voiceDuration && moving
-                                    ? voiceoverSpan(voiceoverEndTime(clock, { ...marker.event, ...positionPreview }, markerStart, voiceDuration) - markerStart,
-                                        markerPosition, clock, timelineWidth)
-                                    : durationDraft === undefined ? marker.span
-                                        : moving && marker.event.type === 'zoom' && clock.retimed
-                                            ? voiceoverSpan(durationDraft / clock.fps, markerPosition, clock, timelineWidth)
-                                            : (clock.boundary(positionPreview.frame + durationDraft) / clock.duration - markerPosition) * timelineWidth}
+                                {@const previewEvent = moving && !draftRetime ? { ...marker.event, ...positionPreview } : null}
+                                {@const previewStart = previewEvent && durationBlock ? clock.eventPosition(previewEvent) : null}
+                                {@const markerPosition = previewStart !== null ? previewStart / clock.duration
+                                    : previewEvent ? itemPosition : marker.position}
+                                {@const span = previewStart === null ? marker.span : Math.max(0,
+                                    (eventEndTime(previewEvent, clock, previewStart, voiceDuration) / clock.duration - markerPosition) * timelineWidth)}
                                 {@const box = markerBox(markerPosition, span, timelineWidth, appearance, marker.compactStart, marker.compactEnd)}
                                 {@const warning = warnings.get(marker.event.id)}
                                 {@const invalid = Boolean(warning)}
@@ -925,8 +918,8 @@
                                 {@const label = `${eventLabel(marker.event, text)} · ${text.eventFrame((moving ? positionPreview.frame : marker.event.frame) + 1)}${details}${warning ? ` · ${warning}` : ''}`}
                                 <button type="button" class="event-marker" data-timeline-event={marker.event.id}
                                     data-type={appearance} class:chosen={picked} class:invalid
-                                    style:left={appearance === 'voiceover' ? `${box.left / timelineWidth * 100}%` : `${box.left}px`}
-                                    style:width={appearance === 'voiceover' ? `${box.width / timelineWidth * 100}%` : `${box.width}px`}
+                                    style:left={durationBlock ? `${box.left / timelineWidth * 100}%` : `${box.left}px`}
+                                    style:width={durationBlock ? `${box.width / timelineWidth * 100}%` : `${box.width}px`}
                                     style:top={`${marker.lane * eventLaneHeight + 2}px`} title={label} aria-label={label}
                                     aria-pressed={picked}
                                     onpointerdown={(event) => startItem(event, marker.event, marker.position)}
@@ -1091,7 +1084,7 @@
     .recording-track { position: relative; overflow: hidden; height: var(--recording-height); }
     .has-clip { border-color: var(--accent-text); background-color: var(--selection); }
     .marker-track { display: block; position: relative; overflow: hidden; }
-    .marker-track[data-track='voiceovers'] {
+    .marker-track:is([data-track='zooms'], [data-track='voiceovers']) {
         border-inline: 0;
         box-shadow: inset 1px 0 var(--border), inset -1px 0 var(--border);
     }

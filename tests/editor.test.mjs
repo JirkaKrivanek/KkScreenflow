@@ -119,13 +119,17 @@ test('duration markers share a lane across joins and small gaps and stack when t
         [0, false, true], [1, false, false], [0, true, true], [0, true, true], [0, true, false],
     ]);
 
-    const boxes = markers.filter(({ lane }) => lane === 0)
-        .map(({ position, span, event, compactStart, compactEnd }) =>
-            markerBox(position, span, width, event.type, compactStart, compactEnd));
-    assert.equal(boxes[0].left + boxes[0].width, boxes[1].left);
-    assert.equal(boxes[1].width, 1);
-    assert.ok(Math.abs(boxes[1].left + boxes[1].width - boxes[2].left) < 1e-8);
-    assert.ok(Math.abs(boxes[3].left - boxes[2].left - boxes[2].width - 1) < 1e-8);
+    for (const trackWidth of [width, 4000]) {
+        const laidOut = eventLanes(events, clock, trackWidth).markers;
+        const snapPoints = sourceSnapPoints(clock, [], events, new Map());
+        for (const { position, span, event, compactStart, compactEnd } of laidOut) {
+            const box = markerBox(position, span, trackWidth, event.type, compactStart, compactEnd);
+            const [start, end] = snapPoints.filter(({ itemId }) => itemId === event.id)
+                .map(({ time }) => time / clock.duration * trackWidth);
+            assert.ok(Math.abs(box.left - start) < 1e-8);
+            assert.ok(Math.abs(box.left + box.width - end) < 1e-8);
+        }
+    }
 });
 
 test('speed changes one output frame apart share a lane when endpoint padding would collide', () => {
@@ -828,6 +832,34 @@ test('saving a retime or a zoom cannot create overlapping output zooms in the so
 
 const cutEvent = (frame, durationFrames, id = randomUUID()) => ({
     id, type: 'retime', mode: 'cut', frame, durationFrames, durationMs: 1000, speed: 100,
+});
+
+test('zoom move and trim use the visible side of an expanded cut splice', () => {
+    const source = sourceClock({ fps: 10, frames: 40 }, null, 4);
+    const cut = cutEvent(15, 10);
+    const zoom = { id: 'zoom', type: 'zoom', frame: 12, durationFrames: 8 };
+    const playback = outputClock(source, [cut, zoom], 10);
+    const clock = expandCut(playback, source, cut);
+    const axis = zoomPlacementAxis(clock, [cut, zoom]);
+    const gaps = zoomMoveGaps(axis, zoom);
+
+    const move = placeZoom(axis, gaps, zoom, 2.5);
+    assert.equal(move.edit.frame, 25);
+    const moved = { ...zoom, ...move.edit };
+    assert.equal(move.boundary, clock.eventPosition(moved));
+    assert.equal(move.boundary, 2.5);
+
+    const trimStart = trimZoom(axis, zoom, 'start', 2.5);
+    assert.equal(trimStart.edit.frame, 25);
+    assert.equal(trimStart.boundary, clock.eventPosition({ ...zoom, ...trimStart.edit }));
+
+    const trimEnd = trimZoom(axis, zoom, 'end', 1.5);
+    const trimmed = { ...zoom, ...trimEnd.edit };
+    assert.equal(trimEnd.edit.durationFrames, 3);
+    assert.equal(trimEnd.boundary, 1.5);
+    assert.equal(trimEnd.boundary, clock.eventEnd(trimmed));
+    assert.equal(sourceSnapPoints(clock, [], [trimmed], new Map()).at(-1).time, trimEnd.boundary);
+    assert.equal(placeZoom(axis, gaps, { ...zoom, durationFrames: 3 }, 1.5, 'end').boundary, 1.5);
 });
 
 test('a voiceover spanning an expanded cut draws and snaps to the same end', () => {

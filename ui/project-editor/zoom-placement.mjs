@@ -5,13 +5,15 @@ const { isZoom, minZoomScale } = zoomEvents;
 
 export function zoomPlacementAxis(clock, events) {
     if (!clock || clock.retimeError) return null;
-    const output = clock.retimed && clock.picture;
-    const at = output ? (index) => index / clock.fps : clock.boundary;
-    const edit = output ? (index) => clock.picture.fromOutput(index) : (frame) => ({ frame, retimeOffset: 0 });
+    const playback = clock.playback ?? clock;
+    const output = playback.retimed && playback.picture;
+    const at = output ? (index, edge) => clock.displayTime?.(index / playback.fps, edge) ?? index / playback.fps
+        : playback.boundary;
+    const edit = output ? (index) => playback.picture.fromOutput(index) : (frame) => ({ frame, retimeOffset: 0 });
     const first = output ? 0 : firstFrame(0, clock.count, (frame) => at(frame) >= 0);
-    const end = output ? clock.picture.duration : firstFrame(first, clock.count, (frame) => at(frame) > clock.duration + 1e-8) - 1;
+    const end = output ? playback.picture.duration : firstFrame(first, clock.count, (frame) => at(frame) > clock.duration + 1e-8) - 1;
     const ranges = events.filter(isZoom).map((event) => {
-        const start = output ? Math.round(clock.eventPosition(event) * clock.fps) : event.frame;
+        const start = output ? Math.round(playback.eventPosition(event) * playback.fps) : event.frame;
         return { event, start, end: start + event.durationFrames };
     }).sort((a, b) => a.start - b.start);
     return { at, edit, first, end, ranges, output };
@@ -58,7 +60,7 @@ export function zoomMoveGaps(axis, event) {
 
 export function placeZoom(axis, gaps, event, time, edge = 'start', previous, hysteresis = 0) {
     const length = event.durationFrames;
-    const at = edge === 'end' ? (start) => axis.at(start + length) : axis.at;
+    const at = (start) => edge === 'end' ? axis.at(start + length, 'end') : axis.at(start, 'start');
     let best;
     let distance = Infinity;
     for (const gap of gaps) {
@@ -80,9 +82,9 @@ export function trimZoom(axis, event, edge, time) {
     const last = Math.min(axis.end, axis.ranges[index + 1]?.start ?? axis.end);
     if (first >= range.end || range.start >= last) return null;
     const start = edge === 'start'
-        ? nearestFrameBetween(first, range.end - 1, time, axis.at) : range.start;
+        ? nearestFrameBetween(first, range.end - 1, time, (frame) => axis.at(frame, 'start')) : range.start;
     const end = edge === 'end'
-        ? nearestFrameBetween(range.start + 1, last, time, axis.at) : range.end;
-    return { boundary: axis.at(edge === 'start' ? start : end),
+        ? nearestFrameBetween(range.start + 1, last, time, (frame) => axis.at(frame, 'end')) : range.end;
+    return { boundary: axis.at(edge === 'start' ? start : end, edge),
         edit: { ...axis.edit(start), durationFrames: end - start } };
 }
