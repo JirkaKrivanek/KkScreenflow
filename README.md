@@ -20,7 +20,7 @@ Kk Screenflow helps you create multilingual video tutorials from a screen record
 
 Kk Screenflow is a **DaVinci Resolve Studio** plugin for turning screen recordings into video tutorials. Use it to time click highlights, zooms, and voiceovers, then build editable Resolve timelines in multiple languages from the same recording.
 
-**Version 0.45.2** · [Download as ZIP](https://github.com/JirkaKrivanek/KkScreenflow/archive/refs/heads/main.zip) · [Detailed specification (Czech)](specification.md)
+**Version 0.45.3** · [Download as ZIP](https://github.com/JirkaKrivanek/KkScreenflow/archive/refs/heads/main.zip) · [Detailed specification (Czech)](specification.md)
 
 To remove part of a recording, place the playhead at the first unwanted frame, add a **Speed Change**, and choose **Cut** in the inspector. Set the source range duration there or drag either edge of the selected Cut on the recording track. Drag its body to move it. A yellow scissors diamond marks the splice. Selecting it expands the removed range so you can scrub its original frames. Playback and every Resolve output skip the removed picture and original audio without a gap. Cuts can touch and can reach either end of the recording. Keep at least one source frame.
 
@@ -80,6 +80,8 @@ Drag any selected event to move the group. The move preserves the spacing in dis
 Dragging an event keeps the playhead at its current timeline position. Hold **E** while dragging to move the playhead with the event at the same time offset from its start. The playhead stops at the first or last available frame if the offset would take it past the timeline. Release **E** during the drag to leave the playhead at its current position.
 
 From top to bottom, the source timeline shows clicks, zooms, the recording, and voiceovers. Zoom and voiceover blocks show a magnifier and microphone respectively. Click markers are diamonds with a pointer icon and stack into additional rows when they are too close together at the current zoom.
+
+Click markers and collapsed Cuts use larger diamonds and icons for visibility. Nearby Cuts stack within the recording track.
 
 Zoom blocks use their exact start and end as snap points. Both edges stay aligned while moving or resizing a zoom around an expanded Cut.
 

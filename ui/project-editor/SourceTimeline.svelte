@@ -3,7 +3,7 @@
     import EditorPanel from './EditorPanel.svelte';
     import SourceThumbnails from './SourceThumbnails.svelte';
     import { draggedPlayheadAnchor, formatFrameDuration, formatFrameTime, rulerTicks, trimSourceRange, voiceoverEndTime } from './source-time.mjs';
-    import { eventTracks, eventLabel, eventAppearance, eventEndTime, markerBox } from './event-layout.mjs';
+    import { diamondMarkerWidth, eventTracks, eventLabel, eventAppearance, eventEndTime, markerBox } from './event-layout.mjs';
     import { shortcutTitle, shortcutAria } from '../shortcuts.mjs';
     import projectEvents from '../../src/project-event.cjs';
     import projectMarkers from '../../src/project-markers.cjs';
@@ -77,14 +77,27 @@
         tracks.find((group) => group.track === 'voiceovers'),
     ].filter(Boolean));
     const retimes = $derived(layoutClock?.picture ? layoutEvents.filter((event) => layoutClock.picture.ranges.has(event.id)) : []);
-    const collapsedCuts = $derived(retimes.filter((event) => isCut(event) && layoutClock.expandedCutId !== event.id));
-    function cutStack(event, start) {
-        const nearby = (time) => Math.abs(time - start) * timelineWidth / clock.duration < 20;
+    const cutRowHeight = 26;
+    const cutLayout = $derived.by(() => {
+        const stacks = new Map();
+        if (!clock || !timelineWidth) return { stacks, height: recordingTrackHeight };
+        const toPixels = (time) => time / clock.duration * timelineWidth;
+        const halfWidth = diamondMarkerWidth / 2;
+        const markerCenter = (time) => Math.max(halfWidth, Math.min(timelineWidth - halfWidth, toPixels(time)));
         const expanded = retimes.find(({ id }) => id === layoutClock.expandedCutId);
-        const raised = expanded && (nearby(layoutClock.eventPosition(expanded)) || nearby(layoutClock.eventEnd(expanded)));
-        return Number(Boolean(raised)) + collapsedCuts.filter((cut) => cut.frame < event.frame
-            && nearby(layoutClock.eventPosition(cut))).length;
-    }
+        const expandedEdges = expanded ? [layoutClock.eventPosition(expanded), layoutClock.eventEnd(expanded)].map(toPixels) : [];
+        const collapsed = retimes.filter((event) => isCut(event) && event !== expanded)
+            .map((event) => ({ event, center: markerCenter(layoutClock.eventPosition(event)) }))
+            .sort((left, right) => left.center - right.center || left.event.frame - right.event.frame);
+        const laneCenters = [];
+        for (const { event, center } of collapsed) {
+            let lane = expandedEdges.some((edge) => Math.abs(edge - center) < diamondMarkerWidth) ? 1 : 0;
+            while (center - (laneCenters[lane] ?? -Infinity) < diamondMarkerWidth) lane += 1;
+            laneCenters[lane] = center;
+            stacks.set(event.id, lane);
+        }
+        return { stacks, height: Math.max(recordingTrackHeight, laneCenters.length * cutRowHeight + 2) };
+    });
     let positionPreview = $derived(groupDraft ? null : dragPreview ?? keyboardPreview);
     let itemPosition = $derived(clock && positionPreview ? clock.position(positionPreview.frame, positionPreview.retimeOffset) / clock.duration : 0);
     let headPreview = $derived(dragHead ?? keyboardPreview);
@@ -800,7 +813,8 @@
             if (!gesture) deselectFromBackground(event);
             void stop(event, true);
         }} onpointercancel={stop} onlostpointercapture={stop}>
-        <div class="timeline" style:--recording-height={`${recordingTrackHeight}px`} style:--event-height={`${eventLaneHeight}px`}
+        <div class="timeline" style:--recording-height={`${cutLayout.height}px`} style:--event-height={`${eventLaneHeight}px`}
+            style:--diamond-marker-width={`${diamondMarkerWidth}px`} style:--cut-row-height={`${cutRowHeight}px`}
             style:--track-gap={`${trackGap}px`} style:width={width ? `${timelineWidth + gutter}px` : '100%'}>
             <div class="time-strip">
                 <span class="time-label">{timeLabel}</span>
@@ -864,7 +878,7 @@
                         <div class="track recording-track" class:has-clip={clip}>
                             {#if media && clock && display}
                                 <SourceThumbnails url={media.url} {clock} pixels={timelineWidth} {scrollLeft} {width}
-                                    rowHeight={recordingTrackHeight} {display} />
+                                    rowHeight={cutLayout.height} {display} />
                             {/if}
                             {#each retimes as event (event.id)}
                                 {@const start = layoutClock.eventPosition(event)}
@@ -872,19 +886,19 @@
                                 {@const appearance = eventAppearance(event)}
                                 {@const picked = positionPreview ? positionPreview.id === event.id : selectedIds.has(event.id)}
                                 {@const collapsed = isCut(event) && layoutClock.expandedCutId !== event.id}
-                                {@const stack = collapsed ? cutStack(event, start) : 0}
+                                {@const stack = collapsed ? cutLayout.stacks.get(event.id) ?? 0 : 0}
                                 {@const label = `${text.eventTypes[appearance]} · ${isSpeedChange(event) ? `${event.speed}% · ` : ''}${text.eventFrame(event.frame + 1)}${length > 0 ? ` · ${text.durationValue(length)}` : ''}`}
                                 <button type="button" class="event-marker retime-region" data-type={appearance} class:cut-diamond={collapsed}
                                     data-timeline-event={event.id} class:chosen={picked} aria-pressed={picked}
-                                    style:left={collapsed ? `clamp(0px, ${start / clock.duration * 100}% - 10px, 100% - 20px)` : `${start / clock.duration * 100}%`}
-                                    style:width={collapsed ? '20px' : `${length / clock.duration * 100}%`}
+                                    style:left={collapsed ? `clamp(0px, ${start / clock.duration * 100}% - var(--diamond-marker-width) / 2, 100% - var(--diamond-marker-width))` : `${start / clock.duration * 100}%`}
+                                    style:width={collapsed ? 'var(--diamond-marker-width)' : `${length / clock.duration * 100}%`}
                                     style:--cut-stack={stack}
                                     title={label} aria-label={label}
                                     onpointerdown={(pointer) => startItem(pointer, event, start / clock.duration)}
                                     onclick={(pointer) => { if (pointer.detail === 0) onSelect(event); }}>
                                     {#if collapsed}<span class="click-diamond" aria-hidden="true"></span>{/if}
                                     <span class="retime-badge" aria-hidden="true">
-                                        <EventIcon type={appearance} size={collapsed ? 11 : 14} />
+                                        <EventIcon type={appearance} size={14} />
                                         {#if isSpeedChange(event)}<span class="retime-percentage">{event.speed}%</span>{/if}
                                     </span>
                                     {#if !collapsed && !(picked && selectedIds.size > 1)}
@@ -926,7 +940,7 @@
                                     onclick={(event) => { if (event.detail === 0) onSelect(marker.event); }}>
                                     {#if appearance === 'click'}<span class="click-diamond"></span>{/if}
                                     <span class="marker-icon"><EventIcon type={appearance === 'click' ? 'pointer' : appearance}
-                                        size={appearance === 'click' ? 12 : 16} /></span>
+                                        size={appearance === 'click' ? 14 : 16} /></span>
                                     {#if invalid}<span class="voice-alert" aria-hidden="true">!</span>{/if}
                                     {#if !(picked && selectedIds.size > 1) && hasSourceRange(marker.event)}
                                         <span class="duration-handle" data-edge="start" aria-hidden="true" title={text.resizeStart}></span>
@@ -1112,9 +1126,10 @@
     .marker-icon, .retime-badge { color: var(--canvas); pointer-events: none; }
     .marker-icon { display: grid; place-items: center; max-width: 100%; overflow: hidden; }
     .event-marker.invalid[data-type='voiceover'] .marker-icon { transform: translateX(-15px); }
-    .event-marker[data-type='click'] { background: transparent; box-shadow: none; }
+    .event-marker[data-type='click'] { height: 24px; background: transparent; box-shadow: none; }
+    .marker-track .event-marker[data-type='click'] { margin-top: calc((var(--event-height) - 24px) / 2); }
     .click-diamond {
-        position: absolute; width: 12px; height: 12px; transform: rotate(45deg);
+        position: absolute; width: 16px; height: 16px; transform: rotate(45deg);
         border: 1px solid currentColor; background: color-mix(in srgb, currentColor 70%, transparent);
         pointer-events: none;
     }
@@ -1127,7 +1142,7 @@
     }
     .retime-region.chosen { z-index: 2; }
     .retime-region.cut-diamond {
-        overflow: visible; height: 20px; bottom: calc(3px + 17px * var(--cut-stack)); z-index: 3;
+        overflow: visible; height: var(--cut-row-height); bottom: calc(var(--cut-row-height) * var(--cut-stack)); z-index: 3;
         background: transparent; box-shadow: none;
     }
     .cut-diamond .retime-badge { position: relative; }
