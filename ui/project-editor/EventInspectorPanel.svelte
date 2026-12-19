@@ -7,7 +7,7 @@
     let { event, title, duration, removeLabel, previousLabel, nextLabel, neighbors, text, busy, canReveal, platform, shortcuts,
         onNavigate, onReveal, onRemove, children, toolbar, section } = $props();
     let content = $state();
-    const eventId = $derived(event.id);
+    const eventId = $derived(event?.id);
 
     $effect(() => {
         void eventId;
@@ -22,30 +22,34 @@
     {/snippet}
     {#snippet actions()}
         <div class="event-navigation">
-            <button type="button" class="button secondary reveal" disabled={busy || !canReveal} onclick={onReveal}
-                title={shortcutTitle(text.goToFrame, 'revealEvent', platform, shortcuts)} aria-label={text.goToFrame}
-                aria-keyshortcuts={shortcutAria('revealEvent', platform, shortcuts)}><ActionIcon type="eye" /></button>
-            <span class="divider" aria-hidden="true"></span>
+            {#if event}
+                <button type="button" class="button secondary reveal" disabled={busy || !canReveal} onclick={onReveal}
+                    title={shortcutTitle(text.goToFrame, 'revealEvent', platform, shortcuts)} aria-label={text.goToFrame}
+                    aria-keyshortcuts={shortcutAria('revealEvent', platform, shortcuts)}><ActionIcon type="eye" /></button>
+                <span class="divider" aria-hidden="true"></span>
+            {/if}
             <button type="button" class="button secondary remove" disabled={busy} onclick={onRemove}
                 title={shortcutTitle(removeLabel ?? text.removeSelectedEvent, 'removeEvent', platform, shortcuts)}
                 aria-label={removeLabel ?? text.removeSelectedEvent}
                 aria-keyshortcuts={shortcutAria('removeEvent', platform, shortcuts)}><ActionIcon type="trash" /></button>
-            <span class="divider" aria-hidden="true"></span>
-            <button type="button" class="button secondary previous" disabled={busy || !neighbors.previous} onclick={() => onNavigate('previous')}
-                title={shortcutTitle(previousLabel ?? text.previousEvent, 'previousEvent', platform, shortcuts)}
-                aria-label={previousLabel ?? text.previousEvent}
-                aria-keyshortcuts={shortcutAria('previousEvent', platform, shortcuts)}>
-                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19 12H5m7-7-7 7 7 7" /></svg>
-            </button>
-            <button type="button" class="button secondary next" disabled={busy || !neighbors.next} onclick={() => onNavigate('next')}
-                title={shortcutTitle(nextLabel ?? text.nextEvent, 'nextEvent', platform, shortcuts)}
-                aria-label={nextLabel ?? text.nextEvent}
-                aria-keyshortcuts={shortcutAria('nextEvent', platform, shortcuts)}>
-                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14m-7-7 7 7-7 7" /></svg>
-            </button>
+            {#if event}
+                <span class="divider" aria-hidden="true"></span>
+                <button type="button" class="button secondary previous" disabled={busy || !neighbors.previous} onclick={() => onNavigate('previous')}
+                    title={shortcutTitle(previousLabel ?? text.previousEvent, 'previousEvent', platform, shortcuts)}
+                    aria-label={previousLabel ?? text.previousEvent}
+                    aria-keyshortcuts={shortcutAria('previousEvent', platform, shortcuts)}>
+                    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19 12H5m7-7-7 7 7 7" /></svg>
+                </button>
+                <button type="button" class="button secondary next" disabled={busy || !neighbors.next} onclick={() => onNavigate('next')}
+                    title={shortcutTitle(nextLabel ?? text.nextEvent, 'nextEvent', platform, shortcuts)}
+                    aria-label={nextLabel ?? text.nextEvent}
+                    aria-keyshortcuts={shortcutAria('nextEvent', platform, shortcuts)}>
+                    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14m-7-7 7 7-7 7" /></svg>
+                </button>
+            {/if}
         </div>
     {/snippet}
-    {@render children()}
+    {@render children?.()}
 </EditorPanel>
 
 <style>

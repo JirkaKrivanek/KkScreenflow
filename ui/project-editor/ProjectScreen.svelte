@@ -691,10 +691,10 @@
             return;
         }
         if (action === 'removeEvent') {
-            if (!inspection) return;
+            if (!selectedMarker && !eventSelection.length) return;
             event.preventDefault();
             if (selectedMarker) await removeMarker();
-            else await removeEvent();
+            else await removeEvents();
             return;
         }
         if (action === 'previousEvent' || action === 'nextEvent') {
@@ -1130,13 +1130,13 @@
         return editFields(event.id, trim, dragPlayhead);
     }
 
-    async function removeEvent() {
-        const id = selected?.id;
+    async function removeEvents() {
+        const ids = new Set(eventSelection);
         await finishKeyboardStep();
         await fieldWrites;
         await pendingWrite;
-        const event = events.find((item) => item.id === id);
-        if (event) return commitEvent(event, null);
+        return commitChanges(events.filter(({ id }) => ids.has(id))
+            .map((expected) => ({ id: expected.id, expected, event: null })));
     }
 
     function createRetimeVariant({ mode }) {
@@ -1453,7 +1453,7 @@
             {@const inspecting = selected}
             <EventInspectorPanel event={inspecting} {neighbors} {text} {platform} {shortcuts} {canReveal} busy={Boolean(pending)}
                 section={clickInspectorTab}
-                onNavigate={navigateEvent} onReveal={revealEvent} onRemove={removeEvent}>
+                onNavigate={navigateEvent} onReveal={revealEvent} onRemove={removeEvents}>
                 {#snippet toolbar()}
                     <IconTabs id={clickInspectorId} label={text.clickAppearance.click} tabs={clickInspectorTabs}
                         selected={clickInspectorTab} onSelect={(tab) => clickInspectorTab = tab} />
@@ -1488,7 +1488,7 @@
             {@const inspecting = selected}
             <EventInspectorPanel event={inspecting} {neighbors} {text} {platform} {shortcuts} {canReveal} busy={Boolean(pending)}
                 duration={eventDurationLabel(inspecting, isZoom(inspecting) ? timelineClock : clock, media?.fps, voiceoverDurations.get(inspecting.id))}
-                onNavigate={navigateEvent} onReveal={revealEvent} onRemove={removeEvent}>
+                onNavigate={navigateEvent} onReveal={revealEvent} onRemove={removeEvents}>
                 {#key inspecting.id}
                     {#if isZoom(inspecting)}
                         <ZoomInspector event={inspecting} {events} clock={playbackClock?.retimed ? playbackClock : clock} {raster} {text}
@@ -1512,7 +1512,10 @@
                 <RetimeInspector event={retimeDraft} {events} {clock} {text} busy={Boolean(pending)}
                     choosing onEdit={createRetimeVariant} />
             </EditorPanel>
-        {:else if selectedIds.size < 2}
+        {:else if selectedIds.size > 1}
+            <EventInspectorPanel title={text.selectedEventsCount(selectedIds.size)} removeLabel={text.removeSelectedEvents}
+                {text} {platform} {shortcuts} busy={Boolean(pending || marqueeSelection)} onRemove={removeEvents} />
+        {:else}
             <ProjectInspector name={project.name} {text} {voices} {availableKeys} busy={Boolean(pending)}
                 selectedTab={projectInspectorTab} onSelectTab={onProjectInspectorTabChange}
                 {deviceFrame} onEditFrame={editDeviceFrame} onChooseFrameColor={(field, trigger) => frameColorField = { field, trigger }}

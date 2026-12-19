@@ -20,7 +20,7 @@ Kk Screenflow helps you create multilingual video tutorials from a screen record
 
 Kk Screenflow is a **DaVinci Resolve Studio** plugin for turning screen recordings into video tutorials. Use it to time click highlights, zooms, and voiceovers, then build editable Resolve timelines in multiple languages from the same recording.
 
-**Version 0.45.3** · [Download as ZIP](https://github.com/JirkaKrivanek/KkScreenflow/archive/refs/heads/main.zip) · [Detailed specification (Czech)](specification.md)
+**Version 0.45.4** · [Download as ZIP](https://github.com/JirkaKrivanek/KkScreenflow/archive/refs/heads/main.zip) · [Detailed specification (Czech)](specification.md)
 
 To remove part of a recording, place the playhead at the first unwanted frame, add a **Speed Change**, and choose **Cut** in the inspector. Set the source range duration there or drag either edge of the selected Cut on the recording track. Drag its body to move it. A yellow scissors diamond marks the splice. Selecting it expands the removed range so you can scrub its original frames. Playback and every Resolve output skip the removed picture and original audio without a gap. Cuts can touch and can reach either end of the recording. Keep at least one source frame.
 
@@ -73,7 +73,7 @@ Deselect the current event to open the project inspector. From left to right its
 
 Click an event in the event list or on the timeline to select it and open its inspector while keeping the playhead in place. Tap **E** or click the eye in the inspector to jump to the selected event. For an event with a duration, the playhead jumps to its nearer boundary and then alternates between its start and end. If both boundaries are equally close, it jumps to the start first.
 
-Drag from an empty area of the timeline tracks, including the recording preview, to draw a selection rectangle. Events enter or leave the selection as the rectangle crosses them. Click empty space to clear the selection, or press **Escape** while drawing to restore the previous selection. The inspector is empty when several events are selected.
+Drag from an empty area of the timeline tracks, including the recording preview, to draw a selection rectangle. Events enter or leave the selection as the rectangle crosses them. Click empty space to clear the selection, or press **Escape** while drawing to restore the previous selection. To remove the entire selection, press **Delete** or **Backspace**, or click the trash button in the inspector. Undo restores the whole group in one step.
 
 Drag any selected event to move the group. The move preserves the spacing in displayed time to frame precision. Every selected event must fit within the visible timeline and clear unselected events on every track. The group can jump an obstacle when all selected events fit at the destination. Undo or redo the entire move in one step.
 

@@ -203,7 +203,7 @@ test('click appearance defaults and bulk reset preserve unrelated events and sup
     assert.deepEqual(stored.data.events, [...reset, freeze]);
 });
 
-test('moving an event group writes a single history entry and rejects a conflicting batch in full', async (t) => {
+test('moving and deleting an event group each write one history entry and conflicts reject the entire batch', async (t) => {
     const root = await temporaryDirectory(t);
     const { directory, id } = await createProject(root, 'Grouped events', 'First version');
     const apply = (action, edit) => editProject(directory, id, 'v1', action, edit);
@@ -221,4 +221,11 @@ test('moving an event group writes a single history entry and rejects a conflict
     assert.deepEqual((await apply('commit', { kind: 'events', changes })).events, moved);
     assert.deepEqual((await apply('undo')).events, originals);
     assert.deepEqual((await apply('redo')).events, moved);
+
+    const untouched = { ...originals[0], id: '12345678-0000-0000-0000-000000000003', frame: 60 };
+    await apply('commit', { kind: 'events', changes: [{ id: untouched.id, expected: null, event: untouched }] });
+    const deletions = moved.map((expected) => ({ id: expected.id, expected, event: null }));
+    assert.deepEqual((await apply('commit', { kind: 'events', changes: deletions })).events, [untouched]);
+    assert.deepEqual(new Set((await apply('undo')).events), new Set([...moved, untouched]));
+    assert.deepEqual((await apply('redo')).events, [untouched]);
 });
