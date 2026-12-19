@@ -69,7 +69,13 @@
     const layoutClock = $derived(draftClock ? { ...draftClock, duration: clock.duration } : clock);
     const layoutEvents = $derived(groupDraft ? events.map((event) => groupDraft.moved.get(event.id) ?? event) : draftRetime
         ? events.map((event) => event.id === draftRetime.id ? { ...event, ...draftRetime.retimeEdit } : event) : events);
-    const tracks = $derived(eventTracks(layoutEvents, layoutClock, timelineWidth, voiceoverDurations));
+    const tracks = $derived(eventTracks(layoutEvents.filter((event) => !isRetime(event)), layoutClock, timelineWidth, voiceoverDurations));
+    const orderedTracks = $derived([
+        tracks.find((group) => group.track === 'zooms'),
+        { track: 'recording' },
+        tracks.find((group) => group.track === 'voiceovers'),
+        tracks.find((group) => group.track === 'clicks'),
+    ].filter(Boolean));
     const retimes = $derived(layoutClock?.picture ? layoutEvents.filter((event) => layoutClock.picture.ranges.has(event.id)) : []);
     let positionPreview = $derived(groupDraft ? null : dragPreview ?? keyboardPreview);
     let itemPosition = $derived(clock && positionPreview ? clock.position(positionPreview.frame, positionPreview.retimeOffset) / clock.duration : 0);
@@ -157,19 +163,6 @@
 
     export function clearKeyboardPosition() {
         keyboardPreview = null;
-    }
-
-    function fitRetimeBadge(badge) {
-        const region = badge.parentElement;
-        const update = () => {
-            const { width, height } = badge.getBoundingClientRect();
-            badge.toggleAttribute('data-fits', width <= region.clientWidth && height <= region.clientHeight);
-        };
-        const observer = new ResizeObserver(update);
-        observer.observe(region);
-        observer.observe(badge);
-        update();
-        return { destroy: () => observer.disconnect() };
     }
 
     function resizeTracks(event) {
@@ -812,95 +805,94 @@
                 </div>
             </div>
             <div class="track-labels" bind:this={labels}>
-                <span class="track-label" data-track-height="recordingTrackHeight" title={text.resizeRecordingTrack}>{text.recording}</span>
-                {#if tracks.length}
-                    <div class="track-group-labels" data-track-height="eventLaneHeight" title={text.resizeEventTracks}>
-                        {#each tracks as group (group.track)}
-                            <span class="track-label" style:min-height={`${group.lanes * eventLaneHeight + 4}px`}>
-                                {text.eventTracks[group.track] ?? group.track}
-                            </span>
-                        {/each}
-                    </div>
-                {/if}
+                {#each orderedTracks as group (group.track)}
+                    {#if group.track === 'recording'}
+                        <span class="track-label" data-track-height="recordingTrackHeight" title={text.resizeRecordingTrack}
+                            style:height="var(--recording-height)">{text.recording}</span>
+                    {:else}
+                        <span class="track-label" data-track-height="eventLaneHeight" title={text.resizeEventTracks}
+                            style:height={`${group.lanes * eventLaneHeight + 4}px`}>{text.eventTracks[group.track]}</span>
+                    {/if}
+                {/each}
             </div>
             <div class="timeline-content" bind:this={content}>
-                <div class="track" class:has-clip={clip}>
-                    {#if media && clock && display}
-                        <SourceThumbnails url={media.url} {clock} pixels={timelineWidth} {scrollLeft} {width}
-                            rowHeight={recordingTrackHeight} {display} />
-                    {/if}
-                    {#each retimes as event (event.id)}
-                        {@const start = layoutClock.eventPosition(event)}
-                        {@const length = layoutClock.eventEnd(event) - start}
-                        {@const appearance = eventAppearance(event)}
-                        <div class="retime-region" data-type={appearance} role="img" aria-label={text.eventTypes[appearance]}
-                            style:left={`${start / clock.duration * 100}%`} style:width={`${length / clock.duration * 100}%`}
-                            title={`${text.eventTypes[appearance]} · ${isSpeedChange(event) ? `${event.speed}% · ` : ''}${text.durationValue(length)}`}>
-                            <span use:fitRetimeBadge><EventIcon type={appearance} size={20} />{#if isSpeedChange(event)}{event.speed}%{/if}</span>
+                {#each orderedTracks as group (group.track)}
+                    {#if group.track === 'recording'}
+                        <div class="track recording-track" class:has-clip={clip}>
+                            {#if media && clock && display}
+                                <SourceThumbnails url={media.url} {clock} pixels={timelineWidth} {scrollLeft} {width}
+                                    rowHeight={recordingTrackHeight} {display} />
+                            {/if}
+                            {#each retimes as event (event.id)}
+                                {@const start = layoutClock.eventPosition(event)}
+                                {@const length = layoutClock.eventEnd(event) - start}
+                                {@const appearance = eventAppearance(event)}
+                                {@const picked = positionPreview ? positionPreview.id === event.id : selectedIds.has(event.id)}
+                                {@const label = `${text.eventTypes[appearance]} · ${isSpeedChange(event) ? `${event.speed}% · ` : ''}${text.durationValue(length)}`}
+                                <button type="button" class="event-marker retime-region" data-type={appearance}
+                                    data-timeline-event={event.id} class:chosen={picked} aria-pressed={picked}
+                                    style:left={`${start / clock.duration * 100}%`} style:width={`${length / clock.duration * 100}%`}
+                                    title={label} aria-label={label}
+                                    onpointerdown={(pointer) => startItem(pointer, event, start / clock.duration)}
+                                    onclick={(pointer) => { if (pointer.detail === 0) onSelect(event); }}>
+                                    <span class="retime-badge" aria-hidden="true">
+                                        <EventIcon type={appearance} size={14} />
+                                        {#if isSpeedChange(event)}<span class="retime-percentage">{event.speed}%</span>{/if}
+                                    </span>
+                                    {#if !(picked && selectedIds.size > 1)}
+                                        {#if isSpeedChange(event)}
+                                            <span class="duration-handle" data-edge="start" aria-hidden="true" title={text.resizeStart}></span>
+                                        {/if}
+                                        <span class="duration-handle" data-edge="end" aria-hidden="true" title={text.resizeEnd}></span>
+                                    {/if}
+                                </button>
+                            {/each}
                         </div>
-                    {/each}
-                </div>
-                {#if tracks.length}
-                    <div class="track-groups">
-                        {#each tracks as group (group.track)}
-                            <div class="track marker-track" data-track={group.track} role="group" aria-label={text.eventTracks[group.track] ?? group.track}
-                                style:min-height={`${group.lanes * eventLaneHeight + 4}px`}>
-                                {#each group.markers as marker (marker.event.id)}
-                                    {@const moving = positionPreview?.id === marker.event.id}
-                                    {@const picked = positionPreview && !groupDraft ? moving : selectedIds.has(marker.event.id)}
-                                    {@const durationDraft = moving ? dragPreview?.durationFrames : undefined}
-                                    {@const markerPosition = moving && !draftRetime ? itemPosition : marker.position}
-                                    {@const appearance = eventAppearance(marker.event)}
-                                    {@const voiceDuration = marker.voiceoverDuration}
-                                    {@const span = voiceDuration && moving ? voiceoverSpan(voiceDuration, markerPosition, clock, timelineWidth)
-                                        : durationDraft === undefined ? marker.span
-                                            : moving && marker.event.type === 'zoom' && clock.retimed
-                                                ? voiceoverSpan(durationDraft / clock.fps, markerPosition, clock, timelineWidth)
-                                                : (clock.boundary(positionPreview.frame + durationDraft) / clock.duration - markerPosition) * timelineWidth}
-                                    {@const voicePosition = moving ? positionPreview : marker.event}
-                                    {@const clippedStart = voiceDuration > 0 && !moving && clock.eventPosition(marker.event) < 0}
-                                    {@const overflow = groupDraft && voiceDuration
-                                        ? groupDraft.clock.eventPosition(marker.event) < 0
-                                            || groupDraft.clock.eventPosition(marker.event) + voiceDuration > groupDraft.clock.duration + 1e-8
-                                        : crossesVoiceoverBoundary(voicePosition.frame, voicePosition.retimeOffset, voiceDuration)}
-                                    {@const clippedEnd = overflow && (!clippedStart
-                                        || clock.eventPosition(marker.event) + voiceDuration > clock.duration)}
-                                    {@const box = markerBox(markerPosition, span, timelineWidth, appearance, marker.compactStart, marker.compactEnd)}
-                                    {@const warning = warnings.get(marker.event.id)}
-                                    {@const invalid = overflow || Boolean(warning)}
-                                    {@const details = voiceDuration ? ` · ${text.durationValue(voiceDuration)}${overflow ? ` · ${text.voiceoverOutsideTimeline}` : ''}` : ''}
-                                    {@const label = `${eventLabel(marker.event, text)} · ${text.eventFrame((moving ? positionPreview.frame : marker.event.frame) + 1)}${details}${warning ? ` · ${warning}` : ''}`}
-                                    <button type="button" class="event-marker" data-timeline-event={marker.event.id}
-                                        data-type={appearance} class:chosen={picked} class:invalid
-                                        class:compact-start={marker.compactStart} class:compact-end={marker.compactEnd}
-                                        style:left={`${box.left}px`} style:width={`${box.width}px`}
-                                        style:top={`${marker.lane * eventLaneHeight + 2}px`} title={label} aria-label={label}
-                                        aria-pressed={picked}
-                                        onpointerdown={(event) => startItem(event, marker.event, marker.position)}
-                                        onclick={(event) => { if (event.detail === 0) onSelect(marker.event); }}>
-                                        {#if span > 0}
-                                            <span class="interval-line" class:clippedStart class:clippedEnd aria-hidden="true"
-                                                style:left={`${markerPosition * timelineWidth - box.left}px`}
-                                                style:width={`${span}px`}></span>
-                                        {:else if marker.event.type === 'click'}
-                                            <span class="event-glyph" aria-hidden="true"></span>
-                                        {/if}
-                                        {#if !invalid && (isRetime(marker.event) || (span === 0 && marker.event.type !== 'click'))}
-                                            <span class="marker-icon"><EventIcon type={appearance} size={isRetime(marker.event) ? 16 : 22} /></span>
-                                        {/if}
-                                        {#if invalid}<span class="voice-alert" aria-hidden="true">!</span>{/if}
-                                        {#if !(picked && selectedIds.size > 1) && (hasSourceRange(marker.event) || (isFreeze(marker.event) && clock.picture))}
-                                            {#if hasSourceRange(marker.event)}
-                                                <span class="duration-handle" data-edge="start" aria-hidden="true" title={text.resizeStart}></span>
-                                            {/if}
-                                            <span class="duration-handle" data-edge="end" aria-hidden="true" title={text.resizeEnd}></span>
-                                        {/if}
-                                    </button>
-                                {/each}
-                            </div>
-                        {/each}
-                    </div>
-                {/if}
+                    {:else}
+                        <div class="track marker-track" data-track={group.track} role="group" aria-label={text.eventTracks[group.track] ?? group.track}
+                            style:min-height={`${group.lanes * eventLaneHeight + 4}px`}>
+                            {#each group.markers as marker (marker.event.id)}
+                                {@const moving = positionPreview?.id === marker.event.id}
+                                {@const picked = positionPreview && !groupDraft ? moving : selectedIds.has(marker.event.id)}
+                                {@const durationDraft = moving ? dragPreview?.durationFrames : undefined}
+                                {@const markerPosition = moving && !draftRetime ? itemPosition : marker.position}
+                                {@const appearance = eventAppearance(marker.event)}
+                                {@const voiceDuration = marker.voiceoverDuration}
+                                {@const span = voiceDuration && moving ? voiceoverSpan(voiceDuration, markerPosition, clock, timelineWidth)
+                                    : durationDraft === undefined ? marker.span
+                                        : moving && marker.event.type === 'zoom' && clock.retimed
+                                            ? voiceoverSpan(durationDraft / clock.fps, markerPosition, clock, timelineWidth)
+                                            : (clock.boundary(positionPreview.frame + durationDraft) / clock.duration - markerPosition) * timelineWidth}
+                                {@const voicePosition = moving ? positionPreview : marker.event}
+                                {@const overflow = groupDraft && voiceDuration
+                                    ? groupDraft.clock.eventPosition(marker.event) < 0
+                                        || groupDraft.clock.eventPosition(marker.event) + voiceDuration > groupDraft.clock.duration + 1e-8
+                                    : crossesVoiceoverBoundary(voicePosition.frame, voicePosition.retimeOffset, voiceDuration)}
+                                {@const box = markerBox(markerPosition, span, timelineWidth, appearance, marker.compactStart, marker.compactEnd)}
+                                {@const warning = warnings.get(marker.event.id)}
+                                {@const invalid = overflow || Boolean(warning)}
+                                {@const details = voiceDuration ? ` · ${text.durationValue(voiceDuration)}${overflow ? ` · ${text.voiceoverOutsideTimeline}` : ''}` : ''}
+                                {@const label = `${eventLabel(marker.event, text)} · ${text.eventFrame((moving ? positionPreview.frame : marker.event.frame) + 1)}${details}${warning ? ` · ${warning}` : ''}`}
+                                <button type="button" class="event-marker" data-timeline-event={marker.event.id}
+                                    data-type={appearance} class:chosen={picked} class:invalid
+                                    style:left={`${box.left}px`} style:width={`${box.width}px`}
+                                    style:top={`${marker.lane * eventLaneHeight + 2}px`} title={label} aria-label={label}
+                                    aria-pressed={picked}
+                                    onpointerdown={(event) => startItem(event, marker.event, marker.position)}
+                                    onclick={(event) => { if (event.detail === 0) onSelect(marker.event); }}>
+                                    {#if appearance === 'click'}<span class="click-diamond"></span>{/if}
+                                    <span class="marker-icon"><EventIcon type={appearance === 'click' ? 'pointer' : appearance}
+                                        size={appearance === 'click' ? 12 : 16} /></span>
+                                    {#if invalid}<span class="voice-alert" aria-hidden="true">!</span>{/if}
+                                    {#if !(picked && selectedIds.size > 1) && hasSourceRange(marker.event)}
+                                        <span class="duration-handle" data-edge="start" aria-hidden="true" title={text.resizeStart}></span>
+                                        <span class="duration-handle" data-edge="end" aria-hidden="true" title={text.resizeEnd}></span>
+                                    {/if}
+                                </button>
+                            {/each}
+                        </div>
+                    {/if}
+                {/each}
                 {#if clock}
                     {#if selectionRectangle}
                         <div class="selection-rectangle" aria-hidden="true"
@@ -961,8 +953,7 @@
         background: var(--surface);
         box-shadow: 0 var(--row-gap) var(--surface);
     }
-    .track-labels, .timeline-content { display: grid; grid-template-rows: var(--recording-height) auto; gap: var(--row-gap); min-width: 0; }
-    .track-group-labels, .track-groups { display: grid; grid-auto-rows: max-content; gap: 4px; }
+    .track-labels, .timeline-content { display: grid; grid-auto-rows: max-content; gap: var(--row-gap); align-content: start; min-width: 0; }
     .track-labels, .time-label { position: sticky; inset-inline-start: 0; background: var(--surface); box-shadow: var(--track-gap) 0 var(--surface); }
     .track-labels { z-index: 4; }
     .track-label, .track { display: flex; align-items: center; border: 1px solid var(--border); border-radius: 6px; background: var(--canvas); }
@@ -1048,85 +1039,65 @@
     .second-lines span { position: absolute; inset-block: 0; width: 1px; background: var(--timeline-second-line); }
     .snap-guide { position: absolute; inset-block: 0; z-index: 3; border-inline-start: 1px dashed var(--accent-text); pointer-events: none; }
     .track { min-width: 0; }
-    .has-clip { position: relative; overflow: hidden; border-color: var(--accent-text); background-color: var(--selection); }
-    .retime-region {
-        position: absolute; z-index: 1; inset-block: 0; min-width: 1px; overflow: hidden;
-        display: grid; place-items: center; color: var(--event-color); pointer-events: none;
-        border-inline: 1px solid color-mix(in srgb, currentColor 82%, transparent);
-        background: color-mix(in srgb, currentColor 23%, transparent);
-    }
-    .retime-region[data-type='slowdown'] {
-        border: 0;
-        border-radius: 4px;
-        box-shadow: inset 0 0 0 2px color-mix(in srgb, currentColor 82%, transparent);
-    }
-    .retime-region span {
-        display: flex; align-items: center; justify-content: center; gap: 4px; min-width: 28px; height: 28px;
-        width: max-content; visibility: hidden;
-        box-sizing: border-box; padding-inline: 3px; border-radius: 14px; font-size: 11px; font-weight: 600;
-        background: var(--surface); border: 1px solid currentColor;
-    }
-    .retime-region span:global([data-fits]) { visibility: visible; }
+    .recording-track { position: relative; overflow: hidden; height: var(--recording-height); }
+    .has-clip { border-color: var(--accent-text); background-color: var(--selection); }
     .marker-track { display: block; position: relative; overflow: hidden; }
     .event-marker {
         position: absolute;
         display: grid;
         place-items: center;
-        height: calc(var(--event-height) - 4px);
+        height: 20px;
         padding: 0;
         border: 0;
-        border-radius: 5px;
-        background: transparent;
+        border-radius: 0;
+        background: color-mix(in srgb, currentColor 50%, transparent);
+        box-shadow: inset 0 0 0 1px currentColor;
         color: var(--event-color, var(--accent-text));
         cursor: var(--scrub-cursor);
         touch-action: none;
     }
-    .event-marker:hover, .event-marker:focus-visible { background: var(--selection); }
-    .event-marker.compact-start { border-start-start-radius: 0; border-end-start-radius: 0; }
-    .event-marker.compact-end { border-start-end-radius: 0; border-end-end-radius: 0; }
-    .event-marker.chosen, .event-marker.invalid { box-shadow: inset 0 0 0 1px currentColor; }
-    .event-marker.chosen { background: var(--selection); z-index: 1; }
+    .marker-track .event-marker { margin-top: calc((var(--event-height) - 20px) / 2); }
+    .event-marker.chosen { background: currentColor; z-index: 1; }
     .event-marker.invalid { color: var(--error-text); }
+    .event-marker:focus-visible { outline: 1px solid var(--text); outline-offset: -2px; }
     .voice-alert { position: absolute; inset: 0; margin: auto; z-index: 1; display: grid; place-items: center;
         width: 16px; height: 16px; border-radius: 50%; background: var(--error-text); color: var(--surface);
         font-size: 12px; font-weight: 750; line-height: 1; pointer-events: none; }
-    .event-marker .event-glyph { width: 20px; height: 20px; }
-    .track[data-track='retimes'] .event-marker { overflow: hidden; }
-    .track[data-track='retimes'] .marker-icon { z-index: 1; background: var(--surface); border-radius: 4px; padding: 1px; }
-    .track[data-track='retimes'] .duration-handle { z-index: 2; }
-    .marker-icon { display: grid; place-items: center; pointer-events: none; }
-    .interval-line {
-        position: absolute;
-        top: 50%;
-        height: 4px;
-        border-radius: 2px;
-        background: currentColor;
-        transform: translateY(-50%);
+    .marker-icon, .retime-badge { color: var(--canvas); pointer-events: none; }
+    .marker-icon { display: grid; place-items: center; max-width: 100%; overflow: hidden; }
+    .event-marker.invalid[data-type='voiceover'] .marker-icon { transform: translateX(-15px); }
+    .event-marker[data-type='click'] { background: transparent; box-shadow: none; }
+    .click-diamond {
+        position: absolute; width: 12px; height: 12px; transform: rotate(45deg);
+        border: 1px solid currentColor; background: color-mix(in srgb, currentColor 70%, transparent);
         pointer-events: none;
     }
-    .interval-line::before, .interval-line::after {
-        position: absolute;
-        top: 50%;
-        width: 4px;
-        height: 20px;
-        border-radius: 2px;
-        background: currentColor;
-        content: '';
+    .chosen .click-diamond { background: currentColor; }
+    .event-marker[data-type='click']:is(:hover, .chosen) .click-diamond { outline: 1px solid currentColor; }
+    .retime-region {
+        z-index: 1; bottom: 1px; height: min(24px, calc(var(--recording-height) / 3));
+        min-width: 1px; overflow: hidden; background: color-mix(in srgb, currentColor 75%, transparent);
+        container-type: inline-size;
     }
-    .interval-line::before { left: 0; transform: translate(-50%, -50%); }
-    .interval-line::after { right: 0; transform: translate(50%, -50%); }
-    .interval-line.clippedStart { border-start-start-radius: 0; border-end-start-radius: 0; }
-    .interval-line.clippedEnd { border-start-end-radius: 0; border-end-end-radius: 0; }
-    .interval-line.clippedStart::before, .interval-line.clippedEnd::after { display: none; }
+    .retime-region.chosen { z-index: 2; }
+    .retime-badge {
+        display: none; align-items: center; justify-content: center; gap: 3px;
+        height: 100%; white-space: nowrap; font-size: 11px; font-weight: 700;
+    }
+    .retime-percentage { display: none; }
+    @container (min-width: 14px) { .retime-badge { display: flex; } }
+    @container (min-width: 61px) { .retime-percentage { display: inline; } }
     .duration-handle {
         position: absolute;
         inset-block: 0;
-        width: min(18px, 40%);
-        cursor: var(--scrub-cursor);
+        width: min(12px, 30%);
+        cursor: ew-resize;
     }
     .duration-handle[data-edge='start'] { left: 0; }
     .duration-handle[data-edge='end'] { right: 0; }
-    .event-marker:focus-visible { outline: none; }
+    .event-marker:is(:hover, .chosen, :focus-visible) .duration-handle {
+        background: color-mix(in srgb, var(--canvas) 34%, transparent);
+    }
     .playhead { position: absolute; inset-block: 0; width: 2px; z-index: 3; translate: -50%; background: var(--accent-text); pointer-events: none; }
     @media (max-height: 520px) {
         .zoom .button { min-height: 23px; }

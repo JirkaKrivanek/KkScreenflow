@@ -6,6 +6,8 @@
     stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
     {#if type === 'click'}
         <path d="M5 4l1.5 14 3.4-3.4 3.2 5.2 2.8-1.6-3.3-5.3 4.9-.3L5 4zm13 1v6m-3-3h6" />
+    {:else if type === 'pointer'}
+        <path d="M5 4l1.5 14 3.4-3.4 3.2 5.2 2.8-1.6-3.3-5.3 4.9-.3L5 4z" />
     {:else if type === 'zoom'}
         <circle cx="10.5" cy="10.5" r="6.5" />
         <path d="M15.2 15.2l4.8 4.8m-12-9.5h5m-2.5-2.5v5" />

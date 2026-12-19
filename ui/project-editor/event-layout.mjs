@@ -18,7 +18,7 @@ export function neighboringEvents(events, selected) {
 
 export function markerBox(position, span, trackWidth, type, compactStart = false, compactEnd = false) {
     const padding = 7;
-    const minWidth = ['slowdown', 'freeze'].includes(type) && span > 0 ? 0 : 42;
+    const minWidth = type === 'click' ? 18 : ['slowdown', 'freeze'].includes(type) && span > 0 ? 0 : 42;
     const width = Math.min(trackWidth, Math.max(minWidth, span + padding * 2));
     const start = position * trackWidth;
     const left = Math.max(0, Math.min(trackWidth - width, start - (span ? padding : width / 2)));
