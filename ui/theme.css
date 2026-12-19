@@ -17,6 +17,8 @@
     --event-freeze: #8ed3ff;
     --event-slowdown: #ff9aaf;
     --timeline-second-line: #b7c1ed30;
+    --timeline-selection-border: #b9b9bd;
+    --timeline-selection-fill: #a4a4ab40;
     --preview-checker-a: #1c1e26;
     --preview-checker-b: #292c36;
     --selection: #272d49;
@@ -53,6 +55,8 @@
     --event-freeze: #005b87;
     --event-slowdown: #9c3150;
     --timeline-second-line: #354d8d35;
+    --timeline-selection-border: #65656c;
+    --timeline-selection-fill: #75757c33;
     --preview-checker-a: #e2e4ec;
     --preview-checker-b: #f3f4f8;
     --selection: #e8ecff;

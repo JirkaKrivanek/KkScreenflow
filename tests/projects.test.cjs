@@ -202,3 +202,23 @@ test('click appearance defaults and bulk reset preserve unrelated events and sup
     const stored = await readVersion(directory, 'v1');
     assert.deepEqual(stored.data.events, [...reset, freeze]);
 });
+
+test('moving an event group writes a single history entry and rejects a conflicting batch in full', async (t) => {
+    const root = await temporaryDirectory(t);
+    const { directory, id } = await createProject(root, 'Grouped events', 'First version');
+    const apply = (action, edit) => editProject(directory, id, 'v1', action, edit);
+    await apply('commit', { kind: 'source', expected: null, source: { poolId: 'pool', id: 'clip', name: 'Capture' } });
+    const originals = [10, 20].map((frame, i) => ({
+        type: 'click', id: `12345678-0000-0000-0000-00000000000${i + 1}`, variant: 'single', frame, point: { x: 3, y: 4 },
+    }));
+    await apply('commit', { kind: 'events', changes: originals.map((event) => ({ id: event.id, expected: null, event })) });
+    const moved = originals.map((event) => ({ ...event, frame: event.frame + 25 }));
+    const changes = moved.map((event, i) => ({ id: event.id, expected: originals[i], event }));
+    await assert.rejects(apply('commit', { kind: 'events', changes: [
+        changes[0], { ...changes[1], expected: { ...originals[1], frame: originals[1].frame - 1 } },
+    ] }), { code: 'event-edit-conflict' });
+    assert.deepEqual((await readEditor(directory, id, 'v1')).events, originals);
+    assert.deepEqual((await apply('commit', { kind: 'events', changes })).events, moved);
+    assert.deepEqual((await apply('undo')).events, originals);
+    assert.deepEqual((await apply('redo')).events, moved);
+});

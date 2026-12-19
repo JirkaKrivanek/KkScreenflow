@@ -117,7 +117,7 @@
     let display = $state.raw(null);
     let raster = $derived(rasterSize(clip?.resolution, display));
     let events = $state.raw([]);
-    const { emptyTrim, trimBounds, insideRange, visibleAt, outputEventRange, voiceoverRange, voiceoverOverflow } = timelineTrim;
+    const { emptyTrim, trimBounds, insideRange, visibleAt, outputEventRange, voiceoverRange, voiceoverOverflow, fitsTrim } = timelineTrim;
     let trim = $state.raw(emptyTrim);
     const trimmed = $derived(Boolean(trim.start || trim.end));
     const grid = $derived(outputGrid(clock, events, media?.fps));
@@ -127,7 +127,17 @@
     function makeRetimeClock(items) {
         const picture = outputGrid(clock, items.filter(isRetime), media?.fps);
         if (!picture || picture.error) return null;
-        return outputClock(clock, items, media?.fps, trim, picture, true);
+        return { ...outputClock(clock, items, media?.fps, trim, picture, true), fullPicture: picture };
+    }
+
+    function canMoveRetimedGroup(items, proposed, changes) {
+        const full = proposed.fullPicture;
+        const zoomOutside = items.some((event) => isZoom(event)
+            && outputEventRange(event, full, proposed.fps, proposed.retimed).end > full.duration);
+        if (zoomOutside) return false;
+        return !trimmed || fitsTrim(
+            { events, full: grid, fps: timelineClock.fps, bounds },
+            { events: items, full, fps: proposed.fps, bounds: trimBounds(full, trim) }, trim, voiceoverDurations, changes);
     }
     const retimed = $derived(hasRetime(events));
     const visibleEvents = $derived(!trimmed || !bounds ? events : events.filter((event) =>
@@ -205,10 +215,12 @@
         [id, [warning, recordingWarnings.get(id)].filter(Boolean).join(' · ')])));
     const remoteVoiceModels = $derived(voiceModels.filter((model) => !model.voices
         && voices.some((voice) => voice.modelId === model.id)).map((model) => model.id).join(','));
-    let selectedId = $state(null);
-    let selected = $derived(events.find((event) => event.id === selectedId));
+    let eventSelection = $state.raw([]);
+    let marqueeSelection = $state.raw(null);
+    const selectedIds = $derived(new Set(marqueeSelection ?? eventSelection));
+    const selected = $derived(selectedIds.size === 1 ? events.find((event) => selectedIds.has(event.id)) : undefined);
     let selectedMarkerId = $state(null);
-    const selectedMarker = $derived(markers.find(({ id }) => id === selectedMarkerId));
+    const selectedMarker = $derived(marqueeSelection ? undefined : markers.find(({ id }) => id === selectedMarkerId));
     const inspection = $derived(selectedMarker ?? selected);
     const neighbors = $derived(neighboringEvents(visibleEvents, selected));
     const markerNeighbors = $derived(neighboringEvents(visibleMarkers, selectedMarker));
@@ -508,7 +520,7 @@
     }
 
     async function applyEdit(action, edit, dragPlayhead) {
-        const selectionAtStart = selectedId;
+        const selectionAtStart = eventSelection;
         const markerAtStart = selectedMarker;
         try {
             const result = projects?.edit ? await projects.edit(project.id, action, edit) : { error: 'plugin-restart-required' };
@@ -519,7 +531,9 @@
             syncEditor(result.value);
             const applied = result.value.applied;
             if (applied?.kind === 'trim') {
-                if (selected && !visibleEvents.includes(selected) || selectedMarker && !visibleMarkers.includes(selectedMarker)) deselect();
+                if (selectedMarker && !visibleMarkers.includes(selectedMarker)) deselect();
+                const visibleIds = new Set(visibleEvents.map(({ id }) => id));
+                eventSelection = eventSelection.filter((id) => visibleIds.has(id));
                 placePlayhead(frame, true, retimeOffset);
             }
             if (applied?.kind === 'markers') {
@@ -535,16 +549,20 @@
                 await readRecordings();
             }
             if (applied?.kind === 'events') {
-                const { expected: previous, event: next } = applied.changes[0];
+                const { expected: previous, event: next } = (dragPlayhead?.group
+                    ? applied.changes.find(({ id }) => id === dragPlayhead.anchorId) : null) ?? applied.changes[0];
                 const moved = previous && (previous.frame !== next?.frame || previous.retimeOffset !== next?.retimeOffset);
-                if (next && dragPlayhead) {
-                    finishEventDrag(next, dragPlayhead, selectedId === selectionAtStart && selectedMarker?.id === markerAtStart?.id);
-                } else if (selectedId === selectionAtStart && next && (!previous || (!selectedMarker && moved))) {
+                if (next && dragPlayhead?.group) {
+                    finishEventDrag(events.find(({ id }) => id === dragPlayhead.anchorId) ?? next, dragPlayhead, false);
+                } else if (next && dragPlayhead) {
+                    finishEventDrag(next, dragPlayhead, eventSelection === selectionAtStart && selectedMarker?.id === markerAtStart?.id);
+                } else if (eventSelection === selectionAtStart && selectionAtStart.length < 2 && next && (!previous || (!selectedMarker && moved))) {
                     selectEvent(next);
                     const addedZoomOut = action === 'commit' && !previous && isZoom(next) && next.scale === minZoomScale;
                     if (!addedZoomOut) jumpToEvent(next);
                 }
-                if (applied.changes.some(({ id, event }) => id === selectedId && !event)) selectedId = null;
+                const deleted = new Set(applied.changes.filter(({ event }) => !event).map(({ id }) => id));
+                if (eventSelection.some((id) => deleted.has(id))) eventSelection = eventSelection.filter((id) => !deleted.has(id));
             }
             return true;
         } catch (failure) {
@@ -819,7 +837,13 @@
 
     function selectEvent(event) {
         selectedMarkerId = null;
-        selectedId = event.id;
+        eventSelection = [event.id];
+    }
+
+    function selectEvents(ids) {
+        marqueeSelection = null;
+        selectedMarkerId = null;
+        eventSelection = ids;
     }
 
     function selectAndJumpToEvent(event) {
@@ -843,7 +867,7 @@
     }
 
     function selectMarker(marker, reveal = true) {
-        selectedId = null;
+        eventSelection = [];
         selectedMarkerId = marker.id;
         if (clock && marker.frame < clock.count) placePlayhead(marker.frame, reveal);
     }
@@ -872,12 +896,12 @@
     }
 
     function deselect() {
-        selectedId = null;
+        eventSelection = [];
         selectedMarkerId = null;
     }
 
     function playbackFrame(current, offset = 0) {
-        if (!containsFrame(inspection, current)) deselect();
+        if (!marqueeSelection && selectedIds.size < 2 && !containsFrame(inspection, current)) deselect();
         frame = current;
         retimeOffset = offset;
         void timeline?.reveal();
@@ -1005,6 +1029,16 @@
             return;
         }
         await commitEvent(event, next, dragPlayhead);
+    }
+
+    async function moveEvents(changes, anchorId, playhead, originalEvents, originalClock, originalDurations) {
+        await fieldWrites;
+        await pendingWrite;
+        if (events !== originalEvents || timelineClock !== originalClock || voiceoverDurations !== originalDurations) {
+            reportError('event-edit-conflict');
+            return;
+        }
+        return commitChanges(changes, { ...playhead, group: true, anchorId });
     }
 
     async function moveMarker(marker, target) {
@@ -1398,7 +1432,7 @@
     </header>
 
     {#snippet eventsPane()}
-        <EventList events={visibleEvents} {selected} {clock} {text} {warnings} canAdd={Boolean(clock && raster && !pending)} canAddZoom={Boolean(newZoom)} {aiReady}
+        <EventList events={visibleEvents} {selectedIds} {clock} {text} {warnings} canAdd={Boolean(clock && raster && !pending)} canAddZoom={Boolean(newZoom)} {aiReady}
             onAdd={addEvent} onSelect={selectEvent} onDeselect={deselect} />
     {/snippet}
     {#snippet previewPane()}
@@ -1483,7 +1517,7 @@
                     {/if}
                 {/key}
             </EventInspectorPanel>
-        {:else}
+        {:else if selectedIds.size < 2}
             <ProjectInspector name={project.name} {text} {voices} {availableKeys} busy={Boolean(pending)}
                 selectedTab={projectInspectorTab} onSelectTab={onProjectInspectorTabChange}
                 {deviceFrame} onEditFrame={editDeviceFrame} onChooseFrameColor={(field, trigger) => frameColorField = { field, trigger }}
@@ -1508,14 +1542,16 @@
         {#key media?.url}
             <SourceTimeline bind:this={timeline} {clip} {media} {display} clock={timelineClock} {frame} {retimeOffset} {text} {platform} {shortcuts}
                 initialView={timelineView} onRestorePlayhead={restoreTimelinePlayhead} onSaveView={saveTimelineView}
-                events={visibleEvents} allEvents={events} {makeRetimeClock} markers={visibleMarkers} {trimActions} onTrim={changeTrim} {snapping} {selected} {selectedMarker} warnings={timelineWarnings} {voiceoverDurations} {crossesVoiceoverBoundary} busy={Boolean(pending)}
+                events={visibleEvents} allEvents={events} {makeRetimeClock} {canMoveRetimedGroup} markers={visibleMarkers} {trimActions} onTrim={changeTrim} {snapping} {selectedIds} {selectedMarker} warnings={timelineWarnings} {voiceoverDurations} {crossesVoiceoverBoundary} busy={Boolean(pending)}
                 onToggleMarker={() => changeMarkers()} onClearMarkers={() => changeMarkers(true)}
                 canScanScenes={Boolean(media && clock?.count > 1)} onScanScenes={scanSourceScenes}
                 {editorLayout} onTrackHeights={(changes) => onLayoutChange({ ...editorLayout, ...changes })}
                 onToggleSnap={() => onToggleSnapping(!snapping)} onDragStart={startEventDrag}
                 onMovePreview={(target, offset = 0) => movePreview = target === null ? null : { frame: target, retimeOffset: offset }}
                 onSelectMarker={selectMarker} onMoveMarker={moveMarker}
-                onSeek={placePlayhead} onSelect={selectEvent} onDeselect={deselect} onMove={moveEvent} onResize={resizeEvent} />
+                onSeek={placePlayhead} onSelect={selectEvent} onSelectEvents={selectEvents}
+                onSelectionPreview={(ids) => marqueeSelection = ids} onDeselect={deselect}
+                onMove={moveEvent} onMoveGroup={moveEvents} onResize={resizeEvent} />
         {/key}
     {/snippet}
     <EditorWorkspace layout={editorLayout} {onLayoutChange} {text} {eventsPane} {previewPane} {inspectorPane} {timelinePane} />

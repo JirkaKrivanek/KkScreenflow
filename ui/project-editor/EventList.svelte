@@ -4,7 +4,7 @@
     import { formatSourceTime } from './source-time.mjs';
     import { compareEvents, eventLabel, eventAppearance } from './event-layout.mjs';
 
-    let { events, selected, clock, text, canAdd, canAddZoom, onAdd, onSelect, onDeselect, warnings, aiReady } = $props();
+    let { events, selectedIds, clock, text, canAdd, canAddZoom, onAdd, onSelect, onDeselect, warnings, aiReady } = $props();
     let sorted = $derived([...events].sort(compareEvents));
     let addButtons = $derived([
         { type: 'click', label: text.addClickShort, appearance: 'click' },
@@ -28,9 +28,10 @@
             {#each sorted as event (event.id)}
                 {@const warning = warnings.get(event.id)}
                 {@const invalid = Boolean(warning)}
+                {@const picked = selectedIds.has(event.id)}
                 <li>
-                    <button class="event-row" data-type={eventAppearance(event)} class:chosen={selected?.id === event.id} class:invalid
-                        title={warning} aria-pressed={selected?.id === event.id}
+                    <button class="event-row" data-type={eventAppearance(event)} class:chosen={picked} class:invalid
+                        title={warning} aria-pressed={picked}
                         type="button" onclick={() => onSelect(event)}>
                         {#if event.type === 'click' || event.type === 'zoom'}
                             <span class="event-glyph" aria-hidden="true"></span>
