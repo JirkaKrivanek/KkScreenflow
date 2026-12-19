@@ -5,7 +5,7 @@ const { readProject, manifestName, applyNameEdit } = require('./projects.cjs');
 const { readVersion } = require('./versions.cjs');
 const { readProjectLanguages } = require('../../project-languages.cjs');
 const { applyGlossaryEdit, narrationChanges } = require('./narration-text.cjs');
-const { applyTrimEdit, applySourceEdit, applyEventEdit, applyVoicesEdit, applyInstructionsEdit, applyLanguagesEdit, applyMarkersEdit,
+const { applySourceEdit, applyEventEdit, applyVoicesEdit, applyInstructionsEdit, applyLanguagesEdit, applyMarkersEdit,
     applyOutputBinEdit, applyDeviceFrameEdit, applyMusicEdit, applyOutputEdit, applyClickStyleEdit, applyClickAppearanceEdit, editorData } = require('./editor.cjs');
 
 const { migrateRetimeEvents, migrateRetimeHistory } = require('./retime-migration.cjs');
@@ -16,7 +16,10 @@ function versionHistory(value) {
     if (!Array.isArray(value?.entries) || !Number.isSafeInteger(value.cursor)
         || value.cursor < 0 || value.cursor > value.entries.length) return { entries: [], cursor: 0 };
     const start = Math.max(0, value.cursor - historyLimit);
-    return { entries: value.entries.slice(start, start + historyLimit), cursor: value.cursor - start };
+    const entries = value.entries.slice(start, start + historyLimit);
+    const cursor = value.cursor - start;
+    return { entries: entries.filter(({ kind }) => kind !== 'trim'),
+        cursor: entries.slice(0, cursor).filter(({ kind }) => kind !== 'trim').length };
 }
 
 function result(project, version, history, applied) {
@@ -53,10 +56,10 @@ function reverseChanges(changes) {
 
 function reverseEdit(edit) {
     if (edit?.kind === 'events' && Array.isArray(edit.changes)) {
-        return { ...edit, changes: reverseChanges(edit.changes) };
+        return { ...edit, changes: reverseChanges(edit.changes),
+            ...(edit.markers ? { markers: reverseEdit(edit.markers) } : {}) };
     }
-    if (edit?.kind === 'source') return { ...edit, source: edit.expected, expected: edit.source, trim: edit.expectedTrim };
-    if (edit?.kind === 'trim') return { ...edit, trim: edit.expected, expected: edit.trim };
+    if (edit?.kind === 'source') return { ...edit, source: edit.expected, expected: edit.source };
     if (edit?.kind === 'name') return { ...edit, name: edit.expected, expected: edit.name };
     if (edit?.kind === 'voices') return { ...edit, voices: edit.expected, expected: edit.voices };
     if (edit?.kind === 'instructions') return { ...edit, instructions: edit.expected, expected: edit.instructions };
@@ -89,9 +92,11 @@ async function editProject(directory, id, versionId, action, edit, validate) {
     const before = validate && action === 'commit' ? editorData(version) : null;
     let applied;
     if (edit?.kind === 'name') applied = applyNameEdit(project, edit.expected, edit.name);
-    else if (edit?.kind === 'trim') applied = applyTrimEdit(version, edit);
     else if (edit?.kind === 'source') applied = applySourceEdit(version, edit);
-    else if (edit?.kind === 'events') applied = applyEventEdit(version, edit.changes);
+    else if (edit?.kind === 'events') {
+        applied = applyEventEdit(version, edit.changes);
+        if (action !== 'commit' && edit.markers) applied.markers = applyMarkersEdit(version, edit.markers);
+    }
     else if (edit?.kind === 'voices') applied = applyVoicesEdit(version, edit);
     else if (edit?.kind === 'instructions') applied = applyInstructionsEdit(version, edit);
     else if (edit?.kind === 'languages') applied = applyLanguagesEdit(version, edit, action !== 'commit');
@@ -108,7 +113,23 @@ async function editProject(directory, id, versionId, action, edit, validate) {
     }
     else throw new ProjectError('invalid-event');
 
-    if (before) await validate(before, editorData(version), applied);
+    if (before) {
+        const after = editorData(version);
+        const relocation = await validate(before, after, applied);
+        if (relocation?.changes.length) {
+            const moved = applyEventEdit(version, relocation.changes).changes;
+            const byId = new Map(applied.changes.map((change) => [change.id, change]));
+            for (const change of moved) {
+                const prior = byId.get(change.id);
+                byId.set(change.id, prior ? { ...change, expected: prior.expected } : change);
+            }
+            applied.changes = [...byId.values()];
+        }
+        if (relocation && relocation.markers.some((marker, index) => marker.frame !== after.markers[index]?.frame)) {
+            applied.markers = applyMarkersEdit(version, { expected: after.markers, markers: relocation.markers });
+        }
+    }
+    if (version.data.inputs) delete version.data.inputs.trim;
 
     const next = action === 'commit'
         ? { entries: [...entries.slice(Math.max(0, cursor + 1 - historyLimit), cursor), applied], cursor: Math.min(cursor + 1, historyLimit) }

@@ -1,3 +1,4 @@
+const { isRetime } = require('./retime-event.cjs');
 const { isEventId } = require('./click-event.cjs');
 
 const zoomType = 'zoom';
@@ -9,6 +10,8 @@ function isZoom(event) {
     return event?.type === zoomType;
 }
 
+const usesOutputZooms = (events) => events.some((event) => isRetime(event) || (isZoom(event) && event.outputDuration));
+
 function isLegacyZoom(event) {
     return event?.type === 'zoom-in' || event?.type === 'zoom-out';
 }
@@ -19,7 +22,8 @@ function readZoomEvent(event) {
     if (![frame, point?.x, point?.y, scale, durationFrames].every(Number.isSafeInteger)
         || frame < 0 || point.x < 0 || point.y < 0 || scale < minZoomScale || durationFrames < 1
         || !Number.isSafeInteger(frame + durationFrames)) return null;
-    return { id, type: zoomType, frame, point: { x: point.x, y: point.y }, scale, durationFrames, easing: zoomEasing };
+    return { id, type: zoomType, frame, point: { x: point.x, y: point.y }, scale, durationFrames, easing: zoomEasing,
+        ...(event.outputDuration === true ? { outputDuration: true } : {}) };
 }
 
 function upgradeStoredZoom(event) {
@@ -30,7 +34,7 @@ function upgradeStoredZoom(event) {
 
 function sameZoomEvent(left, right) {
     return left.id === right.id && left.frame === right.frame && left.scale === right.scale
-        && left.durationFrames === right.durationFrames
+        && left.durationFrames === right.durationFrames && Boolean(left.outputDuration) === Boolean(right.outputDuration)
         && left.point.x === right.point.x && left.point.y === right.point.y;
 }
 
@@ -88,5 +92,5 @@ function zoomOutputLimits(event, events, picture) {
 
 module.exports = {
     zoomType, zoomEasing, minZoomScale, maxGestureScale, isZoom, isLegacyZoom, readZoomEvent, upgradeStoredZoom,
-    sameZoomEvent, zoomLimits, validateZoomSequence, zoomOutputRange, zoomOutputLimits, outputZooms,
+    sameZoomEvent, usesOutputZooms, zoomLimits, validateZoomSequence, zoomOutputRange, zoomOutputLimits, outputZooms,
 };

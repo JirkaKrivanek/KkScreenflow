@@ -15,6 +15,7 @@
     --event-zoom: #62dec6;
     --event-voiceover: #cdb3ff;
     --event-freeze: #8ed3ff;
+    --event-cut: #ffd35a;
     --event-slowdown: #ff9aaf;
     --timeline-second-line: #b7c1ed30;
     --timeline-selection-border: #b9b9bd;
@@ -53,6 +54,7 @@
     --event-zoom: #006a58;
     --event-voiceover: #643c9d;
     --event-freeze: #005b87;
+    --event-cut: #af7700;
     --event-slowdown: #9c3150;
     --timeline-second-line: #354d8d35;
     --timeline-selection-border: #65656c;
@@ -103,6 +105,7 @@ button { font: inherit; }
 [data-type='click'] { --event-color: var(--event-click); }
 [data-type='zoom'] { --event-color: var(--event-zoom); }
 [data-type='voiceover'] { --event-color: var(--event-voiceover); }
+[data-type='cut'] { --event-color: var(--event-cut); }
 [data-type='freeze'] { --event-color: var(--event-freeze); }
 [data-type='slowdown'] { --event-color: var(--event-slowdown); }
 

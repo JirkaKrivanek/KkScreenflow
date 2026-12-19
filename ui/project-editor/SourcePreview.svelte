@@ -10,12 +10,13 @@
     import { formatFrameDuration, formatFrameTime } from './source-time.mjs';
     import { zoomAtFrame, zoomTransform } from './zoom-preview.mjs';
     import { createPreviewAudio, voiceoverCues } from './preview-audio.mjs';
+    import retimeEvents from '../../src/retime-event.cjs';
     import { shortcutTitle, shortcutAria } from '../shortcuts.mjs';
 
     let {
         clip, media, clock, frame, loading, unavailable, indexPending, text, onDuration, onSeek, onPlaybackFrame,
         raster, display, selected, editing, onGeometry, onPoint, events, clickStyle, clickAppearance, showEffectsPreview, onTogglePreview, scaleControl, projectName,
-        shortcuts, platform, recordings, visibleEvents, primaryLanguage, audioSettings, loadAudio, timelineClock, retimeOffset = 0,
+        shortcuts, platform, recordings, visibleEvents, primaryLanguage, audioSettings, loadAudio, timelineClock, scrubClock = timelineClock, retimeOffset = 0,
     } = $props();
     let video = $state();
     let canvas;
@@ -109,7 +110,7 @@
         event.preventDefault();
         const direction = Math.sign(delta);
         if (!wheelStep || event.timeStamp - wheelStep.last > 160 || direction !== wheelStep.direction || wheelStep.shift !== event.shiftKey) {
-            wheelStep = { direction, shift: event.shiftKey, pixels: 0, target: outputPosition };
+            wheelStep = { direction, shift: event.shiftKey, pixels: 0, target: scrubClock.position(frame, retimeOffset) };
         }
         wheelStep.last = event.timeStamp;
         if (event.deltaMode === 0) {
@@ -118,8 +119,8 @@
             wheelStep.pixels %= 24;
         }
         if (event.shiftKey) {
-            wheelStep.target = Math.max(0, Math.min(timelineClock.duration, wheelStep.target + direction));
-            const anchor = timelineClock.nearestAnchor(wheelStep.target);
+            wheelStep.target = Math.max(0, Math.min(scrubClock.duration, wheelStep.target + direction));
+            const anchor = scrubClock.nearestAnchor(wheelStep.target);
             onSeek(anchor.frame, true, anchor.retimeOffset);
         } else {
             seekStep(direction);
@@ -131,7 +132,7 @@
             onSeek(clock.clampFrame(frame + direction));
             return;
         }
-        const anchor = timelineClock.nearestAnchor(outputPosition + direction / timelineClock.fps);
+        const anchor = scrubClock.nearestAnchor(scrubClock.position(frame, retimeOffset) + direction / scrubClock.fps);
         onSeek(anchor.frame, true, anchor.retimeOffset);
     }
 
@@ -201,7 +202,9 @@
     function playRetimed() {
         const timing = timelineClock;
         const { fps, picture } = timing;
-        const end = timing.duration;
+        const end = events.some(retimeEvents.isCut)
+            ? cues.reduce((duration, cue) => Math.max(duration, cue.end), timing.duration)
+            : timing.duration;
         const from = outputPosition >= (picture.duration - 1) / fps ? 0 : outputPosition;
         const state = { time: from, origin: performance.now(), frame: -1, segment: null, startingVideo: false };
         retimed = state;

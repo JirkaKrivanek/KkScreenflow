@@ -10,11 +10,11 @@ const retime = (id, frame, mode, durationFrames = 1) => ({
     id, frame, type: 'retime', mode, durationFrames, speed: 50, durationMs: 1000,
 });
 
-function setup(allEvents, ids, { trim, durations = new Map(), index, grab = ids[0] } = {}) {
+function setup(allEvents, ids, { durations = new Map(), index, grab = ids[0] } = {}) {
     const source = sourceClock({ fps, frames: index?.starts.length ?? 100 }, index, 10);
     const make = (items, forceGrid = false) => {
         const grid = outputGrid(source, items, fps);
-        return grid.error ? null : outputClock(source, items, fps, trim, grid, forceGrid);
+        return grid.error ? null : outputClock(source, items, fps, grid, forceGrid);
     };
     const clock = make(allEvents);
     const group = ids.map((id) => allEvents.find((event) => id === event.id));
@@ -47,10 +47,10 @@ test('the group can jump a voiceover on another track without compressing its sp
     assert.equal(nearest(placement, .8, after), null);
 });
 
-test('a group must leave existing cross-track overlaps and stay within the trimmed timeline', () => {
+test('a group must leave existing cross-track overlaps and stay within the retained timeline', () => {
     const duration = new Map([['v', 1]]);
-    const placement = setup([point('a', 20), zoom('b', 25, 10), point('v', 25, 'voiceover')], ['a', 'b'], {
-        trim: { start: { frame: 15, retimeOffset: 0 }, end: { frame: 50, retimeOffset: 0 } },
+    const placement = setup([point('a', 20), zoom('b', 25, 10), point('v', 25, 'voiceover'),
+        retime('left', 0, 'cut', 15), retime('right', 50, 'cut', 50)], ['a', 'b'], {
         durations: duration,
     });
     assert.equal(placement.exact(.5, 'start'), null);

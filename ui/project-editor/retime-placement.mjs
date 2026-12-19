@@ -1,7 +1,7 @@
 import { firstFrame, nearestFrameBetween } from './source-time.mjs';
 import retimeEvent from '../../src/retime-event.cjs';
 
-const { isRetime, isFreeze, compareRetimes, retimeSourceEnd, retimeSourceLimits, freezeLimits } = retimeEvent;
+const { isRetime, isCut, isFreeze, compareRetimes, retimeSourceEnd, retimeSourceLimits, freezeLimits } = retimeEvent;
 
 function holdOrder(event, frame, previous, next) {
     const left = isFreeze(previous) && previous.frame === frame ? previous.holdOrder ?? 0 : -Infinity;
@@ -15,7 +15,7 @@ function holdOrder(event, frame, previous, next) {
 
 export function createRetimePlacement(clock, events, event) {
     if (!clock || clock.retimeError) return [];
-    const others = events.filter((other) => other.id !== event.id && isRetime(other)).sort(compareRetimes);
+    const others = events.filter((other) => other.id !== event.id && isRetime(other) && isCut(other) === isCut(event)).sort(compareRetimes);
     const length = retimeSourceEnd(event) - event.frame;
     const gaps = [];
     for (let i = 0; i <= others.length; i++) {
@@ -29,6 +29,10 @@ export function createRetimePlacement(clock, events, event) {
             if (isFreeze(previous) && previous.frame === frame) return clock.eventEnd(previous);
             return clock.boundary(frame);
         };
+        if (isCut(event)) {
+            gaps.push({ first, last, start, end: (frame) => clock.boundary(frame + length), previous, next });
+            continue;
+        }
         first = firstFrame(first, last, (frame) => start(frame) >= 0);
         const endAt = length ? (frame) => clock.boundary(frame + length) : start;
         last = firstFrame(first, last, (frame) => length ? endAt(frame) > clock.duration : start(frame) >= clock.duration) - 1;

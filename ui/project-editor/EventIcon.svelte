@@ -16,6 +16,9 @@
         <path d="M5.5 10.5v.5a6.5 6.5 0 0 0 13 0v-.5M12 17.5V21m-3 0h6" />
     {:else if type === 'freeze'}
         <path d="M12 3v18M4.2 7.5l15.6 9m0-9-15.6 9M9 5l3 3 3-3m-6 14 3-3 3 3M5 10.5l4-.8-.8-4M19 13.5l-4 .8.8 4M5 13.5l4 .8-.8 4M19 10.5l-4-.8.8-4" />
+    {:else if type === 'cut'}
+        <circle cx="6" cy="6" r="3" /><circle cx="6" cy="18" r="3" />
+        <path d="m8.2 8.2 12.3 12.3M8.2 15.8 20.5 3.5" />
     {:else if type === 'slowdown'}
         <path d="M6 17a7.5 7.5 0 1 1 12 0H6Zm6-3 3-4" />
         <path d="M10 20h4" />

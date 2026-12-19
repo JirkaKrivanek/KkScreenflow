@@ -1,4 +1,4 @@
-const { isRetime, isFreeze, compareRetimes, retimeSourceEnd, validateRetimeSequence } = require('./retime-event.cjs');
+const { isRetime, isCut, isFreeze, compareRetimes, retimeSourceEnd, validateRetimeSequence } = require('./retime-event.cjs');
 
 function normalFrameRate(reported) {
     const rate = [23.976, 29.97, 47.952, 59.94, 119.88].find((fps) => Math.abs(reported - fps) < .001);
@@ -16,7 +16,10 @@ function picturePlan(events, count, fps) {
     };
     for (const event of events.filter(isRetime).sort(compareRetimes)) {
         const boundary = at(event.frame);
-        if (isFreeze(event)) {
+        if (isCut(event)) {
+            boundary.cut = event;
+            at(retimeSourceEnd(event)).cutEnd = event;
+        } else if (isFreeze(event)) {
             (boundary.holds ??= []).push(event);
         } else {
             boundary.speedChange = event;
@@ -26,6 +29,7 @@ function picturePlan(events, count, fps) {
     let sourceFrame = 0;
     let outputFrame = 0;
     let activeSpeed;
+    let activeCut;
     let exactOutput = 0;
     const segments = [];
     const holds = new Map();
@@ -33,20 +37,30 @@ function picturePlan(events, count, fps) {
     const ranges = new Map();
     for (const [frame, boundary] of [...boundaries].sort(([a], [b]) => a - b)) {
         if (frame > sourceFrame) {
-            const speed = activeSpeed ?? 100;
-            exactOutput += (frame - sourceFrame) * 100 / speed;
-            // A nonempty source span must survive on the output grid, even next to a freeze.
-            if (Math.round(exactOutput) <= outputFrame) exactOutput = outputFrame + 1;
-            const end = Math.round(exactOutput);
-            segments.push({ source: sourceFrame, sourceEnd: frame, start: outputFrame, end, speed });
-            outputFrame = end;
+            if (!activeCut) {
+                const speed = activeSpeed ?? 100;
+                exactOutput += (frame - sourceFrame) * 100 / speed;
+                // Keep each nonempty retained span on the output grid.
+                if (Math.round(exactOutput) <= outputFrame) exactOutput = outputFrame + 1;
+                const end = Math.round(exactOutput);
+                segments.push({ source: sourceFrame, sourceEnd: frame, start: outputFrame, end, speed });
+                outputFrame = end;
+            }
             sourceFrame = frame;
+        }
+        if (boundary.cutEnd) {
+            ranges.get(boundary.cutEnd.id).end = outputFrame;
+            activeCut = undefined;
+        }
+        if (boundary.cut) {
+            activeCut = boundary.cut;
+            ranges.set(activeCut.id, { start: outputFrame, end: outputFrame });
         }
         if (boundary.speedEnd) {
             activeSpeed = undefined;
             ranges.get(boundary.speedEnd.id).end = outputFrame;
         }
-        if (boundary.holds?.length) {
+        if (!activeCut && boundary.holds?.length) {
             const start = outputFrame;
             holds.set(frame, start);
             for (const event of boundary.holds) {
@@ -68,6 +82,7 @@ function picturePlan(events, count, fps) {
         if (holds.has(frame)) return holds.get(frame);
         if (frame >= count) return outputFrame;
         const segment = segments.find(({ source, sourceEnd, speed }) => speed && frame >= source && frame < sourceEnd);
+        if (!segment) return segments.find(({ source }) => source > frame)?.start ?? outputFrame;
         const start = segment.start + Math.round((frame - segment.source) * (segment.end - segment.start) / (segment.sourceEnd - segment.source));
         return Math.min(start, segment.end - 1);
     }
@@ -80,15 +95,16 @@ function picturePlan(events, count, fps) {
 
     function fromOutput(output) {
         const target = Math.max(0, Math.min(outputFrame - 1, output));
-        const segment = segments.find(({ start, end, speed }) => speed > 100 && start <= target && target < end);
-        if (segment) {
+        const segment = segments.find(({ start, end }) => start <= target && target < end);
+        if (!segment.speed) return { frame: segment.source, retimeOffset: target - segment.start };
+        if (segment.speed > 100) {
             const frame = segment.source + Math.round((target - segment.start)
                 * (segment.sourceEnd - segment.source) / (segment.end - segment.start));
             const retimeOffset = target - sourceStart(frame);
-            if (retimeOffset >= 0 && toOutput(frame, retimeOffset) === target) return { frame, retimeOffset };
+            if (frame < segment.sourceEnd && retimeOffset >= 0 && toOutput(frame, retimeOffset) === target) return { frame, retimeOffset };
         }
-        let low = 0;
-        let high = count;
+        let low = segment.source;
+        let high = segment.sourceEnd;
         while (low + 1 < high) {
             const middle = Math.floor((low + high) / 2);
             if (sourceStart(middle) <= target) low = middle;
@@ -113,7 +129,10 @@ function indexedPicturePlan(events, count, fps, starts) {
         : Math.min(count - 1, Math.round((starts[frame] - origin) * fps));
     const retimes = events.filter(isRetime);
     // Keep distinct retime boundaries distinct when irregular samples round to the same Resolve frame.
-    const boundaries = [...new Set(retimes.flatMap((event) => [event.frame, retimeSourceEnd(event)]))].sort((a, b) => a - b);
+    const boundaries = [...new Set([
+        ...(retimes.some(isCut) ? [0, starts.length] : []),
+        ...retimes.flatMap((event) => [event.frame, retimeSourceEnd(event)]),
+    ])].sort((a, b) => a - b);
     if (boundaries.length > count + Number(boundaries.at(-1) === starts.length)) {
         return { error: 'timeline-retime-grid' };
     }
@@ -122,6 +141,7 @@ function indexedPicturePlan(events, count, fps, starts) {
         return Math.min(count - remaining, nominal(frame));
     });
     for (let i = 1; i < cells.length; i++) cells[i] = Math.max(cells[i], cells[i - 1] + 1);
+    const cutEdges = new Set(retimes.filter(isCut).flatMap((event) => [event.frame, retimeSourceEnd(event)]));
     function project(frame) {
         let low = 0;
         let high = boundaries.length;
@@ -131,7 +151,8 @@ function indexedPicturePlan(events, count, fps, starts) {
             else high = middle;
         }
         if (boundaries[low] === frame) return cells[low];
-        return Math.max(cells[low - 1] ?? 0, Math.min(cells[low] ?? count, nominal(frame)));
+        const nextIsCut = cutEdges.has(boundaries[low]);
+        return Math.max(cells[low - 1] ?? 0, Math.min((cells[low] ?? count) - Number(nextIsCut), nominal(frame)));
     }
 
     const freezes = new Map();
@@ -143,6 +164,9 @@ function indexedPicturePlan(events, count, fps, starts) {
         }
         return { ...event, frame, durationFrames: project(retimeSourceEnd(event)) - frame };
     });
+    const cutStarts = new Set(retimes.filter(isCut).map(({ frame }) => frame));
+    const spliceFrames = new Map(retimes.filter(isCut).map(retimeSourceEnd)
+        .filter((frame) => frame < starts.length && !cutStarts.has(frame)).map((frame) => [project(frame), frame]));
     const grid = picturePlan(changes, count, fps);
     if (grid.error) return grid;
     function toOutput(frame, offset = 0) {
@@ -159,6 +183,8 @@ function indexedPicturePlan(events, count, fps, starts) {
         const anchor = grid.fromOutput(output);
         const hold = freezes.get(anchor.frame);
         if (hold !== undefined) return { ...anchor, frame: hold };
+        const splice = spliceFrames.get(anchor.frame);
+        if (splice !== undefined) return { ...anchor, frame: splice };
         let low = 0;
         let high = starts.length;
         while (low + 1 < high) {

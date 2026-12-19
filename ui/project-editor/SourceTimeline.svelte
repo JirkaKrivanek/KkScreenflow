@@ -19,14 +19,14 @@
 
     const { shiftedFrame, hasSourceRange, sourceRangeLimits, canOffsetEvent } = projectEvents;
     const { isZoom } = zoomEvents;
-    const { isRetime, isFreeze, isSpeedChange } = retimeEvent;
+    const { isRetime, isCut, isFreeze, isSpeedChange } = retimeEvent;
     const { shiftedMarkerFrame } = projectMarkers;
 
     let {
         clip, media, display, clock, frame, text, platform, shortcuts, onSeek, events, allEvents, makeRetimeClock, selectedIds, onSelect, onDeselect, onMove, onResize, busy,
         onSelectEvents, onSelectionPreview, onMoveGroup, canMoveRetimedGroup,
-        onDragStart, onMovePreview, warnings, voiceoverDurations, crossesVoiceoverBoundary, markers, snapping, onToggleMarker, onClearMarkers, onToggleSnap,
-        trimActions, onTrim, editorLayout, onTrackHeights, canScanScenes, onScanScenes, selectedMarker, onSelectMarker, onMoveMarker, retimeOffset = 0,
+        onDragStart, onMovePreview, warnings, voiceoverDurations, markers, snapping, onToggleMarker, onClearMarkers, onToggleSnap,
+        canAddMarker, editorLayout, onTrackHeights, canScanScenes, onScanScenes, selectedMarker, onSelectMarker, onMoveMarker, retimeOffset = 0,
         initialView, onRestorePlayhead, onSaveView,
     } = $props();
     let viewport;
@@ -77,6 +77,14 @@
         tracks.find((group) => group.track === 'voiceovers'),
     ].filter(Boolean));
     const retimes = $derived(layoutClock?.picture ? layoutEvents.filter((event) => layoutClock.picture.ranges.has(event.id)) : []);
+    const collapsedCuts = $derived(retimes.filter((event) => isCut(event) && layoutClock.expandedCutId !== event.id));
+    function cutStack(event, start) {
+        const nearby = (time) => Math.abs(time - start) * timelineWidth / clock.duration < 20;
+        const expanded = retimes.find(({ id }) => id === layoutClock.expandedCutId);
+        const raised = expanded && (nearby(layoutClock.eventPosition(expanded)) || nearby(layoutClock.eventEnd(expanded)));
+        return Number(Boolean(raised)) + collapsedCuts.filter((cut) => cut.frame < event.frame
+            && nearby(layoutClock.eventPosition(cut))).length;
+    }
     let positionPreview = $derived(groupDraft ? null : dragPreview ?? keyboardPreview);
     let itemPosition = $derived(clock && positionPreview ? clock.position(positionPreview.frame, positionPreview.retimeOffset) / clock.duration : 0);
     let headPreview = $derived(dragHead ?? keyboardPreview);
@@ -301,6 +309,36 @@
         onMovePreview(dragHead.frame, dragHead.retimeOffset);
     }
 
+    function updateCut(time) {
+        const { item, edge, shift } = gesture;
+        if (!gesture.cutGaps) gesture.cutGaps = createRetimePlacement(clock, allEvents, item);
+        const limits = sourceRangeLimits(item, allEvents, clock.count);
+        const resolve = (side, target, rounded) => {
+            if (edge) return trimSourceRange(clock, item, side, target, rounded, { ...limits, first: limits.earliestStart });
+            return placeRetime(gesture.cutGaps, rounded ? Math.round(target) : target,
+                item, gesture.gap, 3 * clock.duration / timelineWidth, side)?.edit;
+        };
+        const anchors = edge ? [{ edge, time }] : [{ edge: 'start', time }];
+        const edit = snap(anchors, (side, target) => {
+            const result = resolve(side, target, false);
+            if (!result) return null;
+            const boundary = side === 'end' ? item.frame + result.durationFrames : result.frame;
+            return Math.abs(clock.boundary(boundary) - target) <= .51 / clock.fps ? result : null;
+        }) ?? resolve(edge ?? 'start', time, shift);
+        if (!edit || (edit.frame === (dragPreview?.frame ?? item.frame)
+            && (edit.durationFrames ?? item.durationFrames) === (dragPreview?.retimeEdit?.durationFrames ?? item.durationFrames))) return;
+        const next = { ...item, ...edit };
+        const proposed = makeRetimeClock(allEvents.map((event) => event.id === item.id ? next : event), item.id);
+        if (!proposed) return;
+        dragPreview = { id: item.id, frame: next.frame, retimeEdit: edit, clock: proposed };
+        dragHead = draggedPlayheadAnchor(proposed, proposed.eventPosition(next), gesture.playhead, dragHead ?? { frame, retimeOffset });
+        onMovePreview(dragHead.frame, dragHead.retimeOffset);
+        if (edge) durationFeedback = {
+            left: Math.max(4, Math.min(window.innerWidth - 104, gesture.x + 12)), top: Math.max(4, gesture.y - 32),
+            seconds: proposed.eventEnd(next) - proposed.eventPosition(next),
+        };
+    }
+
     function updateRetime(time) {
         const { item, edge, shift } = gesture;
         if (!Object.hasOwn(gesture, 'base')) {
@@ -359,7 +397,13 @@
     function updateZoom(time) {
         const { item, edge, shift } = gesture;
         if (!gesture.zoomAxis) {
-            gesture.zoomAxis = zoomPlacementAxis(clock, allEvents);
+            const playback = clock.playback ?? clock;
+            const axis = zoomPlacementAxis(playback, allEvents);
+            if (axis && clock.displayTime) {
+                const at = axis.at;
+                axis.at = (index) => clock.displayTime(at(index));
+            }
+            gesture.zoomAxis = axis;
             if (!gesture.zoomAxis) return;
             gesture.gaps = zoomMoveGaps(gesture.zoomAxis, item);
         }
@@ -489,7 +533,8 @@
             }
             const event = gesture.item;
             if (isRetime(event)) {
-                updateRetime(time);
+                if (isCut(event)) updateCut(time);
+                else updateRetime(time);
                 return;
             }
             if (isZoom(event)) {
@@ -691,7 +736,11 @@
     }
 
     function deselectFromBackground(event) {
-        if (event.button === 0 && !event.target.closest('button, .ruler')) onDeselect();
+        if (event.button !== 0 || event.target.closest('button, .ruler')) return;
+        const rect = ruler.getBoundingClientRect();
+        const target = clock?.anchorAt((event.clientX - rect.left) / rect.width * clock.duration).frame;
+        const cut = clock?.expandedCutId && allEvents.find(({ id }) => id === clock.expandedCutId);
+        if (!cut || target < cut.frame || target >= cut.frame + cut.durationFrames) onDeselect();
     }
 </script>
 
@@ -709,17 +758,7 @@
                 <ActionIcon type="magnet" />
             </button>
             <span class="tool-divider" aria-hidden="true"></span>
-            {#each ['start', 'reset', 'end'] as side}
-                {@const label = text.trim[side]}
-                <span class="trim-tool" title={side !== 'reset' && trimActions.blocked ? text.trim.blocked : label}>
-                    <button type="button" class="button secondary mode" disabled={busy || !trimActions[side]}
-                        aria-label={label} onclick={() => onTrim(side)}>
-                        <ActionIcon type={`trim-${side}`} />
-                    </button>
-                </span>
-            {/each}
-            <span class="tool-divider" aria-hidden="true"></span>
-            <button type="button" class="button secondary mode" aria-pressed={markers.some((marker) => marker.frame === frame)} disabled={!clock || busy}
+            <button type="button" class="button secondary mode" aria-pressed={markers.some((marker) => marker.frame === frame)} disabled={!clock || busy || !canAddMarker}
                 aria-label={text.timelineMarker} title={shortcutTitle(text.timelineMarker, 'toggleMarker', platform, shortcuts)}
                 aria-keyshortcuts={shortcutAria('toggleMarker', platform, shortcuts)} onclick={onToggleMarker}>
                 <ActionIcon type="marker" />
@@ -828,19 +867,24 @@
                                 {@const length = layoutClock.eventEnd(event) - start}
                                 {@const appearance = eventAppearance(event)}
                                 {@const picked = positionPreview ? positionPreview.id === event.id : selectedIds.has(event.id)}
-                                {@const label = `${text.eventTypes[appearance]} · ${isSpeedChange(event) ? `${event.speed}% · ` : ''}${text.durationValue(length)}`}
-                                <button type="button" class="event-marker retime-region" data-type={appearance}
+                                {@const collapsed = isCut(event) && layoutClock.expandedCutId !== event.id}
+                                {@const stack = collapsed ? cutStack(event, start) : 0}
+                                {@const label = `${text.eventTypes[appearance]} · ${isSpeedChange(event) ? `${event.speed}% · ` : ''}${text.eventFrame(event.frame + 1)}${length > 0 ? ` · ${text.durationValue(length)}` : ''}`}
+                                <button type="button" class="event-marker retime-region" data-type={appearance} class:cut-diamond={collapsed}
                                     data-timeline-event={event.id} class:chosen={picked} aria-pressed={picked}
-                                    style:left={`${start / clock.duration * 100}%`} style:width={`${length / clock.duration * 100}%`}
+                                    style:left={collapsed ? `clamp(0px, ${start / clock.duration * 100}% - 10px, 100% - 20px)` : `${start / clock.duration * 100}%`}
+                                    style:width={collapsed ? '20px' : `${length / clock.duration * 100}%`}
+                                    style:--cut-stack={stack}
                                     title={label} aria-label={label}
                                     onpointerdown={(pointer) => startItem(pointer, event, start / clock.duration)}
                                     onclick={(pointer) => { if (pointer.detail === 0) onSelect(event); }}>
+                                    {#if collapsed}<span class="click-diamond" aria-hidden="true"></span>{/if}
                                     <span class="retime-badge" aria-hidden="true">
-                                        <EventIcon type={appearance} size={14} />
+                                        <EventIcon type={appearance} size={collapsed ? 11 : 14} />
                                         {#if isSpeedChange(event)}<span class="retime-percentage">{event.speed}%</span>{/if}
                                     </span>
-                                    {#if !(picked && selectedIds.size > 1)}
-                                        {#if isSpeedChange(event)}
+                                    {#if !collapsed && !(picked && selectedIds.size > 1)}
+                                        {#if hasSourceRange(event)}
                                             <span class="duration-handle" data-edge="start" aria-hidden="true" title={text.resizeStart}></span>
                                         {/if}
                                         <span class="duration-handle" data-edge="end" aria-hidden="true" title={text.resizeEnd}></span>
@@ -863,15 +907,10 @@
                                         : moving && marker.event.type === 'zoom' && clock.retimed
                                             ? voiceoverSpan(durationDraft / clock.fps, markerPosition, clock, timelineWidth)
                                             : (clock.boundary(positionPreview.frame + durationDraft) / clock.duration - markerPosition) * timelineWidth}
-                                {@const voicePosition = moving ? positionPreview : marker.event}
-                                {@const overflow = groupDraft && voiceDuration
-                                    ? groupDraft.clock.eventPosition(marker.event) < 0
-                                        || groupDraft.clock.eventPosition(marker.event) + voiceDuration > groupDraft.clock.duration + 1e-8
-                                    : crossesVoiceoverBoundary(voicePosition.frame, voicePosition.retimeOffset, voiceDuration)}
                                 {@const box = markerBox(markerPosition, span, timelineWidth, appearance, marker.compactStart, marker.compactEnd)}
                                 {@const warning = warnings.get(marker.event.id)}
-                                {@const invalid = overflow || Boolean(warning)}
-                                {@const details = voiceDuration ? ` · ${text.durationValue(voiceDuration)}${overflow ? ` · ${text.voiceoverOutsideTimeline}` : ''}` : ''}
+                                {@const invalid = Boolean(warning)}
+                                {@const details = voiceDuration ? ` · ${text.durationValue(voiceDuration)}` : ''}
                                 {@const label = `${eventLabel(marker.event, text)} · ${text.eventFrame((moving ? positionPreview.frame : marker.event.frame) + 1)}${details}${warning ? ` · ${warning}` : ''}`}
                                 <button type="button" class="event-marker" data-timeline-event={marker.event.id}
                                     data-type={appearance} class:chosen={picked} class:invalid
@@ -926,8 +965,6 @@
     .duration-feedback { position: fixed; z-index: 3; white-space: nowrap; font-size: 12px; font-weight: 650; }
     .zoom { display: flex; align-items: center; gap: 4px; }
     .zoom .button { min-height: 27px; min-width: 29px; padding: 2px 7px; font-size: 12px; }
-    .trim-tool { display: inline-flex; }
-    .trim-tool .button:disabled { pointer-events: none; }
     .zoom .mode { padding-inline: 5px; }
     .zoom .mode[aria-pressed='true'] { color: var(--accent-text); border-color: var(--accent-text); background: var(--selection); }
     .tool-divider { height: 23px; margin-inline: 3px; border-inline-start: 1px solid var(--border-strong); }
@@ -1080,6 +1117,12 @@
         container-type: inline-size;
     }
     .retime-region.chosen { z-index: 2; }
+    .retime-region.cut-diamond {
+        overflow: visible; height: 20px; bottom: calc(3px + 17px * var(--cut-stack)); z-index: 3;
+        background: transparent; box-shadow: none;
+    }
+    .cut-diamond .retime-badge { position: relative; }
+    .cut-diamond:is(:hover, :focus-visible) .click-diamond { background: currentColor; }
     .retime-badge {
         display: none; align-items: center; justify-content: center; gap: 3px;
         height: 100%; white-space: nowrap; font-size: 11px; font-weight: 700;

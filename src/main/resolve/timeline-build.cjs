@@ -6,7 +6,6 @@ const { recordedNarration } = require('../projects/narration-generation.cjs');
 const { fingerprint } = require('../projects/narration-text.cjs');
 const { ResolveError } = require('./bridge.cjs');
 const { outputModes } = require('../../timeline-output.cjs');
-const { visibleAt } = require('../../timeline-trim.cjs');
 const { planTimelines, sourcePicture, readSourceStarts, validateVoiceoverBounds } = require('./timeline-plan.cjs');
 const { openBuildStore } = require('./timeline-assets.cjs');
 const { writeTimeline } = require('./timeline-writer.cjs');
@@ -190,19 +189,16 @@ function createTimelineBuilder({ activeMediaPool, selectedSource, selectedMusic,
             if (choice && !destination) throw new ResolveError('timeline-output-bin-unavailable');
             const store = openBuildStore(directory, poolId, request.projectId, settings);
             const index = store.read();
-            const starts = data.events.length || data.markers.length || data.trim?.start || data.trim?.end
+            const starts = data.events.length || data.markers.length
                 ? await readSourceStarts(output.properties) : undefined;
             const source = sourcePicture(data, output.properties, starts);
-            const visible = (event) => visibleAt(source.full.toOutput(event.frame, event.retimeOffset), source.bounds);
             const recordings = [];
             let skippedVoiceovers = 0;
             if (data.events.some(({ type }) => type === 'voiceover')) {
                 const audio = await openAudioStore(directory, versionId);
-                const { issues: allIssues, ready } = recordedNarration(data, ai.read(), audio.items);
+                const { issues, ready } = recordedNarration(data, ai.read(), audio.items);
                 validateVoiceoverBounds(ready, source);
-                const visibleIds = new Set(data.events.filter(visible).map(({ id }) => id));
-                const issues = allIssues.filter(({ id }) => visibleIds.has(id));
-                for (const { id, frame, retimeOffset, language, duration } of ready.filter(visible)) {
+                for (const { id, frame, retimeOffset, language, duration } of ready) {
                     let recording;
                     try {
                         recording = await audio.read(id, language);
@@ -214,7 +210,7 @@ function createTimelineBuilder({ activeMediaPool, selectedSource, selectedMusic,
                 }
                 if (issues.length) {
                     const approval = fingerprint([request.projectId, versionId, poolId, clipId, choice?.id, base, request.mode,
-                        data.languages, data.output, data.trim, issues]);
+                        data.languages, data.output, data.events.filter(({ mode }) => mode === 'cut'), issues]);
                     if (request.voiceoverApproval !== approval) return { voiceoverReview: { issues, approval } };
                     skippedVoiceovers = issues.length;
                 }

@@ -82,7 +82,7 @@ export function voiceoverSpan(duration, position, clock, width) {
 }
 
 function eventEndTime(event, clock, start, voiceoverDuration) {
-    if (event.type === 'voiceover' && voiceoverDuration > 0) return Math.min(clock.duration, start + voiceoverDuration);
+    if (event.type === 'voiceover' && voiceoverDuration > 0) return Math.min(clock.duration, clock.voiceoverEnd?.(event, voiceoverDuration) ?? start + voiceoverDuration);
     if (hasSourceRange(event) || (isFreeze(event) && clock.picture)) {
         return clock.eventEnd?.(event) ?? clock.boundary(event.frame + sourceSpan(event));
     }

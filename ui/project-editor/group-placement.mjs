@@ -2,10 +2,11 @@ import projectEvents from '../../src/project-event.cjs';
 import retimeEvents from '../../src/retime-event.cjs';
 import zoomEvents from '../../src/zoom-event.cjs';
 import { firstFrame } from './source-time.mjs';
+import cutPlacement from '../../src/cut-placement.cjs';
 import { createRetimePlacement, placeRetime } from './retime-placement.mjs';
 
 const { hasSourceRange, sameEvent } = projectEvents;
-const { isRetime, retimeSourceEnd } = retimeEvents;
+const { isCut, isRetime, retimeSourceEnd } = retimeEvents;
 const { isZoom, validateZoomSequence } = zoomEvents;
 const epsilon = 1e-8;
 
@@ -23,7 +24,7 @@ function collisionRange({ start, end }) {
 }
 
 function occupiedTimes(events, clock, durations) {
-    const ranges = events.filter((event) => event.frame < clock.count)
+    const ranges = events.filter((event) => !isCut(event) && event.frame < clock.count)
         .map((event) => collisionRange(eventTimeRange(clock, event, durations)))
         .sort((a, b) => a.start - b.start);
     const merged = [];
@@ -59,7 +60,7 @@ export function createGroupPlacement({ clock, allEvents, group, grabbed, duratio
     const timeAt = clock.picture ? (index) => index / clock.fps : clock.position;
     const indexAt = clock.picture ? (time) => Math.round(time * clock.fps) : clock.nearestFrame;
     const occupied = movingRetimes.length ? null : occupiedTimes(stationary, clock, durations);
-    const last = clock.picture ? clock.picture.duration - 1 : clock.count - 1;
+    const last = clock.picture ? clock.picture.duration - Number(!isCut(grabbed)) : clock.count - 1;
     const earliest = Math.min(...Array.from(ranges.values(), ({ start }) => start));
     const first = firstFrame(0, last, (index) => earliest + timeAt(index) - origin >= -epsilon);
     if (first > last) return null;
@@ -107,12 +108,12 @@ export function createGroupPlacement({ clock, allEvents, group, grabbed, duratio
             const ideal = ranges.get(event.id).start + delta;
             const next = moved.get(event.id) ?? movePoint(event, active, ideal);
             const range = eventTimeRange(active, next, durations);
-            const obstacle = conflict(range, blocked);
-            const outside = !fits(range, active.duration)
+            const obstacle = !isCut(next) && conflict(range, blocked);
+            const outside = (!isCut(next) && !fits(range, active.duration))
                 || (isZoom(next) && !active.retimed && next.frame + next.durationFrames > active.count)
                 || (isRetime(next) && retimeSourceEnd(next) > active.count);
             // A clamped anchor must never squeeze the group against an edge.
-            const offTarget = ideal < -epsilon || ideal >= active.duration
+            const offTarget = ideal < -epsilon || (isCut(next) ? ideal > active.duration : ideal >= active.duration)
                 || (active.picture && Math.abs(range.start - ideal) > 1 / active.fps + epsilon);
             if (obstacle || outside || offTarget) {
                 if (!occupied || !side) return { next: index + side };
@@ -134,7 +135,10 @@ export function createGroupPlacement({ clock, allEvents, group, grabbed, duratio
         if (!changes.length) return { next: index + side };
         if (movingRetimes.length || changes.some(({ event }) => isZoom(event))) {
             const items = allEvents.map((event) => moved.get(event.id) ?? event);
-            if (validateZoomSequence(items, active.retimed ? active.picture : undefined)
+            const cuts = items.filter(isCut);
+            const covered = (event) => !isCut(event) && cutPlacement.cutAt(cuts, event.frame);
+            if (changes.some(({ event }) => covered(event))
+                || validateZoomSequence(items.filter((event) => !covered(event)), active.retimed ? active.picture : undefined)
                 || (movingRetimes.length && validateRetime && !validateRetime(items, active, changes))) return { next: index + side };
         }
         return { value: { index, clock: active, moved, changes, item: moved.get(grabbed.id) } };

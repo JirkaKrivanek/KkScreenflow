@@ -2,7 +2,7 @@ const { readClickEvent, sameClickEvent } = require('./click-event.cjs');
 const { zoomType, isLegacyZoom, readZoomEvent, sameZoomEvent, zoomLimits, validateZoomSequence } = require('./zoom-event.cjs');
 const { readNarrationEvent, sameNarrationEvent } = require('./narration-events.cjs');
 
-const { retimeType, readRetimeEvent, sameRetimeEvent, isRetime, isSpeedChange, retimeSourceLimits } = require('./retime-event.cjs');
+const { retimeType, readRetimeEvent, sameRetimeEvent, isRetime, isCut, isSpeedChange, retimeSourceLimits } = require('./retime-event.cjs');
 
 const narration = { read: readNarrationEvent, same: sameNarrationEvent };
 
@@ -46,11 +46,11 @@ function trackOf(event) {
 }
 
 function sourceSpan(event) {
-    return isSpeedChange(event) ? event.durationFrames : models.get(event.type)?.sourceSpan?.(event) ?? 1;
+    return isCut(event) || isSpeedChange(event) ? event.durationFrames : models.get(event.type)?.sourceSpan?.(event) ?? 1;
 }
 
 function hasSourceRange(event) {
-    return isSpeedChange(event) || Boolean(models.get(event.type)?.sourceSpan);
+    return isCut(event) || isSpeedChange(event) || Boolean(models.get(event.type)?.sourceSpan);
 }
 
 function sourceRangeLimits(event, events, count = Infinity) {

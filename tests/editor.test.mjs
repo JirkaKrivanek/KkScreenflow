@@ -1,3 +1,5 @@
+import { expandCut } from '../ui/project-editor/cut-clock.mjs';
+import { createTimingValidation } from '../src/main/projects/timing-validation.cjs';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
@@ -218,21 +220,16 @@ test('playhead jumps to the nearer event boundary, then alternates', () => {
     assert.equal(jump({ ...zoom, frame: 90, durationFrames: 10 }, 95), 90);
 });
 
-test('playhead boundary jumps use output timing for freezes, speed changes, and trimmed ranges', () => {
+test('playhead boundary jumps use output timing for freezes and speed changes', () => {
     const source = sourceClock({ fps: 10, frames: 100 }, null, 10);
     const freeze = { id: 'freeze', type: 'freeze', frame: 20, durationMs: 2000 };
     const speed = { id: 'speed', type: 'slowdown', frame: 40, durationFrames: 10, speed: 50 };
     const events = [freeze, speed];
-    const grid = outputGrid(source, events, 10);
-    const trim = { start: null, end: { frame: 20, retimeOffset: 16 } };
     const clock = outputClock(source, events, 10);
-    const cropped = outputClock(source, events, 10, trim, grid);
 
     assert.deepEqual(eventJumpAnchor(freeze, clock, 20, 15), { frame: 20, retimeOffset: 20 });
     assert.deepEqual(eventJumpAnchor(freeze, clock, 20, 20), { frame: 20, retimeOffset: 0 });
     assert.deepEqual(eventJumpAnchor(speed, clock, 46, 0), { frame: 50, retimeOffset: 0 });
-    assert.deepEqual(eventJumpAnchor(freeze, cropped, 20, 0), { frame: 20, retimeOffset: 15 });
-    assert.deepEqual(eventJumpAnchor(freeze, cropped, 20, 15), { frame: 20, retimeOffset: 0 });
 });
 
 test('dragged playhead keeps its signed output-time distance and recovers after edge clamping', () => {
@@ -355,10 +352,6 @@ test('new zooms use the current scale and stay in the playhead gap', () => {
     assert.equal(add(97).frame, 90);
     assert.equal(add(17).frame, 10);
 
-    const trimmed = { start: { frame: 42, retimeOffset: 0 }, end: { frame: 53, retimeOffset: 0 } };
-    const cropped = outputClock(source, events, 10, trimmed, outputGrid(source, events, 10));
-    assert.deepEqual(zoomInsertionAt(cropped, zoomPlacementAxis(cropped, events), 47, 0),
-        { frame: 42, retimeOffset: 0, durationFrames: 10, scale: 100, point: example.point });
     const close = { ...reset, frame: 40 };
     const short = zoomInsertionAt(clock, zoomPlacementAxis(clock, [example, close]), 38, 0);
     assert.deepEqual([short.frame, short.durationFrames], [35, 5]);
@@ -795,102 +788,108 @@ test('undo and redo use unmodified Z and Shift+Z outside inputs', () => {
     assert.equal(shortcutLabel('redo', 'win32'), 'Shift+Z');
 });
 
-test('trim boundaries persist separately through reset, undo and redo with edits kept in source frames', async (t) => {
-    const root = await mkdtemp(path.join(tmpdir(), 'screenflow-trim-'));
-    t.after(() => rm(root, { recursive: true, force: true }));
-    const { directory, id } = await projects.createProject(root, 'Example', 'First');
-    const edit = (action, data) => durableHistory.editProject(directory, id, 'v1', action, data);
-    const source = { poolId: 'pool', id: 'clip', name: 'Capture' };
-    const none = { start: null, end: null };
-    const start = { start: { frame: 10, retimeOffset: 0 }, end: null };
-    const both = { ...start, end: { frame: 50, retimeOffset: 0 } };
-    const click = { id: randomUUID(), type: 'click', variant: 'single', frame: 25, point: { x: 10, y: 10 } };
-    await edit('commit', { kind: 'source', expected: null, source });
-    await edit('commit', { kind: 'trim', expected: none, trim: start });
-    await edit('commit', { kind: 'trim', expected: start, trim: both });
-    assert.deepEqual((await edit('undo')).trim, start);
-    assert.deepEqual((await edit('redo')).trim, both);
-    await edit('commit', { kind: 'events', changes: [{ id: click.id, expected: null, event: click }] });
-    await edit('commit', { kind: 'trim', expected: both, trim: none });
-    const reopened = await durableHistory.readEditor(directory, id, 'v1');
-    assert.equal(reopened.trim, undefined);
-    assert.deepEqual(reopened.events, [click]);
-    assert.deepEqual((await edit('undo')).trim, both);
-    assert.deepEqual((await edit('redo')).events, [click]);
-});
-
-test('saving a retime or a zoom cannot create overlapping output zooms in an untrimmed clip', async () => {
-    const { createTrimValidation } = await import('../src/main/projects/trim-validation.cjs');
-    const validator = createTrimValidation(async () => ({ FPS: '10', Frames: '80' }));
+test('saving a retime or a zoom cannot create overlapping output zooms in the source clip', async () => {
+    const validator = createTimingValidation(async () => ({ FPS: '10', Frames: '80' }));
     const first = { id: 'first', type: 'zoom', frame: 2, durationFrames: 10, scale: 200 };
     const second = { ...first, id: 'second', frame: 15, scale: 100 };
     const fast = { id: 'fast', type: 'retime', mode: 'slowdown', frame: 0, durationFrames: 30, durationMs: 1000, speed: 200 };
     const source = { poolId: 'pool', id: 'clip' };
     const data = { source, events: [first, second], markers: [] };
     const changes = (expected, event) => ({ kind: 'events', changes: [{ expected, event }] });
-    await assert.rejects(validator.edit(data, { ...data, events: [...data.events, fast] }, changes(null, fast)),
+    await assert.rejects(validator(data, { ...data, events: [...data.events, fast] }, changes(null, fast)),
         { code: 'zoom-overlap' });
     const adjacent = { ...second, frame: 21 };
     const retimed = { ...data, events: [first, adjacent, fast] };
-    await validator.edit(data, retimed, changes(second, adjacent));
+    await validator(data, retimed, changes(second, adjacent));
     const overlapping = { ...adjacent, frame: 18 };
-    await assert.rejects(validator.edit(retimed, { ...retimed, events: [first, overlapping, fast] }, changes(adjacent, overlapping)),
+    await assert.rejects(validator(retimed, { ...retimed, events: [first, overlapping, fast] }, changes(adjacent, overlapping)),
         { code: 'zoom-overlap' });
 });
 
-test('trim validation permits exact retimed boundaries and rejects cutting or editing through an event', async () => {
-    const { createTrimValidation } = await import('../src/main/projects/trim-validation.cjs');
-    const validator = createTrimValidation(async () => ({ FPS: '10', Frames: '80' }));
-    const anchor = (frame, retimeOffset = 0) => ({ frame, retimeOffset });
-    const data = { source: { poolId: 'pool', id: 'clip' }, markers: [], events: [
-        { id: 'slow', type: 'slowdown', frame: 5, durationFrames: 5, speed: 50 },
-        { id: 'freeze', type: 'freeze', frame: 15, durationMs: 1000 },
-        { id: 'zoom', type: 'zoom', frame: 20, durationFrames: 5 },
-        { id: 'voice', type: 'voiceover', frame: 30, retimeOffset: 0 },
-    ] };
-    const recordings = async () => new Map([['voice', 1.5]]);
-    for (const point of [anchor(5, 1), anchor(15, 5), anchor(21), anchor(44)]) {
-        await assert.rejects(validator.edit(data, { ...data, trim: { start: point, end: null } },
-            { kind: 'trim' }, recordings), { code: 'invalid-timeline-trim' });
-    }
-    const before = { ...data, trim: { start: anchor(15, 10), end: anchor(45) } };
-    await validator.edit(data, before, { kind: 'trim' }, recordings);
-    const zoom = data.events[2];
-    const moved = { ...zoom, frame: 14 };
-    await assert.rejects(validator.edit(before, { ...before, events: data.events.map((event) => event === zoom ? moved : event) },
-        { kind: 'events', changes: [{ expected: zoom, event: moved }] }, recordings), { code: 'invalid-timeline-trim' });
-    const voice = data.events[3];
-    for (const [from, to, duration] of [[30, 29, 1.6], [14, 17, 1.5], [30, 29, 10]]) {
-        const expected = { ...voice, frame: from };
-        const event = { ...voice, frame: to };
-        await validator.edit({ ...before, events: [...data.events.slice(0, 3), expected] },
-            { ...before, events: [...data.events.slice(0, 3), event] },
-            { kind: 'events', changes: [{ expected, event }] }, async () => new Map([['voice', duration]]));
-    }
+const cutEvent = (frame, durationFrames, id = randomUUID()) => ({
+    id, type: 'retime', mode: 'cut', frame, durationFrames, durationMs: 1000, speed: 100,
 });
 
-test('trimmed playback maps its zero and last frame to the same picture boundaries as export', () => {
+test('indexed playback keeps only retained frames while the selected cut exposes decoded source frames', () => {
     const fps = 10;
-    const starts = Float64Array.from([0, .1, .2, .4, .45, .5, .61, .7, .8, .9, 1]);
-    const source = sourceClock({ fps, frames: 11 }, { starts, end: 1.1 }, 1.1);
-    const events = [{ id: 'freeze', type: 'freeze', frame: 3, durationMs: 200 }];
-    const grid = outputGrid(source, events, fps);
-    const start = grid.fromOutput(grid.ranges.get('freeze').end);
-    const end = grid.fromOutput(11);
-    const clock = outputClock(source, events, fps, { start, end }, grid);
-    assert.deepEqual(clock.anchorAt(0), start);
-    assert.equal(clock.position(start.frame, start.retimeOffset), 0);
-    assert.equal(grid.toOutput(end.frame, end.retimeOffset) - grid.toOutput(start.frame, start.retimeOffset), clock.picture.duration);
-    const last = clock.anchorAt(clock.duration);
-    assert.equal(Math.round(clock.position(last.frame, last.retimeOffset) * fps), clock.picture.duration - 1);
+    const starts = Float64Array.from([0, .03, .14, .2, .34, .35, .57, .61, .8, .91, 1.05]);
+    const source = sourceClock({ fps, frames: 12 }, { starts, end: 1.2 }, 1.2);
+    const cuts = [cutEvent(0, 1), cutEvent(3, 2), cutEvent(5, 1), cutEvent(9, 2)];
+    const events = [...cuts, { id: 'freeze', type: 'freeze', frame: 6, durationMs: 300 }];
+    const playback = outputClock(source, events, fps, outputGrid(source, events, fps));
+    assert.equal(playback.anchorAt(0).frame, 1);
+    assert.equal(playback.anchorAt(playback.duration).frame, 8);
+    assert.equal(playback.eventPosition(cuts[1]), playback.eventPosition(cuts[2]));
+    assert.equal(playback.eventPosition(cuts[3]), playback.duration);
+    const expanded = expandCut(playback, source, cuts[1]);
+    assert.ok(Math.abs(expanded.duration - playback.duration - .15) < 1e-8);
+    assert.equal(expanded.anchorAt(expanded.position(3)).frame, 3);
+    assert.equal(expanded.anchorAt(expanded.position(4) + .001).frame, 4);
+    assert.equal(expanded.anchorAt(expanded.eventEnd(cuts[1]) + .001).frame, 6);
+    for (let frame = 0; frame < playback.picture.duration; frame++) {
+        const anchor = playback.picture.fromOutput(frame);
+        assert.ok(![0, 3, 4, 5, 9, 10].includes(anchor.frame));
+        assert.equal(playback.picture.toOutput(anchor.frame, anchor.retimeOffset), frame);
+    }
 });
 
+test('a cut and displaced events and markers are saved and replayed as one history entry', async (t) => {
+    const root = await mkdtemp(path.join(tmpdir(), 'screenflow-cuts-'));
+    t.after(() => rm(root, { recursive: true, force: true }));
+    const { directory, id } = await projects.createProject(root, 'Example', 'First');
+    const validate = createTimingValidation(async () => ({ FPS: '10', Frames: '80' }));
+    const edit = (action, data) => durableHistory.editProject(directory, id, 'v1', action, data, validate);
+    const source = { poolId: 'pool', id: 'clip', name: 'Capture' };
+    const click = { id: randomUUID(), type: 'click', variant: 'single', frame: 22, point: { x: 10, y: 10 } };
+    const voice = { id: randomUUID(), type: 'voiceover', frame: 25, text: 'Across the splice.' };
+    const markers = [19, 22, 23].map((frame) => ({ id: randomUUID(), frame, note: '', highlighted: false }));
+    const cut = cutEvent(20, 6);
+    const events = (...changes) => ({ kind: 'events', changes: changes.map(([expected, event]) => ({
+        id: (event ?? expected).id, expected, event,
+    })) });
+    await edit('commit', { kind: 'source', expected: null, source });
+    await edit('commit', { kind: 'markers', expected: [], markers });
+    await edit('commit', events([null, click], [null, voice]));
+    const moved = await edit('commit', events([null, cut]));
+    assert.deepEqual(moved.events.map(({ frame }) => frame), [19, 26, 20]);
+    assert.deepEqual(moved.markers.map(({ frame }) => frame), [18, 19, 26]);
+    assert.deepEqual((await edit('undo')).markers, markers);
+    assert.deepEqual((await durableHistory.readEditor(directory, id, 'v1')).events, [click, voice]);
+    assert.deepEqual((await edit('redo')).events, moved.events);
+    await assert.rejects(edit('commit', events([moved.events[0], click])), { code: 'timeline-cut-start' });
+    await assert.rejects(edit('commit', events([null, { ...click, id: randomUUID() }])), { code: 'timeline-cut-start' });
+    await assert.rejects(edit('commit', events([cut, cutEvent(0, 80, cut.id)])), { code: 'timeline-cut-empty' });
+    const removed = await edit('commit', events([cut, null]));
+    assert.deepEqual(removed.markers, moved.markers);
+    assert.deepEqual(removed.events, moved.events.slice(0, 2));
+});
 
-test('voiceover markers show only the portion inside the timeline', () => {
+test('covered retime starts avoid collisions, keep their duration and can still span a cut', async () => {
+    const validate = createTimingValidation(async () => ({ FPS: '10', Frames: '80' }));
+    const slow = { id: 'slow', type: 'retime', mode: 'slowdown', frame: 15, durationFrames: 5, speed: 50 };
+    const hold = { id: 'hold', type: 'retime', mode: 'freeze', frame: 20, durationMs: 1900 };
+    const speed = { ...slow, id: 'speed', frame: 21, durationFrames: 9 };
+    const cut = cutEvent(20, 4);
+    const data = { source: { poolId: 'pool', id: 'clip' }, events: [slow, hold, speed], markers: [] };
+    const moved = await validate(data, { ...data, events: [...data.events, cut] },
+        { kind: 'events', changes: [{ expected: null, event: cut }] });
+    assert.deepEqual(moved.changes.map(({ event }) => event), [
+        { ...hold, frame: 24 }, { ...speed, frame: 24 },
+    ]);
+    const cutClip = cutEvent(1, 79);
+    await assert.rejects(validate(data, { ...data, events: [...data.events, cutClip] },
+        { kind: 'events', changes: [{ expected: null, event: cutClip }] }), { code: 'timeline-cut-placement' });
+});
+
+test('speed applies to retained frames on both sides of a splice and cut endpoints can leave one frame', () => {
     const source = sourceClock({ fps: 10, frames: 40 }, null, 4);
-    const events = [{ id: 'left', type: 'voiceover', frame: 5 }, { id: 'right', type: 'voiceover', frame: 25 }];
-    const trim = { start: { frame: 10, retimeOffset: 0 }, end: { frame: 30, retimeOffset: 0 } };
-    const clock = outputClock(source, events, 10, trim, outputGrid(source, events, 10));
-    const { markers } = eventLanes(events, clock, 200, new Map([['left', 5], ['right', 1]]));
-    assert.deepEqual(markers.map(({ position, span }) => [position, span]), [[0, 200], [.75, 50]]);
+    const speed = { id: 'speed', type: 'slowdown', frame: 5, durationFrames: 20, speed: 50 };
+    const hold = { id: 'hold', type: 'freeze', frame: 25, durationMs: 200 };
+    const events = [speed, hold, cutEvent(10, 10)];
+    assert.deepEqual(outputClock(source, events, 10).picture.segments
+        .map(({ source, sourceEnd, start, end, speed }) => [source, sourceEnd, start, end, speed]),
+        [[0, 5, 0, 5, 100], [5, 10, 5, 15, 50], [20, 25, 15, 25, 50], [25, 26, 25, 27, 0], [25, 40, 27, 42, 100]]);
+    const one = outputClock(source, [cutEvent(0, 9), cutEvent(10, 30)], 10);
+    assert.equal(one.duration, .1);
+    assert.equal(one.anchorAt(one.duration).frame, 9);
 });

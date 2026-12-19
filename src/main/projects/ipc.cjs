@@ -5,9 +5,8 @@ const { createProject, openProject } = require('./projects.cjs');
 const { cloneProject } = require('./clone-project.cjs');
 const { recentProjects, rememberProject, forgetProject } = require('./recents.cjs');
 const { readEditor, editProject } = require('./edit-history.cjs');
-const { createNarrationGeneration, recordedNarration } = require('./narration-generation.cjs');
-const { openAudioStore } = require('./narration-audio-store.cjs');
-const { createTrimValidation } = require('./trim-validation.cjs');
+const { createNarrationGeneration } = require('./narration-generation.cjs');
+const { createTimingValidation } = require('./timing-validation.cjs');
 const { createTimelineViewStore } = require('./timeline-view.cjs');
 
 function registerProjects(mainWindow, settings, isMainFrame, ai, sourceProperties) {
@@ -16,7 +15,7 @@ function registerProjects(mainWindow, settings, isMainFrame, ai, sourcePropertie
     let suggestedCloneParent;
     let activeProject;
     let writingProject = false;
-    const trim = createTrimValidation(sourceProperties);
+    const validate = createTimingValidation(sourceProperties);
     const timelineViews = createTimelineViewStore(settings);
     mainWindow.once('closed', timelineViews.flush);
 
@@ -129,15 +128,6 @@ function registerProjects(mainWindow, settings, isMainFrame, ai, sourcePropertie
     handle('kk:projects:edit', (id, action, edit) => writeProject(async () => {
         const { directory, versionId } = editorProject(id);
         const project = activeProject;
-        const validate = (before, after, applied) => trim.edit(before, after, applied, async () => {
-            const durations = new Map();
-            if (!ai || !before.events.some(({ type }) => type === 'voiceover')) return durations;
-            const store = await openAudioStore(directory, versionId);
-            for (const { id, duration } of recordedNarration(before, ai.read(), store.items).ready) {
-                durations.set(id, Math.max(durations.get(id) ?? 0, duration));
-            }
-            return durations;
-        });
         return editorResult(project, await editProject(directory, id, versionId, action, edit, validate));
     }));
     if (ai) {

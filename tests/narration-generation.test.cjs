@@ -223,11 +223,11 @@ test('changing the primary language promotes a known translation and undo restor
     assert.deepEqual((await edit('redo')).events[0], switched.events[0]);
 });
 
-test('generates and stores a full WAV that extends beyond the project trim', async (t) => {
+test('generates and stores a full WAV that extends across a cut', async (t) => {
     const { project, event, location, commit } = await fixture(t);
-    await commit('trim', { expected: { start: null, end: null }, trim: {
-        start: null, end: { frame: event.frame + 1, retimeOffset: 0 },
-    } });
+    const cut = { id: randomUUID(), type: 'retime', mode: 'cut', frame: event.frame + 1,
+        durationFrames: 30, durationMs: 1000, speed: 100 };
+    await commit('events', { changes: [{ id: cut.id, expected: null, event: cut }] });
     const samples = Buffer.alloc(48000 * 10);
     const bytes = pcmToWav([samples], samples.length);
     const generation = createNarrationGeneration({

@@ -10,6 +10,7 @@ function retimeMode(event) {
 }
 
 const isRetime = (event) => Boolean(retimeMode(event));
+const isCut = (event) => retimeMode(event) === 'cut';
 const isFreeze = (event) => retimeMode(event) === 'freeze';
 const isSpeedChange = (event) => retimeMode(event) === 'slowdown';
 const retimeSourceEnd = (event) => isFreeze(event) ? event.frame : event.frame + event.durationFrames;
@@ -22,7 +23,7 @@ function inRange(value, { min, max }) {
 
 function readRetimeEvent(value) {
     const mode = retimeMode(value);
-    if (mode !== 'freeze' && mode !== 'slowdown') return null;
+    if (mode !== 'freeze' && mode !== 'slowdown' && mode !== 'cut') return null;
     const { id, frame } = value;
     const legacy = value.type !== retimeType;
     const durationMs = legacy && mode === 'slowdown' ? freezeLimits.initial : value.durationMs;
@@ -42,33 +43,42 @@ function sameRetimeEvent(a, b) {
 }
 
 function validateRetimeSequence(events, count = Infinity) {
-    let end = 0;
-    for (const event of events.filter(isRetime).sort(compareRetimes)) {
-        const last = retimeSourceEnd(event);
-        if (event.frame >= count || last > count) return 'timeline-event-outside-source';
-        if (event.frame < end) return 'timeline-retime-overlap';
-        end = last;
+    for (const group of [events.filter(isCut), events.filter((event) => isRetime(event) && !isCut(event))]) {
+        let end = 0;
+        for (const event of group.sort(compareRetimes)) {
+            const last = retimeSourceEnd(event);
+            if (event.frame >= count || last > count) return 'timeline-event-outside-source';
+            if (event.frame < end) return isCut(event) ? 'timeline-cut-overlap' : 'timeline-retime-overlap';
+            end = last;
+        }
+    }
+    if (events.filter(isCut).reduce((total, event) => total + event.durationFrames, 0) >= count) {
+        return 'timeline-cut-empty';
     }
 }
 
 function retimeNeighbors(event, events) {
-    const neighbors = events.filter((other) => other.id !== event.id && isRetime(other)).sort(compareRetimes);
+    const neighbors = events.filter((other) => other.id !== event.id && isRetime(other) && isCut(other) === isCut(event)).sort(compareRetimes);
     const index = neighbors.findIndex((other) => compareRetimes(event, other) < 0);
     return index === -1 ? { previous: neighbors.at(-1) } : { previous: neighbors[index - 1], next: neighbors[index] };
 }
 
 function retimeSourceLimits(event, events, count = Infinity) {
     const { previous, next } = retimeNeighbors(event, events);
+    const first = previous ? retimeSourceEnd(previous) : 0;
     const end = next?.frame ?? count;
     const length = retimeSourceEnd(event) - event.frame;
+    const cutCapacity = isCut(event) ? count - 1 - events.filter((other) => other.id !== event.id && isCut(other))
+        .reduce((length, cut) => length + cut.durationFrames, 0) : Infinity;
     return {
-        first: previous ? retimeSourceEnd(previous) : 0,
+        first,
         last: Math.min(count - Math.max(1, length), end - length),
-        maxDuration: end - event.frame,
+        maxDuration: Math.min(end - event.frame, cutCapacity),
+        ...(isCut(event) ? { earliestStart: Math.max(first, retimeSourceEnd(event) - cutCapacity) } : {}),
     };
 }
 
 module.exports = {
-    retimeType, freezeLimits, clipSpeed, retimeMode, isRetime, isFreeze, isSpeedChange,
+    retimeType, freezeLimits, clipSpeed, retimeMode, isRetime, isCut, isFreeze, isSpeedChange,
     retimeSourceEnd, compareRetimes, readRetimeEvent, sameRetimeEvent, validateRetimeSequence, retimeSourceLimits,
 };

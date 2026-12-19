@@ -1,4 +1,3 @@
-const { readTrim, emptyTrim } = require('../../timeline-trim.cjs');
 const path = require('node:path');
 const { ProjectError, isRecord, replaceManifest } = require('./files.cjs');
 const { readVersion } = require('./versions.cjs');
@@ -7,7 +6,7 @@ const { normalizeClickAppearance, readClickAppearance } = require('../../click-a
 const { readEvent, sameEvent, validateZoomSequence } = require('../../project-event.cjs');
 const { isRetime, validateRetimeSequence } = require('../../retime-event.cjs');
 const { migrateRetimeEvents } = require('./retime-migration.cjs');
-const { upgradeStoredZoom } = require('../../zoom-event.cjs');
+const { upgradeStoredZoom, usesOutputZooms } = require('../../zoom-event.cjs');
 const { readPreferredVoices } = require('../../project-voices.cjs');
 const { readInstructions } = require('../../voice-instructions.cjs');
 const { isProjectLanguageList, readProjectLanguages } = require('../../project-languages.cjs');
@@ -50,10 +49,8 @@ function editorData(record) {
         .map(({ id, text }) => [id, sourceFingerprint(languages[0], text)]));
     const glossary = glossaryText(record.data.settings?.voiceGlossary);
     const destination = outputBin(record.data.settings?.outputBin);
-    const trim = readTrim(record.data.inputs?.trim);
     return {
         source: sourceClip(record.data.inputs?.sourceClip),
-        ...(trim?.start || trim?.end ? { trim } : {}),
         hasEvents: Boolean(events?.length || markers.length),
         events: editorEvents,
         markers,
@@ -69,15 +66,6 @@ function editorData(record) {
         ...(preferredVoices.length ? { preferredVoices } : {}),
         ...(voiceInstructions.length ? { voiceInstructions } : {}),
     };
-}
-
-function applyTrimEdit(record, { expected, trim }) {
-    const current = editorData(record);
-    const next = readTrim(trim);
-    if (!current.source || !next) throw new ProjectError('invalid-event');
-    if (JSON.stringify(readTrim(expected)) !== JSON.stringify(current.trim ?? emptyTrim)) throw new ProjectError('trim-edit-conflict');
-    record.data.inputs = { ...record.data.inputs, trim: next };
-    return { kind: 'trim', expected: current.trim ?? emptyTrim, trim: next };
 }
 
 function applyOutputBinEdit(record, { expected, bin }) {
@@ -204,11 +192,8 @@ function applySourceEdit(record, edit) {
     record.data.inputs = { ...record.data.inputs };
     if (next) record.data.inputs.sourceClip = next;
     else delete record.data.inputs.sourceClip;
-    const trim = readTrim(edit.trim) ?? emptyTrim;
-    if (trim.start || trim.end) record.data.inputs.trim = trim;
-    else delete record.data.inputs.trim;
-    return { kind: 'source', expected: current.source, source: next, allowExistingEvents: true,
-        expectedTrim: current.trim, trim };
+    delete record.data.inputs.trim;
+    return { kind: 'source', expected: current.source, source: next, allowExistingEvents: true };
 }
 
 async function saveEvent(directory, versionId, edit) {
@@ -230,7 +215,7 @@ function applyEventEdit(record, edit) {
     const zoomChanged = applied.some(({ event }) => event?.type === 'zoom');
     const retimeChanged = applied.some(({ expected, event }) => isRetime(expected) || isRetime(event));
     const retimeError = retimeChanged && validateRetimeSequence(updated);
-    const validation = retimeError || (zoomChanged && !updated.some(isRetime) ? validateZoomSequence(updated) : undefined);
+    const validation = retimeError || (zoomChanged && !usesOutputZooms(updated) ? validateZoomSequence(updated) : undefined);
     if (validation) throw new ProjectError(validation);
     return { kind: 'events', changes: applied };
 }
@@ -256,6 +241,7 @@ function applyEventChange(events, edit, source) {
     } else if (next) {
         events[index] = isRetime(next) ? next : { ...events[index], ...next };
         if (!Object.hasOwn(next, 'retimeOffset')) delete events[index].retimeOffset;
+        if (!Object.hasOwn(next, 'outputDuration')) delete events[index].outputDuration;
         if (next.type === 'click') {
             if (!Object.hasOwn(next, 'style')) delete events[index].style;
             if (!Object.hasOwn(next, 'appearance')) delete events[index].appearance;
@@ -271,5 +257,5 @@ function applyEventChange(events, edit, source) {
     return { id: edit.id, expected, event: next };
 }
 
-module.exports = { applyTrimEdit, editorData, loadEditor, saveSourceClip, saveEvent, applySourceEdit, applyEventEdit, applyVoicesEdit,
+module.exports = { editorData, loadEditor, saveSourceClip, saveEvent, applySourceEdit, applyEventEdit, applyVoicesEdit,
     applyInstructionsEdit, applyLanguagesEdit, applyMarkersEdit, applyOutputBinEdit, applyDeviceFrameEdit, applyMusicEdit, applyOutputEdit, applyClickStyleEdit, applyClickAppearanceEdit };

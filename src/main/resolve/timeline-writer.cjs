@@ -164,6 +164,7 @@ async function writeTimeline({ project, pool, clip, properties }, timeline, plan
             await writeBookendAudio(pool, outro, track, mainEnd, outroDuration, 'outro');
         }
     }
+    let narrationEnd = outputEnd;
     for (const { language, lanes } of plan.tracks) {
         for (const [index, entries] of lanes.entries()) {
             const track = nextAudio++;
@@ -172,10 +173,11 @@ async function writeTimeline({ project, pool, clip, properties }, timeline, plan
             for (const entry of entries) {
                 await checkCurrent(timeline);
                 const item = await append(pool, assets.get(entry.path), track, start + entry.start, 2);
-                if ((plan.exactEnd || outroDuration > 0) && Number(await item.GetEnd()) > mainEnd) {
+                if ((!plan.hasCuts && outroDuration > 0) && Number(await item.GetEnd()) > mainEnd) {
                     check(await item.SetEnd?.(mainEnd, false, false), 'timeline-position-failed');
                     check(Number(await item.GetEnd()) === mainEnd, 'timeline-position-failed');
                 }
+                if (plan.hasCuts) narrationEnd = Math.max(narrationEnd, Number(await item.GetEnd()));
                 check(Math.abs(Number(await item.GetStart()) - start - entry.start) < 1, 'timeline-position-failed');
             }
         }
@@ -218,7 +220,7 @@ async function writeTimeline({ project, pool, clip, properties }, timeline, plan
         check(await timeline.AddMarker(frame, color, first.note || labels.marker, note, 1, `screenflow:${ids}`), 'timeline-marker-failed');
     }
     const end = Number(await timeline.GetEndFrame());
-    check(Number.isFinite(end) && Math.abs(end - outputEnd) <= (plan.exactEnd || outroDuration > 0 ? 0 : 1), 'timeline-position-failed');
+    check(Number.isFinite(end) && Math.abs(end - narrationEnd) <= (outroDuration > 0 ? 0 : 1), 'timeline-position-failed');
     return { introDuration, outroDuration };
 }
 
