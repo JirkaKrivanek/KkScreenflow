@@ -1,5 +1,6 @@
 import retime from '../../src/retime-event.cjs';
 import projectEvents from '../../src/project-event.cjs';
+import { voiceoverEndTime } from './source-time.mjs';
 
 const { hasSourceRange } = projectEvents;
 const capturePixels = 8;
@@ -13,8 +14,9 @@ export function sourceSnapPoints(clock, markers, events, voiceoverDurations) {
         const start = clock.eventPosition?.(event) ?? clock.position(event.frame);
         points.push({ time: start, itemId: event.id });
         const voiceDuration = event.type === 'voiceover' ? voiceoverDurations.get(event.id) : 0;
-        if (voiceDuration && start + voiceDuration <= clock.duration) {
-            points.push({ time: start + voiceDuration, itemId: event.id });
+        if (voiceDuration > 0) {
+            const end = voiceoverEndTime(clock, event, start, voiceDuration);
+            if (end <= clock.duration) points.push({ time: end, itemId: event.id });
         } else if ((event.type === 'zoom' && clock.picture) || (hasSourceRange(event) && event.frame + event.durationFrames <= clock.count)
             || (retime.isFreeze(event) && clock.picture)) {
             points.push({ time: clock.eventEnd?.(event) ?? clock.boundary(event.frame + event.durationFrames), itemId: event.id });

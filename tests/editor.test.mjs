@@ -165,7 +165,27 @@ test('voiceover markers and preview use current recordings in the selected langu
         [2.25, 225, 1],
         [0, 0, 0],
     ]);
-    assert.deepEqual(voiceoverCues(events, recordings, 'cs', clock).map(({ id }) => id), ['second']);
+    const [preview] = voiceoverCues(events, recordings, 'cs', clock);
+    assert.deepEqual(preview, { id: 'second', language: 'cs', start: 1.2, end: 2.1 });
+    const snapPoints = sourceSnapPoints(clock, [], events, durations);
+
+    for (const width of [80, 400]) {
+        const { markers } = eventLanes(events, clock, width, durations);
+        for (const { event, position, span, compactStart, compactEnd } of markers) {
+            const box = markerBox(position, span, width, event.type, compactStart, compactEnd);
+            if (event.id === 'draft') {
+                assert.equal(box.width, 42);
+                continue;
+            }
+            const [start, end] = snapPoints.filter(({ itemId }) => itemId === event.id).map(({ time }) => time);
+            assert.ok(Math.abs(box.left - start / clock.duration * width) < 1e-8);
+            assert.ok(Math.abs(box.left + box.width - end / clock.duration * width) < 1e-8);
+            if (event.id === preview.id) {
+                assert.equal(start, preview.start);
+                assert.ok(end > preview.end);
+            }
+        }
+    }
 });
 
 test('event headers format source ranges and recorded audio with a three-digit frame field', () => {
@@ -808,6 +828,24 @@ test('saving a retime or a zoom cannot create overlapping output zooms in the so
 
 const cutEvent = (frame, durationFrames, id = randomUUID()) => ({
     id, type: 'retime', mode: 'cut', frame, durationFrames, durationMs: 1000, speed: 100,
+});
+
+test('a voiceover spanning an expanded cut draws and snaps to the same end', () => {
+    const source = sourceClock({ fps: 10, frames: 40 }, null, 4);
+    const cut = cutEvent(15, 10);
+    const voice = { id: 'voice', type: 'voiceover', frame: 12 };
+    const recordings = { 'voice/en': { duration: 1.25 } };
+    const durations = longestVoiceovers(recordings, ['en']);
+    const playback = outputClock(source, [cut, voice], 10);
+    const [cue] = voiceoverCues([voice], recordings, 'en', playback);
+    const clock = expandCut(playback, source, cut);
+    const width = 400;
+    const [{ position, span }] = eventLanes([voice], clock, width, durations).markers;
+    const box = markerBox(position, span, width, voice.type);
+    const [start, end] = sourceSnapPoints(clock, [], [voice], durations).map(({ time }) => time);
+    assert.equal(start, cue.start);
+    assert.equal(end, clock.displayTime(cue.end));
+    assert.ok(Math.abs(box.left + box.width - end / clock.duration * width) < 1e-8);
 });
 
 test('indexed playback keeps only retained frames while the selected cut exposes decoded source frames', () => {

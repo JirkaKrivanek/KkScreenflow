@@ -2,7 +2,7 @@
     import { onMount, tick, untrack } from 'svelte';
     import EditorPanel from './EditorPanel.svelte';
     import SourceThumbnails from './SourceThumbnails.svelte';
-    import { draggedPlayheadAnchor, formatFrameDuration, formatFrameTime, rulerTicks, trimSourceRange } from './source-time.mjs';
+    import { draggedPlayheadAnchor, formatFrameDuration, formatFrameTime, rulerTicks, trimSourceRange, voiceoverEndTime } from './source-time.mjs';
     import { eventTracks, eventLabel, eventAppearance, markerBox, voiceoverSpan } from './event-layout.mjs';
     import { shortcutTitle, shortcutAria } from '../shortcuts.mjs';
     import projectEvents from '../../src/project-event.cjs';
@@ -279,17 +279,25 @@
             const duration = clock.boundary(start + durationFrames) - clock.position(start);
             anchors.push({ edge: 'end', time: time + duration });
         } else if (voiceDuration) {
-            anchors.push({ edge: 'end', time: time + voiceDuration });
+            const end = voiceoverEndTime(clock, { ...event, ...clock.nearestAnchor(time) }, time, voiceDuration);
+            anchors.push({ edge: 'end', time: end });
         }
         return snap(anchors, (edge, target, point) => {
-            const anchor = clock.nearestAnchor(edge === 'start' || durationFrames ? target : target - voiceDuration);
+            const voiceEnd = edge === 'end' && voiceDuration > 0;
+            const outputTime = voiceEnd ? clock.outputTime?.(target) ?? target : target;
+            if (voiceEnd && outputTime < voiceDuration) return null;
+            const anchor = voiceEnd
+                ? (clock.playback ?? clock).nearestAnchor(outputTime - voiceDuration)
+                : clock.nearestAnchor(target);
             const frame = edge === 'end' && durationFrames ? nearestBoundary(clock, target) - durationFrames : anchor.frame;
-            if (moveTarget(frame) !== frame || (edge === 'end' && voiceDuration && target < voiceDuration)) return null;
+            if (moveTarget(frame) !== frame) return null;
             const offset = !gesture.marker && canOffsetEvent(event) ? anchor.retimeOffset : 0;
-            if (point.playhead) {
+            if (point.playhead || (voiceEnd && clock.playback)) {
                 const start = clock.position(frame, offset);
-                const boundary = edge === 'start' ? start : durationFrames ? clock.boundary(frame + durationFrames) : start + voiceDuration;
-                const tolerance = edge === 'end' && voiceDuration ? .51 / clock.fps : 1e-8;
+                let boundary = start;
+                if (voiceEnd) boundary = voiceoverEndTime(clock, { ...event, frame, retimeOffset: offset }, start, voiceDuration);
+                else if (edge === 'end') boundary = clock.boundary(frame + durationFrames);
+                const tolerance = voiceEnd ? .51 / clock.fps : 1e-8;
                 if (Math.abs(boundary - target) > tolerance) return null;
             }
             return { frame, retimeOffset: offset };
@@ -902,7 +910,10 @@
                                 {@const markerPosition = moving && !draftRetime ? itemPosition : marker.position}
                                 {@const appearance = eventAppearance(marker.event)}
                                 {@const voiceDuration = marker.voiceoverDuration}
-                                {@const span = voiceDuration && moving ? voiceoverSpan(voiceDuration, markerPosition, clock, timelineWidth)
+                                {@const markerStart = markerPosition * clock.duration}
+                                {@const span = voiceDuration && moving
+                                    ? voiceoverSpan(voiceoverEndTime(clock, { ...marker.event, ...positionPreview }, markerStart, voiceDuration) - markerStart,
+                                        markerPosition, clock, timelineWidth)
                                     : durationDraft === undefined ? marker.span
                                         : moving && marker.event.type === 'zoom' && clock.retimed
                                             ? voiceoverSpan(durationDraft / clock.fps, markerPosition, clock, timelineWidth)
@@ -914,7 +925,8 @@
                                 {@const label = `${eventLabel(marker.event, text)} · ${text.eventFrame((moving ? positionPreview.frame : marker.event.frame) + 1)}${details}${warning ? ` · ${warning}` : ''}`}
                                 <button type="button" class="event-marker" data-timeline-event={marker.event.id}
                                     data-type={appearance} class:chosen={picked} class:invalid
-                                    style:left={`${box.left}px`} style:width={`${box.width}px`}
+                                    style:left={appearance === 'voiceover' ? `${box.left / timelineWidth * 100}%` : `${box.left}px`}
+                                    style:width={appearance === 'voiceover' ? `${box.width / timelineWidth * 100}%` : `${box.width}px`}
                                     style:top={`${marker.lane * eventLaneHeight + 2}px`} title={label} aria-label={label}
                                     aria-pressed={picked}
                                     onpointerdown={(event) => startItem(event, marker.event, marker.position)}
@@ -1079,6 +1091,10 @@
     .recording-track { position: relative; overflow: hidden; height: var(--recording-height); }
     .has-clip { border-color: var(--accent-text); background-color: var(--selection); }
     .marker-track { display: block; position: relative; overflow: hidden; }
+    .marker-track[data-track='voiceovers'] {
+        border-inline: 0;
+        box-shadow: inset 1px 0 var(--border), inset -1px 0 var(--border);
+    }
     .event-marker {
         position: absolute;
         display: grid;

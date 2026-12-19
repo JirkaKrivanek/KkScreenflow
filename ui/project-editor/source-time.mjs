@@ -5,6 +5,10 @@ import { minuteTime } from '../minute-time.mjs';
 
 const { isRetime, retimeSourceEnd } = retimeEvent;
 
+export function voiceoverEndTime(clock, event, start, duration) {
+    return clock.voiceoverEnd?.(event, duration) ?? start + duration;
+}
+
 export function sourceClock(media, index, mediaDuration) {
     if (!media || !Number.isFinite(mediaDuration) || mediaDuration <= 0) return null;
     const indexed = index?.starts;

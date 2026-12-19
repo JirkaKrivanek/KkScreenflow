@@ -1,6 +1,6 @@
 import retime from '../../src/retime-event.cjs';
 import projectEvents from '../../src/project-event.cjs';
-import { formatFrameDuration } from './source-time.mjs';
+import { formatFrameDuration, voiceoverEndTime } from './source-time.mjs';
 const { isRetime, isFreeze, compareRetimes, retimeMode } = retime;
 const { trackOf, trackOrder, sourceSpan, hasSourceRange } = projectEvents;
 
@@ -17,10 +17,11 @@ export function neighboringEvents(events, selected) {
 }
 
 export function markerBox(position, span, trackWidth, type, compactStart = false, compactEnd = false) {
+    const start = position * trackWidth;
+    if (type === 'voiceover' && span > 0) return { left: start, width: span };
     const padding = 7;
     const minWidth = type === 'click' ? 18 : ['slowdown', 'freeze'].includes(type) && span > 0 ? 0 : 42;
     const width = Math.min(trackWidth, Math.max(minWidth, span + padding * 2));
-    const start = position * trackWidth;
     const left = Math.max(0, Math.min(trackWidth - width, start - (span ? padding : width / 2)));
     const hitLeft = compactStart ? start : left;
     const hitRight = compactEnd ? start + span : left + width;
@@ -82,7 +83,9 @@ export function voiceoverSpan(duration, position, clock, width) {
 }
 
 function eventEndTime(event, clock, start, voiceoverDuration) {
-    if (event.type === 'voiceover' && voiceoverDuration > 0) return Math.min(clock.duration, clock.voiceoverEnd?.(event, voiceoverDuration) ?? start + voiceoverDuration);
+    if (event.type === 'voiceover' && voiceoverDuration > 0) {
+        return Math.min(clock.duration, voiceoverEndTime(clock, event, start, voiceoverDuration));
+    }
     if (hasSourceRange(event) || (isFreeze(event) && clock.picture)) {
         return clock.eventEnd?.(event) ?? clock.boundary(event.frame + sourceSpan(event));
     }

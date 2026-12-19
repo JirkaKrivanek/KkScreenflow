@@ -20,7 +20,7 @@ Kk Screenflow helps you create multilingual video tutorials from a screen record
 
 Kk Screenflow is a **DaVinci Resolve Studio** plugin for turning screen recordings into video tutorials. Use it to time click highlights, zooms, and voiceovers, then build editable Resolve timelines in multiple languages from the same recording.
 
-**Version 0.45.0** · [Download as ZIP](https://github.com/JirkaKrivanek/KkScreenflow/archive/refs/heads/main.zip) · [Detailed specification (Czech)](specification.md)
+**Version 0.45.1** · [Download as ZIP](https://github.com/JirkaKrivanek/KkScreenflow/archive/refs/heads/main.zip) · [Detailed specification (Czech)](specification.md)
 
 To remove part of a recording, place the playhead at the first unwanted frame, add a **Speed Change**, and choose **Cut** in the inspector. Set the source range duration there or drag either edge of the selected Cut on the recording track. Drag its body to move it. A yellow scissors diamond marks the splice. Selecting it expands the removed range so you can scrub its original frames. Playback and every Resolve output skip the removed picture and original audio without a gap. Cuts can touch and can reach either end of the recording. Keep at least one source frame.
 
@@ -80,6 +80,8 @@ Drag any selected event to move the group. The move preserves the spacing in dis
 Dragging an event keeps the playhead at its current timeline position. Hold **E** while dragging to move the playhead with the event at the same time offset from its start. The playhead stops at the first or last available frame if the offset would take it past the timeline. Release **E** during the drag to leave the playhead at its current position.
 
 From top to bottom, the source timeline shows clicks, zooms, the recording, and voiceovers. Zoom and voiceover blocks show a magnifier and microphone respectively. Click markers are diamonds with a pointer icon and stack into additional rows when they are too close together at the current zoom.
+
+A recorded voiceover block starts at its playback cue and ends at the end of the longest current recording among the enabled languages. Snapping uses those boundaries, including when a Cut is expanded. Preview playback uses the primary language and can end sooner.
 
 Duration events in the same track can share a row whenever their time ranges do not overlap, including when a small gap separates them. Drag an event's start or end handle to trim that event. When two events touch, grab the handle just inside the event you want to trim. The timeline updates the rows after you release the handle.
 
