@@ -510,6 +510,7 @@ export default {
             'invalid-project-voices': 'Seznam hlasů se nepodařilo uložit.',
             'invalid-project-languages': 'Seznam jazyků je neplatný. Vyber alespoň jeden jazyk.',
             'project-narration-conflict': 'Primární jazyk se mezitím změnil. Otevři překlady znovu.',
+            'ai-bracketed-instructions-changed': 'Výsledek byl vyřazen, protože AI změnila instrukce v hranatých závorkách. Zkus akci znovu.',
             'project-glossary-conflict': 'Glosář se mezitím změnil. Otevři projekt znovu.',
             'invalid-project-glossary': 'Glosář je příliš dlouhý.',
             'voiceover-text-missing': 'Chybí text voiceoveru nebo jeho překlad.',

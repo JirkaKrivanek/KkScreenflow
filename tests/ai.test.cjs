@@ -157,6 +157,43 @@ test('AI service can substitute another implementation with the same provider co
     await assert.rejects(ai.synthesizeSpeech({ text: 'Text', language: 'cs' }), { code: 'ai-model-unavailable' });
 });
 
+test('proofreading and translation restore bracketed instructions verbatim', async (t) => {
+    const { settings } = fixture(t);
+    settings.save({ preferences: settings.read(), keyChanges: { openai: 'fixture-shared' } });
+    const ai = createAiService(settings, { openai: {
+        editText({ operation, text, modelId }) {
+            assert.equal(text, '[SCREENFLOW_TAG_1]\nDobre [SCREENFLOW_TAG_2] rano. [SCREENFLOW_TAG_3][SCREENFLOW_TAG_4]');
+            const speech = operation === 'correct' ? 'Dobré [SCREENFLOW_TAG_2] ráno.' : 'Good [SCREENFLOW_TAG_2] morning.';
+            return { text: `[SCREENFLOW_TAG_1]\n${speech} [SCREENFLOW_TAG_3][SCREENFLOW_TAG_4]`, modelId };
+        },
+    } });
+    const request = { text: '[ deep [quiet] ]\nDobre [pauza\n ] rano. [dech][dech]', sourceLanguage: 'cs' };
+    assert.deepEqual(await ai.correctText(request),
+        { text: '[ deep [quiet] ]\nDobré [pauza\n ] ráno. [dech][dech]', modelId: sol });
+    assert.deepEqual(await ai.translateText({ ...request, targetLanguage: 'en' }),
+        { text: '[ deep [quiet] ]\nGood [pauza\n ] morning. [dech][dech]', modelId: sol });
+});
+
+test('text editing discards missing, changed, duplicated, reordered, and added bracketed instructions', async (t) => {
+    const { settings } = fixture(t);
+    settings.save({ preferences: settings.read(), keyChanges: { openai: 'fixture-shared' } });
+    const outputs = [
+        'Result [SCREENFLOW_TAG_2]',
+        '[SCREENFLOW_TAG_1] Result [screenflow_tag_2]',
+        '[SCREENFLOW_TAG_1] Result [SCREENFLOW_TAG_1]',
+        '[SCREENFLOW_TAG_2] Result [SCREENFLOW_TAG_1]',
+        '[SCREENFLOW_TAG_1] Result [SCREENFLOW_TAG_2] [added]',
+    ];
+    const ai = createAiService(settings, { openai: { editText: () => ({ text: outputs.shift() }) } });
+    const request = { text: '[deep voice] Výsledek [pause]', sourceLanguage: 'cs', targetLanguage: 'en' };
+    while (outputs.length) {
+        await assert.rejects(ai.translateText(request), { code: 'ai-bracketed-instructions-changed' });
+    }
+
+    const text = ' [deep voice]\n [] [pause] ';
+    assert.deepEqual(await ai.translateText({ ...request, text }), { text, modelId: sol });
+});
+
 test('voice catalog needs no key and synthesis converts Realtime PCM chunks to a WAV with duration', async (t) => {
     const { settings } = fixture(t);
     const socket = new EventEmitter();

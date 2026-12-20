@@ -496,6 +496,7 @@ export default {
             'invalid-project-voices': 'The voice list could not be saved.',
             'invalid-project-languages': 'The language list is invalid. Select at least one language.',
             'project-narration-conflict': 'The primary language changed. Reopen translations.',
+            'ai-bracketed-instructions-changed': 'The result was discarded because the AI changed the bracketed instructions. Try again.',
             'project-glossary-conflict': 'The glossary changed. Reopen the project and try again.',
             'invalid-project-glossary': 'The glossary is too long.',
             'voiceover-text-missing': 'The voiceover text or its translation is missing.',

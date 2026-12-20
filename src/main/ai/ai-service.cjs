@@ -4,6 +4,7 @@ const { createOpenAiText } = require('./openai-text.cjs');
 const { createOpenAiSpeech } = require('./openai-speech.cjs');
 const { createGoogleProvider } = require('./google.cjs');
 const { createElevenLabsProvider } = require('./elevenlabs.cjs');
+const { protectBracketedInstructions } = require('./bracketed-instructions.cjs');
 const { voiceoverTextLimit, synthesisTextLimit, synthesisInstructionsLimit } = require('../../voiceover-text.cjs');
 const { instructionBodyLimit } = require('../../voice-instructions.cjs');
 
@@ -45,12 +46,20 @@ function createAiService(settings, providers = {
         const glossary = checkedString(request.glossary, instructionBodyLimit, true);
         const sourceLanguage = checkedString(request.sourceLanguage, 100, operation === 'translate') || 'auto';
         const targetLanguage = operation === 'translate' ? checkedString(request.targetLanguage, 100) : undefined;
+        const protectedText = protectBracketedInstructions(text);
+        if (protectedText?.onlyInstructions) return { text, modelId: model.id };
+
         const apiKey = settings.getKey(model.provider);
         onModel?.({ modelId: model.id, effort });
-        return provider.editText({
-            modelId: model.id, effort, apiKey, operation, text, sourceLanguage, targetLanguage,
+        const result = await provider.editText({
+            modelId: model.id, effort, apiKey, operation, text: protectedText?.text ?? text, sourceLanguage, targetLanguage,
             ...(glossary ? { glossary } : {}),
         });
+        if (!protectedText) return result;
+
+        const restored = protectedText.restore(result.text);
+        if (restored === null) throw new AiError('ai-bracketed-instructions-changed');
+        return { ...result, text: restored };
     }
 
     return {
