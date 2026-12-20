@@ -5,7 +5,9 @@ import { outputClock, outputGrid, sourceClock } from '../ui/project-editor/sourc
 
 const fps = 10;
 const point = (id, frame, type = 'click') => ({ id, frame, type });
-const zoom = (id, frame, durationFrames) => ({ id, frame, type: 'zoom', durationFrames, scale: 150 });
+const zoom = (id, frame, durationFrames) => ({
+    id, frame, type: 'zoom', durationFrames, scale: 150, point: { x: 0, y: 0 }, easing: 'ease-in-out',
+});
 const retime = (id, frame, mode, durationFrames = 1) => ({
     id, frame, type: 'retime', mode, durationFrames, speed: 50, durationMs: 1000,
 });
@@ -99,6 +101,54 @@ test('a group keeps unchanging ranges when moved through variable frame timestam
         - (starts[12] - starts[5])) < .1);
     const range = eventTimeRange(result.clock, movedZoom, new Map());
     assert.ok(range.end <= 5.4);
+});
+
+test('touching zooms move together across a change in source frame rate', () => {
+    const starts = Array.from({ length: 60 }, (_, frame) => frame < 24 ? frame / 20 : 1.2 + (frame - 24) / 10);
+    const items = [zoom('in', 4, 8), { ...zoom('out', 12, 8), scale: 100 }];
+    const placement = setup(items, ['in', 'out'], { index: { starts, end: 4.8 } });
+    const moved = nearest(placement, 2);
+    assert.deepEqual(frames(moved), [32, 36]);
+    assert.deepEqual([...moved.moved.values()].map(({ durationFrames }) => durationFrames), [4, 4]);
+    assert.equal(moved.clock.eventEnd(moved.moved.get('in')), moved.clock.eventPosition(moved.moved.get('out')));
+    const returnPlacement = setup([...moved.moved.values()], ['in', 'out'], { index: { starts, end: 4.8 }, grab: 'out' });
+    const returned = nearest(returnPlacement, .6);
+    assert.deepEqual(frames(returned), [4, 12]);
+    assert.deepEqual([...returned.moved.values()].map(({ durationFrames }) => durationFrames), [8, 8]);
+});
+
+test('a group can be moved by any member for every combination of event types', () => {
+    const kinds = [
+        (id, frame) => point(id, frame),
+        (id, frame) => zoom(id, frame, 3),
+        (id, frame) => point(id, frame, 'voiceover'),
+        (id, frame) => retime(id, frame, 'slowdown', 3),
+        (id, frame) => retime(id, frame, 'freeze'),
+        (id, frame) => retime(id, frame, 'cut', 3),
+    ];
+    const selections = kinds.map((kind) => [kind('a', 8), kind('b', 14)]);
+    for (let mask = 1; mask < 2 ** kinds.length; mask++) {
+        const group = kinds.flatMap((kind, index) => mask & (1 << index) ? [kind(String(index), 8 + index * 6)] : []);
+        if (group.length > 1) selections.push(group);
+    }
+
+    for (const events of selections) {
+        const ids = events.map(({ id }) => id);
+        const durations = new Map(events.filter(({ type }) => type === 'voiceover').map(({ id }) => [id, .4]));
+        for (const grab of ids) {
+            const label = `${events.map(({ type, mode }) => mode ?? type).join(', ')} from ${grab}`;
+            const placement = setup(events, ids, { grab, durations });
+            const result = nearest(placement, placement.origin + 3);
+            assert.ok(result, label);
+            assert.equal(result.changes.length, events.length, label);
+            for (const event of events) {
+                const next = result.moved.get(event.id);
+                const { start } = eventTimeRange(result.clock, next, durations);
+                assert.ok(Math.abs(start - placement.ranges.get(event.id).start - 3) < 1 / fps, label);
+                assert.equal(next.durationFrames, event.durationFrames, label);
+            }
+        }
+    }
 });
 
 test('when the group cannot fit, no candidate is returned', () => {

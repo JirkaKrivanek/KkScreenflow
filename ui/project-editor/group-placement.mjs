@@ -4,6 +4,7 @@ import zoomEvents from '../../src/zoom-event.cjs';
 import { firstFrame } from './source-time.mjs';
 import cutPlacement from '../../src/cut-placement.cjs';
 import { createRetimePlacement, placeRetime } from './retime-placement.mjs';
+import { nearestBoundary } from './timeline-snapping.mjs';
 
 const { hasSourceRange, sameEvent } = projectEvents;
 const { isCut, isRetime, retimeSourceEnd } = retimeEvents;
@@ -66,16 +67,32 @@ export function createGroupPlacement({ clock, allEvents, group, grabbed, duratio
     if (first > last) return null;
     const failed = new Set();
 
-    function movePoint(event, active, target) {
-        const { frame, retimeOffset } = active.nearestAnchor(target);
-        return { ...event, frame, retimeOffset: retimeOffset || undefined };
+    function zoomEndTarget(event, active, delta) {
+        // On an indexed source, moving only the start can change the visible length.
+        if (isZoom(event) && active.indexed && !active.picture && event.frame + event.durationFrames <= active.count) {
+            return ranges.get(event.id).end + delta;
+        }
+    }
+
+    function moveEvent(event, active, start, end) {
+        const { frame, retimeOffset } = active.nearestAnchor(start);
+        const next = { ...event, frame, retimeOffset: retimeOffset || undefined };
+        if (end !== undefined) next.durationFrames = Math.max(1, nearestBoundary(active, end) - frame);
+        return next;
+    }
+
+    function placedRange(event, active, end) {
+        const range = eventTimeRange(active, event, durations);
+        if (end > active.duration + epsilon
+            || (isZoom(event) && !active.picture && event.frame + event.durationFrames > active.count)) range.end = Infinity;
+        return range;
     }
 
     function rangeAt(event, index) {
-        const next = movePoint(event, clock, ranges.get(event.id).start + timeAt(index) - origin);
-        const range = eventTimeRange(clock, next, durations);
-        if (isZoom(next) && !clock.retimed && next.frame + next.durationFrames > clock.count) range.end = Infinity;
-        return range;
+        const delta = timeAt(index) - origin;
+        const end = zoomEndTarget(event, clock, delta);
+        const next = moveEvent(event, clock, ranges.get(event.id).start + delta, end);
+        return placedRange(next, clock, end);
     }
 
     function fixedLimit(event, side, edge) {
@@ -106,11 +123,11 @@ export function createGroupPlacement({ clock, allEvents, group, grabbed, duratio
         const blocked = occupied ?? occupiedTimes(stationary, active, durations);
         for (const event of group) {
             const ideal = ranges.get(event.id).start + delta;
-            const next = moved.get(event.id) ?? movePoint(event, active, ideal);
-            const range = eventTimeRange(active, next, durations);
+            const end = zoomEndTarget(event, active, delta);
+            const next = moved.get(event.id) ?? moveEvent(event, active, ideal, end);
+            const range = placedRange(next, active, end);
             const obstacle = !isCut(next) && conflict(range, blocked);
             const outside = (!isCut(next) && !fits(range, active.duration))
-                || (isZoom(next) && !active.retimed && next.frame + next.durationFrames > active.count)
                 || (isRetime(next) && retimeSourceEnd(next) > active.count);
             // A clamped anchor must never squeeze the group against an edge.
             const offTarget = ideal < -epsilon || (isCut(next) ? ideal > active.duration : ideal >= active.duration)
@@ -119,8 +136,7 @@ export function createGroupPlacement({ clock, allEvents, group, grabbed, duratio
                 if (!occupied || !side) return { next: index + side };
                 let limit = index + side;
                 if (ideal < -epsilon) limit = side < 0 ? first - 1 : first;
-                else if (range.end > active.duration || ideal >= active.duration
-                    || (isZoom(next) && !active.retimed && next.frame + next.durationFrames > active.count)) {
+                else if (range.end > active.duration + epsilon || ideal >= active.duration) {
                     if (side > 0) return { next: last + 1 };
                     limit = firstFrame(first, index, (candidate) => rangeAt(event, candidate).end > active.duration + epsilon
                         || ranges.get(event.id).start + timeAt(candidate) - origin >= active.duration) - 1;
