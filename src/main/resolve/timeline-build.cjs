@@ -181,9 +181,7 @@ function createTimelineBuilder({ activeMediaPool, selectedSource, selectedMusic,
             for (const field of visualFields) {
                 if (data.output[field]) visuals[field] = await selectedVisual(data.output[field], output, field);
             }
-            const music = data.music?.source ? {
-                settings: data.music, item: await selectedMusic(data.music.source, output),
-            } : undefined;
+            const music = data.music.source ? await selectedMusic(data.music.source, output) : undefined;
             const choice = data.outputBin;
             const destination = choice?.poolId === poolId ? await findBin(await output.pool.GetRootFolder(), choice.id) : null;
             if (choice && !destination) throw new ResolveError('timeline-output-bin-unavailable');
@@ -277,7 +275,7 @@ function createTimelineBuilder({ activeMediaPool, selectedSource, selectedMusic,
                     if (!timeline) throw new ResolveError('timeline-create-failed');
                     added.push(timeline);
                     timing = await writeTimeline(output, timeline, plan, assets, checkCurrent, labels,
-                        { music, visuals, timing, silence: plan.video ? undefined : silence });
+                        { music, audioSettings: data.music, visuals, timing, silence: plan.video ? undefined : silence });
                     if (destination) {
                         await checkCurrent(timeline);
                         const item = await timeline.GetMediaPoolItem?.();

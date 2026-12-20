@@ -233,7 +233,7 @@ export default {
         music: {
             source: 'Background music', choose: 'Choose music', select: 'Use music',
             remove: 'Remove music', empty: 'There are no audio files in the Media Pool.',
-            fadeOut: 'Fade-out when trimmed (s)', ducking: 'Duck under voiceovers',
+            fadeOut: 'Fade-out when trimmed (s)', ducking: 'Duck music and recording audio under voiceovers',
             normalVolume: 'Normal volume N (dB)', duckedVolume: 'Ducked volume Z (dB)',
             attack: 'Transition N → Z (s)', release: 'Transition Z → N (s)',
             startOffset: 'N offset from start (s)', endOffset: 'Z offset from end (s)',
@@ -555,6 +555,7 @@ export default {
             'project-music-conflict': 'The music settings changed. Reopen the project.',
             'timeline-music-unavailable': 'The music is not available in this Resolve project. Choose it again.',
             'timeline-music-failed': 'The music track or its automation could not be created. Check the audio file and Resolve version.',
+            'timeline-source-audio-failed': 'Could not lower the recording audio under the voiceover in Resolve.',
             'invalid-project-output': 'The output format, orientation, or background is invalid.',
             'project-output-conflict': 'The output settings changed. Reopen the project.',
             'timeline-background-unavailable': 'The selected background is unavailable in this Resolve project. Choose it again.',

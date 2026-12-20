@@ -2,6 +2,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs/promises');
 const { tmpdir } = require('node:os');
 const { join } = require('node:path');
+const { fileURLToPath } = require('node:url');
 const { randomUUID } = require('node:crypto');
 const { test } = require('node:test');
 const { createProject } = require('../src/main/projects/projects.cjs');
@@ -105,6 +106,23 @@ function fakeResolve() {
         SetCurrentFolder: async (folder) => { activeFolder = folder; return true; },
         AddSubFolder: async (parent, name) => makeFolder(randomUUID(), name, parent),
         CreateEmptyTimeline: async (name) => createTimeline(name),
+        ImportTimelineFromFile: async (file, { timelineName }) => {
+            const xml = await fs.readFile(file, 'utf8');
+            const source = fileURLToPath(xml.match(/src="([^"]+)"/u)[1].replaceAll('&amp;', '&'));
+            const guide = makeMedia(randomUUID(), { 'File Path': source });
+            media.push(guide);
+            const timeline = createTimeline(timelineName);
+            timeline.items.push({
+                trackIndex: 1, mediaType: 2, GetMediaPoolItem: async () => guide,
+                CopyAttributes: async ([target], options) => {
+                    if (options.audioVolume !== true || options.keyframeTiming !== 0) return false;
+                    target.volumeKeyframes = [...xml.matchAll(/<keyframe time="(\d+)\/30000s" value="([^"]+)dB"/gu)]
+                        .map(([, time, volume]) => [Number(time) / 1000, Number(volume)]);
+                    return true;
+                },
+            });
+            return timeline;
+        },
         DeleteTimelines: async (targets) => {
             for (const target of targets) {
                 timelines.splice(timelines.indexOf(target), 1);
@@ -237,6 +255,32 @@ test('three output modes share timing where needed, import WAVs once and use rea
     assert.deepEqual(new Set(referenced), new Set(wavs));
     assert.ok(wavs.every((item) => !item.id.startsWith('timeline:')));
     assert.equal(await mock.pool.GetCurrentFolder(), mock.root);
+});
+
+test('recording audio and background music share the configured ducking per output language', async (t) => {
+    const { mock, build, commit, record } = await setup(t);
+    await record('cs', 1, 1.5);
+    await commit('events', { changes: [{ id: event.id, expected: event, event: { ...event, frame: 30 } }] });
+    const defaults = normalizeProjectMusic();
+    const settings = { ...defaults, ducking: true, normalVolume: -8, duckedVolume: -23,
+        attack: 0.2, release: 0.3, startOffset: -0.5, endOffset: 0.1 };
+    await commit('music', { expected: defaults, music: settings });
+    await build('separate');
+    const sourceAudio = ({ items }) => items.find(({ mediaType, mediaPoolItem }) => mediaType === 2 && mediaPoolItem.id === source.id);
+    const english = [[0, -8], [15, -8], [21, -23], [63, -23], [72, -8], [119, -8]];
+    const czech = [[0, -8], [15, -8], [21, -23], [78, -23], [87, -8], [119, -8]];
+    assert.deepEqual(mock.timelines.map((timeline) => sourceAudio(timeline).volumeKeyframes), [english, czech]);
+
+    mock.addMedia('music', { Type: 'Audio', 'File Path': '/music.wav', 'Audio Codec': 'PCM' }, 120);
+    const withMusic = { ...settings, source: { poolId: 'pool', id: 'music', name: 'Song', duration: '' } };
+    await commit('music', { expected: settings, music: withMusic });
+    await build('multitrack');
+    const shared = mock.timelines.at(-1);
+    assert.deepEqual(sourceAudio(shared).volumeKeyframes, czech);
+    assert.deepEqual(shared.items.find(({ mediaPoolItem }) => mediaPoolItem.id === 'music').volumeKeyframes, czech);
+    assert.equal(mock.timelines.length, 3);
+    const mediaPaths = await Promise.all(mock.media.map((item) => item.GetClipProperty('File Path')));
+    assert.ok(mediaPaths.every((file) => !file?.includes('screenflow-volume-')));
 });
 
 test('a saved frame covers every video segment including an explicit freeze without affecting audio or timing', async (t) => {
@@ -713,6 +757,8 @@ test('Resolve outputs omit source picture and audio from multiple cuts and retai
         { id: event.id, expected: event, event: moved },
         ...[...cuts, zoom].map((event) => ({ id: event.id, expected: null, event })),
     ] });
+    const defaults = normalizeProjectMusic();
+    await commit('music', { expected: defaults, music: { ...defaults, ducking: true } });
     for (const mode of ['separate', 'multitrack', 'audio-only']) await build(mode, [], mode);
     const spans = [[10, 30, 0, 20], [40, 50, 20, 30], [70, 115, 30, 75]];
     for (const timeline of mock.timelines) {
@@ -722,6 +768,11 @@ test('Resolve outputs omit source picture and audio from multiple cuts and retai
         const ranges = (mediaType) => original.filter((item) => item.mediaType === mediaType)
             .map(({ startFrame, endFrame, recordFrame, end }) => [startFrame, endFrame, recordFrame - 108000, end - 108000]);
         assert.deepEqual(ranges(2), spans);
+        assert.deepEqual(original.filter(({ mediaType }) => mediaType === 2).map(({ volumeKeyframes }) => volumeKeyframes), [
+            [[0, -18], [13, -18], [19, -26]],
+            [[0, -27.33333], [2, -30], [9, -30]],
+            [[0, -30], [31, -30], [44, -22.57143]],
+        ]);
         if (ranges(1).length) assert.deepEqual(ranges(1), spans);
         const narration = timeline.items.filter((item) => item.mediaPoolItem.seconds === 1);
         assert.ok(narration.length);

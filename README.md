@@ -20,7 +20,7 @@ Kk Screenflow helps you create multilingual video tutorials from a screen record
 
 Kk Screenflow is a **DaVinci Resolve Studio** plugin for turning screen recordings into video tutorials. Use it to time click highlights, zooms, and voiceovers, then build editable Resolve timelines in multiple languages from the same recording.
 
-**Version 0.45.8** · [Download as ZIP](https://github.com/JirkaKrivanek/KkScreenflow/archive/refs/heads/main.zip) · [Detailed specification (Czech)](specification.md)
+**Version 0.45.9** · [Download as ZIP](https://github.com/JirkaKrivanek/KkScreenflow/archive/refs/heads/main.zip) · [Detailed specification (Czech)](specification.md)
 
 In **Translations and voiceovers**, place the cursor in the original script and open **Voice instructions** below it to add ElevenLabs delivery cues. Check several options to combine them in one block, such as `[deep voice, pause]`. Place the cursor inside an existing block to edit it. The menu keeps custom wording and normalizes spacing in the edited block. Proofreading and translation keep bracketed text exactly as written.
 
@@ -108,6 +108,8 @@ On the same tab, **Content size (%)** controls how much space the recording and 
 The frame color dialog offers project colors, preset swatches, all 48 colors from the macOS pencil palette, and RGB sliders with numeric input. Selecting a pencil or swatch applies the color and closes the dialog. For RGB or HEX input, select OK to apply the new value. The project palette shows the current bezel and both line colors, with duplicate values shown once. The dialog keeps a consistent size as you switch tabs and adapts to the plugin window. Kk Screenflow remembers the last color dialog tab across sessions.
 
 Open **Music** to choose an audio file from the Resolve Media Pool. Each generated timeline gets a background music track with its own normal volume. By default the track covers the recording. On **Output**, enable music over the intro or outro independently to extend the available playback range. Optional voiceover ducking uses editable volume keyframes based on the recordings on that timeline. On a shared timeline, the music stays ducked while any language is speaking. A longer song is trimmed and fades to silence over the configured duration. A shorter song plays once and leaves the rest of the timeline without music. Music automation was verified with DaVinci Resolve Studio 21.2.2.
+
+On the **Music** tab, enable **Duck music and recording audio under voiceovers** to use the same normal and ducked levels, attack, release, and time offsets for both tracks. Ducking also works on the recording audio when there is no background song. Each timeline uses its own voiceover recordings to place editable volume keyframes, including voiceovers in any language on a shared timeline.
 
 Screenflow creates or reuses a `voiceover` sub-bin inside the configured Resolve output bin, or inside the current Media Pool bin if no output bin is set. The generated timelines reference the WAVs in that sub-bin, including any silence used to match the length of audio-only timelines. Unchanged WAVs already in the sub-bin are reused.
 

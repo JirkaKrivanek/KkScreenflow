@@ -1,7 +1,7 @@
 const assert = require('node:assert/strict');
 const { test } = require('node:test');
 const { normalizeProjectMusic, readProjectMusic } = require('../src/project-music.cjs');
-const { duckingKeyframes, musicAutomationXml } = require('../src/main/resolve/timeline-music.cjs');
+const { duckingKeyframes, volumeAutomationXml } = require('../src/main/resolve/timeline-volume.cjs');
 
 const defaults = normalizeProjectMusic({ ducking: true });
 
@@ -35,7 +35,7 @@ test('music settings require a positive trim fade and preserve signed offsets', 
 });
 
 test('music interchange uses NTSC frame durations and preserves keyframes as volume changes', () => {
-    const xml = musicAutomationXml({
+    const xml = volumeAutomationXml({
         source: '/tmp/tone & sound.wav', name: 'Test Music', fps: 29.97, length: 60,
         keyframes: [[0, -18], [3, -30]],
     });

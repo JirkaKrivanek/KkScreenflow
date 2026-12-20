@@ -233,7 +233,7 @@ export default {
         music: {
             source: 'Podkladová hudba', choose: 'Vybrat hudbu', select: 'Použít skladbu',
             remove: 'Odebrat hudbu', empty: 'V Media Poolu nejsou žádné zvukové soubory.',
-            fadeOut: 'Doznění při ořezu (s)', ducking: 'Ztišit při voiceoveru',
+            fadeOut: 'Doznění při ořezu (s)', ducking: 'Ztišit hudbu a zvuk záznamu při voiceoveru',
             normalVolume: 'Normální hlasitost N (dB)', duckedVolume: 'Ztišená hlasitost Z (dB)',
             attack: 'Přechod N → Z (s)', release: 'Přechod Z → N (s)',
             startOffset: 'Offset N od začátku (s)', endOffset: 'Offset Z od konce (s)',
@@ -569,6 +569,7 @@ export default {
             'project-music-conflict': 'Nastavení hudby se mezitím změnilo. Otevři projekt znovu.',
             'timeline-music-unavailable': 'Vybraná skladba není v tomto projektu Resolve. Vyber ji znovu.',
             'timeline-music-failed': 'Hudební stopu nebo její automatizaci se nepodařilo vytvořit. Zkontroluj skladbu a verzi Resolve.',
+            'timeline-source-audio-failed': 'V Resolve se nepodařilo ztišit zvuk záznamu pod voiceoverem.',
             'invalid-project-output': 'Nastavení výstupu obsahuje neplatný formát, orientaci nebo pozadí.',
             'project-output-conflict': 'Nastavení výstupu se mezitím změnilo. Otevři projekt znovu.',
             'timeline-background-unavailable': 'Vybrané pozadí není v tomto projektu Resolve. Vyber ho znovu.',
