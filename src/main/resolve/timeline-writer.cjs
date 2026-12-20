@@ -1,7 +1,7 @@
 const { ResolveError } = require('./bridge.cjs');
 const { applyEffects } = require('./timeline-effects.cjs');
 const { finishMusicClip } = require('./timeline-music.cjs');
-const { duckSourceAudio } = require('./timeline-source-audio.cjs');
+const { finishSourceAudioClip } = require('./timeline-source-audio.cjs');
 const { writeBackground } = require('./timeline-background.cjs');
 const { writeBookendVideo, writeBookendAudio } = require('./timeline-bookends.cjs');
 const { outputRaster } = require('../../project-output.cjs');
@@ -87,7 +87,7 @@ async function addSegment(pool, timeline, clip, segment, start, track, mediaType
 }
 
 async function writeTimeline({ project, pool, clip, properties }, timeline, plan, assets, checkCurrent, labels,
-    { music, audioSettings, visuals: { background, intro, outro }, timing, silence }) {
+    { music, musicSettings, sourceAudio, visuals: { background, intro, outro }, timing, silence }) {
     check(await project.SetCurrentTimeline(timeline));
     const resolution = String(properties.Resolution ?? '').match(/(\d+)\s*[x×]\s*(\d+)/iu);
     const raster = resolution && { width: Number(resolution[1]), height: Number(resolution[2]) };
@@ -118,7 +118,8 @@ async function writeTimeline({ project, pool, clip, properties }, timeline, plan
     const audioChannels = Number(properties['Audio Ch'] ?? properties['Audio Channels']);
     const sourceHasAudio = Number.isFinite(audioChannels) ? audioChannels > 0
         : Boolean(properties['Audio Codec'] && properties['Audio Codec'] !== 'None');
-    const mixSourceAudio = audioSettings.ducking && plan.tracks.some(({ lanes }) => lanes.some((entries) => entries.length));
+    const mixSourceAudio = sourceAudio.normalVolume !== 0
+        || (sourceAudio.ducking && plan.tracks.some(({ lanes }) => lanes.some((entries) => entries.length)));
     let nextAudio = 1;
     await checkCurrent(timeline);
     const videoTrack = background && plan.video ? 2 : 1;
@@ -145,7 +146,7 @@ async function writeTimeline({ project, pool, clip, properties }, timeline, plan
         if (sourceHasAudio && segment.speed) {
             const item = await addSegment(pool, timeline, clip, segment, start, 1, 2);
             if (mixSourceAudio) {
-                await duckSourceAudio({ project, pool, timeline, item, plan, segment, settings: audioSettings });
+                await finishSourceAudioClip({ project, pool, timeline, item, plan, segment, settings: sourceAudio });
                 await checkCurrent(timeline);
             }
         }
@@ -209,7 +210,7 @@ async function writeTimeline({ project, pool, clip, properties }, timeline, plan
         const musicStart = plan.output.musicOverIntro ? timelineStart : start;
         const musicEnd = plan.output.musicOverOutro ? outputEnd : mainEnd;
         const item = await append(pool, music, nextAudio, musicStart, 2);
-        await finishMusicClip({ project, pool, timeline, item, plan, music: audioSettings, start: musicStart,
+        await finishMusicClip({ project, pool, timeline, item, plan, music: musicSettings, start: musicStart,
             duration: musicEnd - musicStart, voiceoverOffset: start - musicStart });
         await checkCurrent(timeline);
     }

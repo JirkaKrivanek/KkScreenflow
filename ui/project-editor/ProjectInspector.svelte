@@ -10,7 +10,7 @@
     import MarkdownField from '../components/voice-instructions/MarkdownField.svelte';
     import DeviceFrameFields from './DeviceFrameFields.svelte';
     import ClickAppearanceFields from './ClickAppearanceFields.svelte';
-    import ProjectMusicFields from './ProjectMusicFields.svelte';
+    import ProjectAudioFields from './ProjectAudioFields.svelte';
     import ProjectOutputFields from './ProjectOutputFields.svelte';
     import MediaPickerButton from '../components/MediaPickerButton.svelte';
 
@@ -18,7 +18,7 @@
         instructions, instructionText, canApplyInstruction, instructionActions,
         languages, canAddLanguage, onAddLanguage, onRemoveLanguage,
         glossary, onGlossary, onPrimary, outputBin, onChooseBin, onClearBin, selectedTab, onSelectTab,
-        deviceFrame, onEditFrame, onChooseFrameColor, music, onEditMusic, onChooseMusic,
+        deviceFrame, onEditFrame, onChooseFrameColor, sourceAudio, onEditSourceAudio, music, onEditMusic, onChooseMusic,
         output, onEditOutput, onChooseOutputMedia, clickStyle, clickAppearance, canApplyClick, onClickStyle, onClickAppearance, onApplyClick,
     } = $props();
     const id = $props.id();
@@ -168,7 +168,8 @@
                             disabled={busy} onStyle={onClickStyle} onChange={onClickAppearance} />
                     </section>
                 {:else if tab.id === 'music'}
-                    <ProjectMusicFields {music} text={text.music} disabled={busy} onEdit={onEditMusic} onChooseSource={onChooseMusic} />
+                    <ProjectAudioFields {sourceAudio} {music} text={text.music} disabled={busy}
+                        {onEditSourceAudio} {onEditMusic} onChooseSource={onChooseMusic} />
                 {:else if tab.id === 'frame'}
                     <DeviceFrameFields frame={deviceFrame} text={text.deviceFrame} disabled={busy}
                         onEdit={onEditFrame} onChooseColor={onChooseFrameColor} />

@@ -1,7 +1,7 @@
 const { ResolveError } = require('./bridge.cjs');
 const { duckingKeyframes, applyVolumeAutomation } = require('./timeline-volume.cjs');
 
-async function duckSourceAudio({ project, pool, timeline, item, plan, segment, settings }) {
+async function finishSourceAudioClip({ project, pool, timeline, item, plan, segment, settings }) {
     const length = segment.end - segment.start;
     const keyframes = duckingKeyframes(settings, plan.tracks, plan.fps, length, -segment.start);
 
@@ -17,4 +17,4 @@ async function duckSourceAudio({ project, pool, timeline, item, plan, segment, s
     await applyVolumeAutomation({ project, pool, timeline, item, fps: plan.fps, length, keyframes, errorCode });
 }
 
-module.exports = { duckSourceAudio };
+module.exports = { finishSourceAudioClip };

@@ -7,7 +7,7 @@ const { randomUUID } = require('node:crypto');
 const { test } = require('node:test');
 const { createProject } = require('../src/main/projects/projects.cjs');
 const { createSettings } = require('../src/main/settings.cjs');
-const { editProject } = require('../src/main/projects/edit-history.cjs');
+const { editProject, readEditor } = require('../src/main/projects/edit-history.cjs');
 const { openAudioStore } = require('../src/main/projects/narration-audio-store.cjs');
 const { fingerprint, sourceFingerprint } = require('../src/main/projects/narration-text.cjs');
 const { pcmToWav, wavDuration } = require('../src/main/ai/wav-audio.cjs');
@@ -17,6 +17,7 @@ const { effectSettings } = require('../src/main/resolve/timeline-effects.cjs');
 const { normalizeDeviceFrame } = require('../src/device-frame.cjs');
 const { normalizeProjectOutput } = require('../src/project-output.cjs');
 const { normalizeProjectMusic } = require('../src/project-music.cjs');
+const { normalizeDucking } = require('../src/project-ducking.cjs');
 
 const video = { 'File Path': '/capture.mov', 'Video Codec': 'H.264', FPS: '30', Frames: '120', Resolution: '1920x1080', 'Audio Ch': '2' };
 const source = { poolId: 'pool', id: 'source', name: 'Capture' };
@@ -257,14 +258,14 @@ test('three output modes share timing where needed, import WAVs once and use rea
     assert.equal(await mock.pool.GetCurrentFolder(), mock.root);
 });
 
-test('recording audio and background music share the configured ducking per output language', async (t) => {
+test('recording audio and background music use independent ducking per output language', async (t) => {
     const { mock, build, commit, record } = await setup(t);
     await record('cs', 1, 1.5);
     await commit('events', { changes: [{ id: event.id, expected: event, event: { ...event, frame: 30 } }] });
-    const defaults = normalizeProjectMusic();
+    const defaults = normalizeDucking();
     const settings = { ...defaults, ducking: true, normalVolume: -8, duckedVolume: -23,
         attack: 0.2, release: 0.3, startOffset: -0.5, endOffset: 0.1 };
-    await commit('music', { expected: defaults, music: settings });
+    await commit('source-audio', { expected: defaults, sourceAudio: settings });
     await build('separate');
     const sourceAudio = ({ items }) => items.find(({ mediaType, mediaPoolItem }) => mediaType === 2 && mediaPoolItem.id === source.id);
     const english = [[0, -8], [15, -8], [21, -23], [63, -23], [72, -8], [119, -8]];
@@ -272,15 +273,52 @@ test('recording audio and background music share the configured ducking per outp
     assert.deepEqual(mock.timelines.map((timeline) => sourceAudio(timeline).volumeKeyframes), [english, czech]);
 
     mock.addMedia('music', { Type: 'Audio', 'File Path': '/music.wav', 'Audio Codec': 'PCM' }, 120);
-    const withMusic = { ...settings, source: { poolId: 'pool', id: 'music', name: 'Song', duration: '' } };
-    await commit('music', { expected: settings, music: withMusic });
+    const withMusic = normalizeProjectMusic({
+        source: { poolId: 'pool', id: 'music', name: 'Song', duration: '' },
+        ducking: true, normalVolume: -14, duckedVolume: -31,
+        attack: 0.1, release: 0.4, startOffset: -0.3, endOffset: 0.2,
+    });
+    await commit('music', { expected: normalizeProjectMusic(), music: withMusic });
     await build('multitrack');
     const shared = mock.timelines.at(-1);
     assert.deepEqual(sourceAudio(shared).volumeKeyframes, czech);
-    assert.deepEqual(shared.items.find(({ mediaPoolItem }) => mediaPoolItem.id === 'music').volumeKeyframes, czech);
+    assert.deepEqual(shared.items.find(({ mediaPoolItem }) => mediaPoolItem.id === 'music').volumeKeyframes,
+        [[0, -14], [21, -14], [24, -31], [81, -31], [93, -14], [119, -14]]);
     assert.equal(mock.timelines.length, 3);
     const mediaPaths = await Promise.all(mock.media.map((item) => item.GetClipProperty('File Path')));
     assert.ok(mediaPaths.every((file) => !file?.includes('screenflow-volume-')));
+
+    await commit('source-audio', { expected: settings, sourceAudio: { ...settings, ducking: false } });
+    await build('multitrack');
+    const sourceWithoutDucking = sourceAudio(mock.timelines.at(-1));
+    assert.equal(sourceWithoutDucking.volumeKeyframes, undefined);
+    assert.equal(sourceWithoutDucking.AudioVolume, -8);
+});
+
+test('legacy shared ducking carries over and source audio edits are independently undoable', async (t) => {
+    const { project, commit } = await setup(t);
+    const location = [project.directory, project.id, 'v1'];
+    const file = join(project.directory, 'v1', 'version.json');
+    const version = JSON.parse(await fs.readFile(file, 'utf8'));
+    const music = normalizeProjectMusic({ ducking: true, normalVolume: -7, duckedVolume: -33 });
+    version.data.settings.music = music;
+    await fs.writeFile(file, JSON.stringify(version));
+    const inherited = { ...normalizeDucking(music), normalVolume: 0 };
+    assert.deepEqual((await readEditor(...location)).sourceAudio, inherited);
+
+    const updatedMusic = { ...music, ducking: false };
+    const musicEdit = await commit('music', { expected: music, music: updatedMusic });
+    assert.deepEqual(musicEdit.sourceAudio, inherited);
+    const next = { ...inherited, duckedVolume: -40 };
+    const edited = await commit('source-audio', { expected: inherited, sourceAudio: next });
+    assert.deepEqual(edited.music, updatedMusic);
+    await assert.rejects(commit('source-audio', { expected: inherited, sourceAudio: next }), { code: 'project-source-audio-conflict' });
+    await assert.rejects(commit('source-audio', { expected: next, sourceAudio: { ...next, attack: -1 } }),
+        { code: 'invalid-project-source-audio' });
+    assert.deepEqual((await editProject(...location, 'undo')).sourceAudio, inherited);
+    const redone = await editProject(...location, 'redo');
+    assert.deepEqual(redone.sourceAudio, next);
+    assert.deepEqual(redone.music, updatedMusic);
 });
 
 test('a saved frame covers every video segment including an explicit freeze without affecting audio or timing', async (t) => {
@@ -757,8 +795,9 @@ test('Resolve outputs omit source picture and audio from multiple cuts and retai
         { id: event.id, expected: event, event: moved },
         ...[...cuts, zoom].map((event) => ({ id: event.id, expected: null, event })),
     ] });
-    const defaults = normalizeProjectMusic();
-    await commit('music', { expected: defaults, music: { ...defaults, ducking: true } });
+    const defaults = normalizeDucking();
+    await commit('source-audio', { expected: defaults,
+        sourceAudio: { ...defaults, ducking: true, normalVolume: -18, duckedVolume: -30 } });
     for (const mode of ['separate', 'multitrack', 'audio-only']) await build(mode, [], mode);
     const spans = [[10, 30, 0, 20], [40, 50, 20, 30], [70, 115, 30, 75]];
     for (const timeline of mock.timelines) {

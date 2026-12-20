@@ -16,6 +16,7 @@ import projectMarkers from '../src/project-markers.cjs';
 import zoomEvents from '../src/zoom-event.cjs';
 import deviceFrames from '../src/device-frame.cjs';
 import projectMusic from '../src/project-music.cjs';
+import projectDucking from '../src/project-ducking.cjs';
 import projectOutput from '../src/project-output.cjs';
 import { draggedPlayheadAnchor, editOutputZoom, framesForDuration, outputClock, outputGrid, sourceClock, trimSourceRange } from '../ui/project-editor/source-time.mjs';
 import { placeZoom, trimZoom, zoomInsertionAt, zoomMoveGaps, zoomPlacementAxis } from '../ui/project-editor/zoom-placement.mjs';
@@ -38,11 +39,15 @@ test('allows an approved source change, keeps existing events, and rejects stale
     await writeFile(manifest, JSON.stringify(data));
 
     const source = { poolId: 'pool', id: 'clip', name: 'Capture.mov' };
+    const sourceAudio = projectDucking.normalizeDucking();
+    assert.equal(sourceAudio.normalVolume, 0);
+    assert.equal(sourceAudio.duckedVolume, projectMusic.normalizeProjectMusic().duckedVolume);
     assert.deepEqual(await editor.loadEditor(directory, 'v1'), {
         source: null, hasEvents: true, events: [], markers: [], languages: ['en', 'cs'], clickStyle: 'expand',
         clickAppearance: { size: 100, color: '#C0C0C0', alpha: 80, softEdge: .01 },
         frame: deviceFrames.normalizeDeviceFrame(),
         music: projectMusic.normalizeProjectMusic(),
+        sourceAudio,
         output: projectOutput.normalizeProjectOutput(),
     });
     await assert.rejects(editor.saveSourceClip(directory, 'v1', { expected: null, source }), { code: 'source-has-events' });

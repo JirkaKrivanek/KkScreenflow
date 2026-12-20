@@ -275,7 +275,8 @@ function createTimelineBuilder({ activeMediaPool, selectedSource, selectedMusic,
                     if (!timeline) throw new ResolveError('timeline-create-failed');
                     added.push(timeline);
                     timing = await writeTimeline(output, timeline, plan, assets, checkCurrent, labels,
-                        { music, audioSettings: data.music, visuals, timing, silence: plan.video ? undefined : silence });
+                        { music, musicSettings: data.music, sourceAudio: data.sourceAudio, visuals, timing,
+                            silence: plan.video ? undefined : silence });
                     if (destination) {
                         await checkCurrent(timeline);
                         const item = await timeline.GetMediaPoolItem?.();

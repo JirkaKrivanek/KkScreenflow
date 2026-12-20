@@ -15,6 +15,7 @@ const { sourceFingerprint, glossaryText, swapPrimary } = require('./narration-te
 const { readMarkers } = require('../../project-markers.cjs');
 const { readDeviceFrame, normalizeDeviceFrame } = require('../../device-frame.cjs');
 const { readProjectMusic, normalizeProjectMusic } = require('../../project-music.cjs');
+const { readDucking, normalizeDucking } = require('../../project-ducking.cjs');
 const { readProjectOutput, normalizeProjectOutput } = require('../../project-output.cjs');
 
 function sourceClip(value) {
@@ -35,6 +36,14 @@ function outputBin(value) {
     const part = (text) => typeof text === 'string' && text.length > 0 && text.length <= 2048;
     if (![poolId, id, name].every(part) || !Array.isArray(path) || !path.length || path.length > 64 || !path.every(part)) return null;
     return { poolId, id, name, path: [...path] };
+}
+
+function sourceAudioSettings(settings) {
+    if (settings?.sourceAudio) return normalizeDucking(settings.sourceAudio);
+    if (settings?.music?.ducking === true) {
+        return normalizeDucking({ ...normalizeProjectMusic(settings.music), normalVolume: 0 });
+    }
+    return normalizeDucking();
 }
 
 function editorData(record) {
@@ -59,6 +68,7 @@ function editorData(record) {
         clickAppearance: normalizeClickAppearance(record.data.settings?.clickAppearance),
         frame: normalizeDeviceFrame(record.data.settings?.frame),
         music: normalizeProjectMusic(record.data.settings?.music),
+        sourceAudio: sourceAudioSettings(record.data.settings),
         output: normalizeProjectOutput(record.data.settings?.output),
         ...(Object.keys(sourceHashes).length ? { sourceHashes } : {}),
         ...(glossary ? { glossary } : {}),
@@ -112,8 +122,20 @@ function applyMusicEdit(record, { expected, music }) {
     const next = readProjectMusic(music);
     if (!baseline || !next) throw new ProjectError('invalid-project-music');
     if (!isDeepStrictEqual(current, baseline)) throw new ProjectError('project-music-conflict');
-    record.data.settings = { ...record.data.settings, music: next };
+    const settings = record.data.settings;
+    // Save any inherited settings before changing the music they were copied from.
+    record.data.settings = { ...settings, sourceAudio: sourceAudioSettings(settings), music: next };
     return { kind: 'music', expected: current, music: next };
+}
+
+function applySourceAudioEdit(record, { expected, sourceAudio }) {
+    const current = sourceAudioSettings(record.data.settings);
+    const baseline = readDucking(expected);
+    const next = readDucking(sourceAudio);
+    if (!baseline || !next) throw new ProjectError('invalid-project-source-audio');
+    if (!isDeepStrictEqual(current, baseline)) throw new ProjectError('project-source-audio-conflict');
+    record.data.settings = { ...record.data.settings, sourceAudio: next };
+    return { kind: 'source-audio', expected: current, sourceAudio: next };
 }
 
 function applyOutputEdit(record, { expected, output }) {
@@ -258,4 +280,5 @@ function applyEventChange(events, edit, source) {
 }
 
 module.exports = { editorData, loadEditor, saveSourceClip, saveEvent, applySourceEdit, applyEventEdit, applyVoicesEdit,
-    applyInstructionsEdit, applyLanguagesEdit, applyMarkersEdit, applyOutputBinEdit, applyDeviceFrameEdit, applyMusicEdit, applyOutputEdit, applyClickStyleEdit, applyClickAppearanceEdit };
+    applyInstructionsEdit, applyLanguagesEdit, applyMarkersEdit, applyOutputBinEdit, applyDeviceFrameEdit,
+    applyMusicEdit, applySourceAudioEdit, applyOutputEdit, applyClickStyleEdit, applyClickAppearanceEdit };

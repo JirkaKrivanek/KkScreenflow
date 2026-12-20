@@ -22,6 +22,7 @@
     import clickEventModel from '../../src/click-event.cjs';
     import clickAppearanceModel from '../../src/click-appearance.cjs';
     import projectMusic from '../../src/project-music.cjs';
+    import projectDucking from '../../src/project-ducking.cjs';
     import projectOutput from '../../src/project-output.cjs';
     import ProjectLanguagePicker from './ProjectLanguagePicker.svelte';
     import VoicePicker from '../settings/VoicePicker.svelte';
@@ -157,6 +158,7 @@
     ]);
     const hasClickOverride = (event) => event.type === 'click' && Boolean(event.style || event.appearance);
     let music = $state.raw(projectMusic.normalizeProjectMusic());
+    let sourceAudio = $state.raw(projectDucking.normalizeDucking());
     let output = $state.raw(projectOutput.normalizeProjectOutput());
     let sourceHashes = $state.raw({});
     let recordings = $state.raw({});
@@ -490,6 +492,7 @@
         clickStyle = clickEventModel.normalizeClickStyle(value.clickStyle);
         clickAppearance = clickAppearanceModel.normalizeClickAppearance(value.clickAppearance);
         music = projectMusic.normalizeProjectMusic(value.music);
+        sourceAudio = projectDucking.normalizeDucking(value.sourceAudio);
         output = projectOutput.normalizeProjectOutput(value.output);
         sourceHashes = value.sourceHashes ?? {};
         languages = projectLanguages.readProjectLanguages(value.languages);
@@ -617,6 +620,16 @@
             return commitChanges(events.filter(hasClickOverride).map((event) => ({
                 id: event.id, expected: event, event: { ...event, style: undefined, appearance: undefined },
             })));
+        });
+        return fieldWrites;
+    }
+
+    function editSourceAudio(field, value) {
+        fieldWrites = fieldWrites.then(async () => {
+            await pendingWrite;
+            const next = projectDucking.normalizeDucking({ ...sourceAudio, [field]: value });
+            if (JSON.stringify(next) === JSON.stringify(sourceAudio)) return true;
+            return commitEdit({ kind: 'source-audio', expected: sourceAudio, sourceAudio: next });
         });
         return fieldWrites;
     }
@@ -1523,6 +1536,7 @@
                 onChooseOutputMedia={(field, trigger) => projectMediaPicker = { mode: 'background', field, trigger }}
                 {clickStyle} {clickAppearance} canApplyClick={events.some(hasClickOverride)}
                 onClickStyle={editClickStyle} onClickAppearance={editClickAppearance} onApplyClick={applyClickToAll}
+                {sourceAudio} onEditSourceAudio={editSourceAudio}
                 {music} onEditMusic={editMusic} onChooseMusic={(trigger) => projectMediaPicker = { mode: 'audio', trigger }}
                 onRename={renameProject} onAdd={() => showVoicePicker = true}
                 {outputBin} onChooseBin={(trigger) => projectMediaPicker = { mode: 'bins', trigger }}

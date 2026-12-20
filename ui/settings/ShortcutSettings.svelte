@@ -1,10 +1,10 @@
 <script>
     import { onDestroy, tick } from 'svelte';
+    import SettingsGroup from '../components/SettingsGroup.svelte';
     import shortcutConfig from '../../src/keyboard-shortcuts.cjs';
     import { bindingLabel, shortcutGroups } from '../shortcuts.mjs';
 
     let { value = {}, platform, text, onChange } = $props();
-    const headingId = $props.id();
     const { bindingsFor, bindingFromInput, findConflict, replaceBinding } = shortcutConfig;
     let recording = $state.raw(null);
     let conflict = $state.raw(null);
@@ -81,8 +81,7 @@
     </header>
     <div class="shortcut-groups">
         {#each shortcutGroups as group (group.id)}
-            <section class="shortcut-group" aria-labelledby={`${headingId}-${group.id}`}>
-                <h4 id={`${headingId}-${group.id}`}>{text.focusGroups[group.id]}</h4>
+            <SettingsGroup title={text.focusGroups[group.id]} heading="h4">
                 <ul class="shortcut-list">
                     {#each group.actions as action (action)}
                         {@const bindings = bindingsFor(action, value)}
@@ -127,7 +126,7 @@
                         </li>
                     {/each}
                 </ul>
-            </section>
+            </SettingsGroup>
         {/each}
     </div>
 </section>
@@ -138,22 +137,6 @@
     header { flex-wrap: wrap; }
     h3, p { margin: 0; }
     .shortcut-groups { display: grid; gap: 14px; margin-block-start: 14px; }
-    .shortcut-group {
-        min-width: 0;
-        border: 1px solid var(--border-strong);
-        border-radius: var(--radius-panel);
-        background: var(--canvas);
-    }
-    h4 {
-        margin: 0;
-        padding: 9px 13px;
-        border-block-end: 1px solid var(--border);
-        border-start-start-radius: calc(var(--radius-panel) - 1px);
-        border-start-end-radius: calc(var(--radius-panel) - 1px);
-        background: var(--selection);
-        color: var(--text);
-        font-size: 14px;
-    }
     .shortcut-list { list-style: none; margin: 0; padding: 0 12px; }
     li { padding: 6px 0; }
     li + li { border-block-start: 1px solid var(--border); }
