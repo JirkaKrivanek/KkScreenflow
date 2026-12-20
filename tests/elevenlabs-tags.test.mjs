@@ -46,5 +46,16 @@ test('the picker recognizes complete instructions and chooses the right block at
     const block = tagsAtCaret(text, caret);
     assert.equal(block.checked.has('deep voice'), true);
     assert.equal(block.checked.has('pause'), false);
-    assert.equal(toggleTag(text, caret, block, 'excited').text, 'Pozor [pause][ Deep Voice] začínáme.');
+    assert.equal(toggleTag(text, caret, block, 'excited').text, 'Pozor [pause][Deep Voice] začínáme.');
+});
+
+test('editing a cue normalizes its spaces without changing the surroundings or custom wording', () => {
+    const text = 'Pozor  [  deep\t  voice  ,\n  hover [ soft ,warm ] ,,  ]  začínáme. [  pause  ]';
+    const caret = text.indexOf('deep');
+    const block = tagsAtCaret(text, caret);
+    assert.equal(block.checked.has('deep voice'), true);
+    assert.equal(toggleTag(text, caret, block, 'deep voice').text,
+        'Pozor  [hover [soft, warm]]  začínáme. [  pause  ]');
+    assert.equal(toggleTag(text, caret, block, 'whispering').text,
+        'Pozor  [deep voice, hover [soft, warm], whispering]  začínáme. [  pause  ]');
 });

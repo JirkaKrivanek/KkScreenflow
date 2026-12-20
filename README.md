@@ -20,9 +20,9 @@ Kk Screenflow helps you create multilingual video tutorials from a screen record
 
 Kk Screenflow is a **DaVinci Resolve Studio** plugin for turning screen recordings into video tutorials. Use it to time click highlights, zooms, and voiceovers, then build editable Resolve timelines in multiple languages from the same recording.
 
-**Version 0.45.7** · [Download as ZIP](https://github.com/JirkaKrivanek/KkScreenflow/archive/refs/heads/main.zip) · [Detailed specification (Czech)](specification.md)
+**Version 0.45.8** · [Download as ZIP](https://github.com/JirkaKrivanek/KkScreenflow/archive/refs/heads/main.zip) · [Detailed specification (Czech)](specification.md)
 
-In **Translations and voiceovers**, place the cursor in the original script and open **Voice instructions** below it to add ElevenLabs delivery cues. Check several options to combine them in one block, such as `[deep voice, pause]`. Place the cursor inside an existing block to edit it. The menu preserves custom cues, and proofreading and translation keep bracketed text exactly as written.
+In **Translations and voiceovers**, place the cursor in the original script and open **Voice instructions** below it to add ElevenLabs delivery cues. Check several options to combine them in one block, such as `[deep voice, pause]`. Place the cursor inside an existing block to edit it. The menu keeps custom wording and normalizes spacing in the edited block. Proofreading and translation keep bracketed text exactly as written.
 
 To remove part of a recording, place the playhead at the first unwanted frame, add a **Speed Change**, and choose **Cut** in the inspector. Set the source range duration there or drag either edge of the selected Cut on the recording track. Drag its body to move it. A yellow scissors diamond marks the splice. Selecting it expands the removed range so you can scrub its original frames. Playback and every Resolve output skip the removed picture and original audio without a gap. Cuts can touch and can reach either end of the recording. Keep at least one source frame.
 

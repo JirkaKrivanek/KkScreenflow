@@ -25,7 +25,11 @@ export const tagGroups = {
 };
 
 const words = new Intl.Segmenter(undefined, { granularity: 'word' });
-const normalizedTag = (part) => part.trim().toLowerCase();
+
+function formatTag(part) {
+    return part.trim().replace(/\s+/gu, ' ').replace(/ *, */gu, ', ')
+        .replace(/(?<=\[) +| +(?=\])/gu, '');
+}
 
 export function tagsAtCaret(text, caret) {
     const ranges = bracketedText.bracketedRanges(text);
@@ -34,18 +38,19 @@ export function tagsAtCaret(text, caret) {
     if (!range) return null;
 
     const body = text.slice(range.start + 1, range.end - 1);
-    const parts = [];
+    const rawParts = [];
     let depth = 0;
     let start = 0;
     for (let index = 0; index < body.length; index += 1) {
         if (body[index] === '[') depth += 1;
         if (body[index] === ']') depth -= 1;
         if (body[index] !== ',' || depth) continue;
-        parts.push(body.slice(start, index));
+        rawParts.push(body.slice(start, index));
         start = index + 1;
     }
-    parts.push(body.slice(start));
-    return { ...range, parts, checked: new Set(parts.map(normalizedTag)) };
+    rawParts.push(body.slice(start));
+    const parts = rawParts.map(formatTag).filter(Boolean);
+    return { ...range, parts, checked: new Set(parts.map((part) => part.toLowerCase())) };
 }
 
 export function toggleTag(text, caret, block, tag, padding) {
@@ -63,10 +68,10 @@ export function toggleTag(text, caret, block, tag, padding) {
     const before = text.slice(0, block.start);
     const after = text.slice(block.end);
     const parts = block.checked.has(tag)
-        ? block.parts.filter((part) => normalizedTag(part) !== tag)
-        : block.parts.some((part) => part.trim()) ? [...block.parts, ` ${tag}`] : [tag];
-    if (parts.some((part) => part.trim())) {
-        return { text: `${before}[${parts.join(',')}]${after}`, caret: block.start + 1, padding };
+        ? block.parts.filter((part) => part.toLowerCase() !== tag)
+        : [...block.parts, tag];
+    if (parts.length) {
+        return { text: `${before}[${parts.join(', ')}]${after}`, caret: block.start + 1, padding };
     }
 
     if (padding) {
