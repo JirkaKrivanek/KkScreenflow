@@ -1,6 +1,7 @@
 const { randomUUID } = require('node:crypto');
 const { AiError } = require('../ai/ai-errors.cjs');
 const { elevenSpeechBody } = require('../ai/elevenlabs.cjs');
+const { speechText: higgsfieldSpeechText } = require('../ai/higgsfield/provider.cjs');
 const { findModel, validVoice } = require('../ai/model-catalog.cjs');
 const { readVersion } = require('./versions.cjs');
 const { editorData } = require('./editor.cjs');
@@ -13,6 +14,9 @@ const { audioKey, openAudioStore } = require('./narration-audio-store.cjs');
 function recordingSignature(input) {
     if (input.modelId === 'eleven_v4' && input.text?.trim()) {
         return fingerprint({ voice: input.voice, request: elevenSpeechBody(input) });
+    }
+    if (input.modelId === 'elevenlabs_v4' && input.text?.trim()) {
+        return fingerprint({ modelId: input.modelId, voice: input.voice, text: higgsfieldSpeechText(input.text, input.instructions) });
     }
     return fingerprint(input);
 }
@@ -47,14 +51,19 @@ function narrationPlan(data, settings, stored, target) {
         const model = findModel(input.modelId, 'speech');
         let code = textIssue;
         if (!code && (!model || !preferred.has(voiceKey(voice)) || !validVoice(model, voice.voiceId))) code = 'voiceover-voice-missing';
-        if (!code && !settings.hasKeyByProvider?.[model.provider]) code = 'ai-key-missing';
+        if (!code && !settings.hasKeyByProvider?.[model.provider]) {
+            code = model.auth === 'oauth' ? 'ai-higgsfield-reconnect' : 'ai-key-missing';
+        }
         if (!code && !template) code = 'voiceover-instruction-missing';
-        if (!code && (input.text.length > synthesisTextLimit || input.instructions.length > synthesisInstructionsLimit)) code = 'voiceover-input-too-long';
+        if (!code && (input.text.length > synthesisTextLimit || input.instructions.length > synthesisInstructionsLimit
+            || (model.provider === 'higgsfield' && higgsfieldSpeechText(input.text, input.instructions).length > synthesisTextLimit))) {
+            code = 'voiceover-input-too-long';
+        }
         if (code) {
             issues.push({ id, language, code });
             continue;
         }
-        if (model.provider === 'elevenlabs' && input.instructions) deliveryUnsupported = true;
+        if (['elevenlabs', 'higgsfield'].includes(model.provider) && input.instructions) deliveryUnsupported = true;
         const signature = recordingSignature(input);
         all.push({ id, language, signature, input, current: stored[audioKey(id, language)]?.signature === signature });
     }

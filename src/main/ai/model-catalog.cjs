@@ -39,6 +39,7 @@ const models = [
         voices: geminiVoices, defaultVoice: 'Kore' },
     { id: 'eleven_v4', label: 'Eleven v4', provider: 'elevenlabs', kind: 'speech' },
     { id: 'eleven_multilingual_v2', label: 'Eleven Multilingual v2', provider: 'elevenlabs', kind: 'speech' },
+    { id: 'elevenlabs_v4', label: 'Higgsfield · Eleven v4', provider: 'higgsfield', kind: 'speech', auth: 'oauth' },
     { id: 'gpt-live-1.1', label: 'GPT-Live-1.1', provider: 'openai', kind: 'live',
         voices: liveVoices, defaultVoice: 'marin' },
 ];
@@ -52,7 +53,13 @@ function findModel(id, kind) {
 }
 
 function validVoice(model, id) {
+    if (model.provider === 'higgsfield') return validHiggsfieldVoice(id);
     return typeof id === 'string' && (model.voices ? model.voices.includes(id) : /^[A-Za-z0-9_-]{1,128}$/u.test(id));
+}
+
+const higgsfieldVoicePattern = /^(preset|element)_([0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12})$/u;
+function validHiggsfieldVoice(id) {
+    return typeof id === 'string' && higgsfieldVoicePattern.test(id);
 }
 
 function availableVoiceModels(kind, keys) {
@@ -61,5 +68,5 @@ function availableVoiceModels(kind, keys) {
 
 module.exports = {
     models, providers, defaultTextModel, defaultSpeechModel, defaultLiveModel, findModel,
-    validVoice, availableVoiceModels, geminiMaleVoices, geminiFemaleVoices,
+    validVoice, validHiggsfieldVoice, higgsfieldVoicePattern, availableVoiceModels, geminiMaleVoices, geminiFemaleVoices,
 };

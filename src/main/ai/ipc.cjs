@@ -1,21 +1,23 @@
 const { fileURLToPath } = require('node:url');
 const { AiError } = require('./ai-errors.cjs');
 const { createAiSettings } = require('./ai-settings.cjs');
-const { createAiService } = require('./ai-service.cjs');
+const { createAiService, defaultProviders } = require('./ai-service.cjs');
 const { createVoicePreview } = require('./voice-preview.cjs');
 const { createVoicePreviewCache } = require('./voice-preview-cache.cjs');
 const { createLiveVoiceService } = require('./live/live-service.cjs');
 const { createLiveVoicePreview } = require('./live/voice-preview.cjs');
+const { createHiggsfieldAuth } = require('./higgsfield/oauth.cjs');
+const { createHiggsfieldProvider } = require('./higgsfield/provider.cjs');
+const { createHiggsfieldDecoder } = require('./higgsfield/audio.cjs');
 
-function registerAi(ipcMain, settings, safeStorage, isMainFrame, entrypoint, previewDirectory, onSaved) {
-    const aiSettings = createAiSettings(settings, safeStorage);
+function registerAi(ipcMain, settings, safeStorage, isMainFrame, entrypoint, previewDirectory, onSaved, desktop) {
+    const higgsfield = desktop && createHiggsfieldAuth(settings, safeStorage, desktop.openExternal);
+    const aiSettings = createAiSettings(settings, safeStorage, higgsfield);
     try {
         aiSettings.seedVoiceInstructions();
     } catch (error) {
         console.warn('Could not seed the voice instruction library:', error.code);
     }
-    const service = createAiService(aiSettings);
-
     function isTrustedFrame(event) {
         if (!isMainFrame(event)) return false;
         try {
@@ -24,6 +26,13 @@ function registerAi(ipcMain, settings, safeStorage, isMainFrame, entrypoint, pre
             return false;
         }
     }
+
+    const providers = defaultProviders();
+    if (higgsfield) {
+        const decoder = createHiggsfieldDecoder(ipcMain, isTrustedFrame, desktop.webContents);
+        providers.higgsfield = createHiggsfieldProvider(higgsfield, decoder);
+    }
+    const service = createAiService(aiSettings, providers);
 
     function handle(channel, operation) {
         ipcMain.handle(`kk:ai:${channel}`, async (event, request, requestId) => {
@@ -40,6 +49,17 @@ function registerAi(ipcMain, settings, safeStorage, isMainFrame, entrypoint, pre
     }
 
     handle('settings-read', aiSettings.read);
+    if (higgsfield) {
+        handle('higgsfield-connect', async () => {
+            await higgsfield.connect();
+            return aiSettings.read();
+        });
+        handle('higgsfield-disconnect', () => {
+            higgsfield.disconnect();
+            providers.higgsfield.clearCatalog();
+            return aiSettings.read();
+        });
+    }
     function save(request) {
         const value = aiSettings.save(request);
         onSaved?.(value);

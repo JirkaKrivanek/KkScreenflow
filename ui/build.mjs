@@ -8,6 +8,7 @@ const root = fileURLToPath(new URL('../', import.meta.url));
 const output = 'src/renderer.js';
 const frameIndexOutput = 'src/frame-index.cjs';
 const webSocketOutput = 'src/websocket.cjs';
+const higgsfieldOutput = 'src/higgsfield-deps.cjs';
 const videoWorkerOutput = 'video-worker.js';
 const { version } = JSON.parse(await readFile(path.join(root, 'src/package.json'), 'utf8'));
 const epoch = process.env.SOURCE_DATE_EPOCH;
@@ -103,8 +104,21 @@ const webSocket = await build({
 });
 
 const packages = new Set();
+const higgsfield = await build({
+    absWorkingDir: root,
+    entryPoints: ['ui/build/higgsfield-deps.mjs'],
+    outfile: higgsfieldOutput,
+    bundle: true,
+    platform: 'node',
+    target: 'node20',
+    format: 'cjs',
+    minify: true,
+    metafile: true,
+    write: false,
+});
 for (const inputs of [bundle.metafile.outputs[output].inputs, frameIndex.metafile.outputs[frameIndexOutput].inputs,
-    videoWorker.metafile.outputs[videoWorkerOutput].inputs, webSocket.metafile.outputs[webSocketOutput].inputs]) {
+    videoWorker.metafile.outputs[videoWorkerOutput].inputs, webSocket.metafile.outputs[webSocketOutput].inputs,
+    higgsfield.metafile.outputs[higgsfieldOutput].inputs]) {
     for (const [file, { bytesInOutput }] of Object.entries(inputs)) {
         if (!bytesInOutput) continue;
         const dependency = file.match(/^(.*\bnode_modules\/(?:@[^/]+\/)?[^/]+)\//)?.[1];
@@ -126,7 +140,7 @@ for (const dependency of [...packages].sort()) {
 }
 
 await Promise.all([
-    ...[...bundle.outputFiles, ...frameIndex.outputFiles, ...webSocket.outputFiles]
+    ...[...bundle.outputFiles, ...frameIndex.outputFiles, ...webSocket.outputFiles, ...higgsfield.outputFiles]
         .map((file) => writeFile(file.path, file.contents)),
     writeFile(path.join(root, 'src/THIRD_PARTY_NOTICES.txt'), `${notices.join('\n\n---\n\n')}\n`),
 ]);

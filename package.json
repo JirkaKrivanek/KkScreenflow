@@ -1,6 +1,6 @@
 {
   "name": "kk-screenflow-development",
-  "version": "0.45.9",
+  "version": "0.46.0",
   "private": true,
   "engines": {
     "node": ">=20"
@@ -10,6 +10,7 @@
     "test": "node --test"
   },
   "devDependencies": {
+    "@modelcontextprotocol/sdk": "1.32.3",
     "esbuild": "0.28.2",
     "mediabunny": "1.66.7",
     "svelte": "5.61.0",

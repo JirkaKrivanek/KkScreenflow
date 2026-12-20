@@ -16,7 +16,8 @@ function createVoicePreview(service, cache, livePreview) {
         }
         const input = { modelId, voice, language, text: samples[language] };
         return cache.get(modelId, voice, language, (report) => speech
-            ? service.synthesizeSpeech(input, undefined, report) : livePreview(input, report), onModel);
+            ? (service.previewSpeech ? service.previewSpeech(input, report) : service.synthesizeSpeech(input, undefined, report))
+            : livePreview(input, report), onModel);
     };
 }
 

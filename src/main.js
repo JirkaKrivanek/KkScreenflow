@@ -1,4 +1,4 @@
-const { app, BrowserWindow, ipcMain, Menu, nativeTheme, protocol, safeStorage, screen } = require('electron');
+const { app, BrowserWindow, ipcMain, Menu, nativeTheme, protocol, safeStorage, screen, shell } = require('electron');
 const path = require('node:path');
 const {
     isLanguage, isTheme, isProjectInspectorTab, normalizeProjectInspectorTab, isFrameColorTab, normalizeFrameColorTab,
@@ -64,7 +64,8 @@ app.whenReady().then(async () => {
     const shortcutScopes = new Set(['native', 'capture', 'editor', 'splitterX', 'splitterY', 'number', 'mediaTree']);
     let editorShortcuts;
     const ai = registerAi(ipcMain, settings, safeStorage, isMainFrame, entrypoint, path.join(settingsDirectory, 'voice-previews'),
-        ({ editorShortcuts: value }) => editorShortcuts = value);
+        ({ editorShortcuts: value }) => editorShortcuts = value,
+        { webContents: mainWindow.webContents, openExternal: (url) => shell.openExternal(url) });
     editorShortcuts = ai.read().editorShortcuts;
     mainWindow.webContents.on('before-input-event', (_event, input) => {
         const key = {

@@ -37,7 +37,7 @@ function normalizePreferences(candidate) {
     };
 }
 
-function createAiSettings(settings, safeStorage) {
+function createAiSettings(settings, safeStorage, higgsfield) {
     function current() {
         const { preferences: stored, encryptedKeys, providerKeys } = settings.read(settingsKey) ?? {};
         const preferences = normalizePreferences(stored);
@@ -57,6 +57,7 @@ function createAiSettings(settings, safeStorage) {
 
     function publicSettings({ preferences, providerKeys }) {
         const hasKeyByProvider = Object.fromEntries(providers.map(({ id }) => [id, hasCiphertext(providerKeys[id])]));
+        if (higgsfield) hasKeyByProvider.higgsfield = higgsfield.connected();
         return { ...preferences, hasKeyByProvider };
     }
 

@@ -60,7 +60,7 @@ function readPluginId(directory) {
 
 function verifySource(files) {
     const required = ['manifest.xml', 'package.json', 'main.js', 'preload.cjs', 'index.html', 'audio-worklet.js'];
-    const generated = ['renderer.js', 'renderer.css', 'frame-index.cjs', 'websocket.cjs', 'THIRD_PARTY_NOTICES.txt'];
+    const generated = ['renderer.js', 'renderer.css', 'frame-index.cjs', 'websocket.cjs', 'higgsfield-deps.cjs', 'THIRD_PARTY_NOTICES.txt'];
     for (const name of [...required, ...generated]) {
         if (typeof files.get(name) !== 'string') throw new Error(`V src chybí soubor ${name}.`);
     }

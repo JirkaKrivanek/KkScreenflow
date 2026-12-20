@@ -19,6 +19,7 @@
     let keyDrafts = $state({});
     let keyFailures = $state({});
     let savedKeys = $state({});
+    let connectingHiggsfield = $state(false);
     let devices = $state([]);
     let loading = $state(true);
     let closing = $state(false);
@@ -75,6 +76,19 @@
     function updateKey(providerId, value) {
         keyDrafts[providerId] = value;
         keyFailures[providerId] = '';
+    }
+
+    async function updateHiggsfieldConnection(disconnect = false) {
+        if (!disconnect) connectingHiggsfield = true;
+        try {
+            const result = await (disconnect ? api.disconnectHiggsfield() : api.connectHiggsfield());
+            if (result.value) savedKeys = result.value.hasKeyByProvider;
+            else if (result.error !== 'ai-cancelled') reportFailure(result.error, 'Higgsfield');
+        } catch {
+            reportFailure('ai-higgsfield-auth', 'Higgsfield');
+        } finally {
+            connectingHiggsfield = false;
+        }
     }
 
     async function saveKey(providerId, remove = false) {
@@ -263,6 +277,24 @@
                             onInput={(value) => updateKey(id, value)} onCommit={() => saveKey(id)} onRemove={() => saveKey(id, true)} />
                     </section>
                 {/each}
+                <section class="key-field">
+                    <h3>Higgsfield</h3>
+                    <p role="status">{connectingHiggsfield ? text.higgsfield.waiting
+                        : savedKeys.higgsfield ? text.higgsfield.connected : text.higgsfield.description}</p>
+                    <div>
+                        {#if connectingHiggsfield || savedKeys.higgsfield}
+                            <button type="button" class="button secondary" disabled={closing}
+                                onclick={() => updateHiggsfieldConnection(true)}>
+                                {connectingHiggsfield ? text.higgsfield.cancel : text.higgsfield.disconnect}
+                            </button>
+                        {:else}
+                            <button type="button" class="button secondary" disabled={closing}
+                                onclick={() => updateHiggsfieldConnection()}>
+                                {text.higgsfield.connect}
+                            </button>
+                        {/if}
+                    </div>
+                </section>
             {:else if page === 'audio'}
                 <AudioSettings value={preferences.audio} {devices} {text}
                     onChange={updateAudio} onDiscoverDevices={refreshDevices} />

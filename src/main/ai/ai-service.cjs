@@ -18,6 +18,10 @@ function createOpenAiProvider(dependencies = {}) {
     };
 }
 
+function defaultProviders() {
+    return { openai: createOpenAiProvider(), google: createGoogleProvider(), elevenlabs: createElevenLabsProvider() };
+}
+
 function checkedString(value, maximum, optional = false) {
     if (value === undefined && optional) return '';
     if (typeof value !== 'string' || value.length > maximum || (!optional && !value.trim())) {
@@ -26,9 +30,7 @@ function checkedString(value, maximum, optional = false) {
     return value;
 }
 
-function createAiService(settings, providers = {
-    openai: createOpenAiProvider(), google: createGoogleProvider(), elevenlabs: createElevenLabsProvider(),
-}) {
+function createAiService(settings, providers = defaultProviders()) {
     function chooseModel(id, kind, operation) {
         const model = findModel(id, kind);
         const provider = model && providers[model.provider];
@@ -71,8 +73,16 @@ function createAiService(settings, providers = {
             const live = findModel(request.modelId, 'live');
             if (live) return live.voices.map((id) => ({ id, label: id }));
             const { model, provider } = chooseModel(request.modelId ?? preferences.speechModelId, 'speech', 'listVoices');
-            const apiKey = model.voices ? undefined : settings.getKey(model.provider);
+            const apiKey = model.voices || model.auth === 'oauth' ? undefined : settings.getKey(model.provider);
             return provider.listVoices({ model, apiKey });
+        },
+
+        previewSpeech(request, onModel) {
+            const model = findModel(request.modelId, 'speech');
+            const provider = model && providers[model.provider];
+            if (!provider?.previewSpeech) return this.synthesizeSpeech(request, undefined, onModel);
+            onModel?.({ modelId: model.id });
+            return provider.previewSpeech(request);
         },
 
         async synthesizeSpeech(request = {}, signal, onModel) {
@@ -85,7 +95,7 @@ function createAiService(settings, providers = {
             if (!voice) throw new AiError('ai-voice-required');
             if (!validVoice(model, voice)) throw new AiError('ai-invalid-input');
             if (signal?.aborted) throw new AiError('ai-cancelled');
-            const apiKey = settings.getKey(model.provider);
+            const apiKey = model.auth === 'oauth' ? undefined : settings.getKey(model.provider);
             onModel?.({ modelId: model.id });
             return provider.synthesizeSpeech({ modelId: model.id, apiKey, text, language, voice, instructions,
                 ...(signal ? { signal } : {}) });
@@ -93,4 +103,4 @@ function createAiService(settings, providers = {
     };
 }
 
-module.exports = { createAiService, createOpenAiProvider };
+module.exports = { createAiService, createOpenAiProvider, defaultProviders };

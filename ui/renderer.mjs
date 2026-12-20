@@ -4,7 +4,10 @@ import NotificationHost from './components/notifications/NotificationHost.svelte
 import { notify } from './components/notifications/notifications.mjs';
 import { locales } from './locales/index.mjs';
 import { createPreferences } from './preferences.mjs';
+import { decodeHiggsfieldAudio } from './audio/higgsfield-decode.mjs';
 import './theme.css';
+
+window.kkAi?.installHiggsfieldDecoder(decodeHiggsfieldAudio);
 
 const preferences = createPreferences(window.location.search, window.kkPreferences);
 const target = document.getElementById('app');

@@ -1,0 +1,9 @@
+{
+  "client_id": "https://jirkakrivanek.github.io/KkScreenflow/oauth/higgsfield-client.json",
+  "client_name": "Kk Screenflow",
+  "client_uri": "https://github.com/JirkaKrivanek/KkScreenflow",
+  "redirect_uris": ["http://127.0.0.1:49183/higgsfield/callback"],
+  "grant_types": ["authorization_code", "refresh_token"],
+  "response_types": ["code"],
+  "token_endpoint_auth_method": "none"
+}

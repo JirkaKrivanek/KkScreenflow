@@ -38,6 +38,16 @@ function invokeAi(channel, request, onModel) {
 contextBridge.exposeInMainWorld('kkAi', {
     readSettings: () => ipcRenderer.invoke('kk:ai:settings-read'),
     saveSettings: (settings) => ipcRenderer.invoke('kk:ai:settings-save', settings),
+    connectHiggsfield: () => ipcRenderer.invoke('kk:ai:higgsfield-connect'),
+    disconnectHiggsfield: () => ipcRenderer.invoke('kk:ai:higgsfield-disconnect'),
+    installHiggsfieldDecoder: (decode) => {
+        const channel = 'kk:ai:higgsfield-decode';
+        ipcRenderer.on(channel, async (_event, id, bytes) => {
+            let pcm;
+            try { pcm = await decode(bytes); } catch { /* The main process reports invalid audio. */ }
+            ipcRenderer.send(channel, id, pcm ?? null);
+        });
+    },
     saveShortcuts: (shortcuts) => ipcRenderer.invoke('kk:ai:shortcuts-save', shortcuts),
     publishVoiceInstruction: (instruction) => ipcRenderer.invoke('kk:ai:publish-voice-instruction', instruction),
     correctText: (request, onModel) => invokeAi('kk:ai:correct', request, onModel),
