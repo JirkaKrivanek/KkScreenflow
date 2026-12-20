@@ -1,8 +1,9 @@
 class AiError extends Error {
-    constructor(code) {
+    constructor(code, detail) {
         super(code);
         this.name = 'AiError';
         this.code = code;
+        this.detail = detail;
     }
 }
 

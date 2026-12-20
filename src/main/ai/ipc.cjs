@@ -43,7 +43,8 @@ function registerAi(ipcMain, settings, safeStorage, isMainFrame, entrypoint, pre
                 } : undefined;
                 return { value: await operation(request, onModel) };
             } catch (error) {
-                return { error: error instanceof AiError ? error.code : 'ai-operation-failed' };
+                if (!(error instanceof AiError)) return { error: 'ai-operation-failed' };
+                return { error: error.code, ...(error.detail ? { detail: error.detail } : {}) };
             }
         });
     }

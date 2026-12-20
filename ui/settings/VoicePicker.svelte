@@ -6,6 +6,7 @@
 
     let { api, models, initialModelId, selectedVoice, language, audioSettings, text, closeLabel, onResult } = $props();
     const groups = ['male', 'female', 'other'];
+    const previewMediaErrors = { 1: 'ai-cancelled', 2: 'ai-network-failed', 3: 'ai-preview-decode', 4: 'ai-preview-format' };
     let frame;
     let voices = $state([]);
     let loading = $state(true);
@@ -34,8 +35,11 @@
         notify(text.errors[code] ?? text.errors['ai-operation-failed'], { type: 'error', title: text.chooseVoice });
     }
 
-    function failPreview(code) {
-        notify(text.errors[code] ?? text.errors['ai-preview-playback-failed'], { type: 'error', duration: code === 'ai-rate-limit' ? 0 : 8000 });
+    function failPreview(voice, code, detail) {
+        notify(text.errors[code] ?? text.errors['ai-preview-playback-failed'], {
+            type: 'error', title: voice.label, duration: 0,
+            details: [detail || code],
+        });
     }
 
     async function load(id) {
@@ -94,7 +98,7 @@
             if (current !== generation) return;
             previewModel = null;
             if (result.error) {
-                failPreview(result.error);
+                failPreview(voice, result.error, result.detail);
                 stop();
                 return;
             }
@@ -109,14 +113,19 @@
             player.onended = stop;
             player.onerror = () => {
                 if (current !== generation) return;
-                failPreview('ai-preview-playback-failed');
+                const code = player.error?.code;
+                const key = previewMediaErrors[code];
+                failPreview(voice, key ?? 'ai-preview-playback-failed', code ? `MediaError ${code}` : undefined);
                 stop();
             };
             await player.play();
             if (current === generation) preparing = false;
-        } catch {
+        } catch (error) {
             if (current === generation) {
-                failPreview('ai-preview-playback-failed');
+                const name = error?.name;
+                const code = name === 'NotAllowedError' ? 'ai-preview-playback-blocked'
+                    : name === 'NotSupportedError' ? 'ai-preview-format' : 'ai-preview-playback-failed';
+                failPreview(voice, code, name);
                 stop();
             }
         }

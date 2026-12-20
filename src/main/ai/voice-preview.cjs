@@ -15,6 +15,7 @@ function createVoicePreview(service, cache, livePreview) {
             throw new AiError('ai-invalid-input');
         }
         const input = { modelId, voice, language, text: samples[language] };
+        if (model.catalogPreview) return service.previewSpeech(input, onModel);
         return cache.get(modelId, voice, language, (report) => speech
             ? (service.previewSpeech ? service.previewSpeech(input, report) : service.synthesizeSpeech(input, undefined, report))
             : livePreview(input, report), onModel);

@@ -28,28 +28,58 @@ function parseResult(response) {
     return value;
 }
 
-async function fetchMedia(address, fetchResponse, signal) {
+function mediaUrl(address, base) {
     let url;
-    try { url = new URL(address); } catch { throw new AiError('ai-empty-output'); }
+    try { url = new URL(address, base); } catch { throw new AiError('ai-higgsfield-media'); }
     if (url.protocol !== 'https:' || url.username || url.password || url.port
         || !(url.hostname === 'higgsfield.ai' || url.hostname.endsWith('.higgsfield.ai')
             || /^[a-z0-9]+\.cloudfront\.net$/u.test(url.hostname))) {
-        throw new AiError('ai-higgsfield-media');
+        throw new AiError('ai-higgsfield-media-address');
     }
+    return url;
+}
+
+async function fetchMedia(address, fetchResponse, signal, cancellation) {
+    let url = mediaUrl(address);
     let response;
     try {
-        response = await fetchResponse(url, { signal, redirect: 'error' });
-    } catch { throw new AiError(signal.aborted ? 'ai-cancelled' : 'ai-network-failed'); }
-    if (!response.ok || !response.body) throw new AiError('ai-higgsfield-media');
-    const parts = [];
-    let size = 0;
-    for await (const chunk of response.body) {
-        size += chunk.length;
-        if (size > maxAudioBytes) throw new AiError('ai-output-too-large');
-        parts.push(Buffer.from(chunk));
+        for (let redirects = 0; ; redirects += 1) {
+            response = await fetchResponse(url, { signal, redirect: 'manual' });
+            if (![301, 302, 303, 307, 308].includes(response.status)) break;
+            const location = response.headers.get('location');
+            await response.body?.cancel();
+            if (!location || redirects === 2) throw new AiError('ai-higgsfield-media', `HTTP ${response.status}`);
+            url = mediaUrl(location, url);
+        }
+        if (!response.ok || !response.body) {
+            await response.body?.cancel();
+            throw new AiError('ai-higgsfield-media', `HTTP ${response.status}`);
+        }
+        const parts = [];
+        let size = 0;
+        for await (const chunk of response.body) {
+            size += chunk.length;
+            if (size > maxAudioBytes) throw new AiError('ai-output-too-large');
+            parts.push(Buffer.from(chunk));
+        }
+        if (!size) throw new AiError('ai-empty-output');
+        return Buffer.concat(parts, size);
+    } catch (error) {
+        if (cancellation?.aborted) throw new AiError('ai-cancelled');
+        if (signal.aborted) throw new AiError('ai-timeout');
+        if (error instanceof AiError) throw error;
+        const cause = error.cause?.code;
+        throw new AiError('ai-network-failed', typeof cause === 'string' && /^[A-Z0-9_]{1,48}$/u.test(cause) ? cause : undefined);
     }
-    if (!size) throw new AiError('ai-empty-output');
-    return Buffer.concat(parts, size);
+}
+
+function previewAudio(bytes) {
+    const header = bytes.toString('ascii', 0, 4);
+    if (header === 'RIFF' && bytes.toString('ascii', 8, 12) === 'WAVE') return 'audio/wav';
+    if (header === 'OggS') return 'audio/ogg';
+    if (bytes.toString('ascii', 4, 8) === 'ftyp') return 'audio/mp4';
+    if (header.startsWith('ID3') || (bytes[0] === 255 && (bytes[1] & 224) === 224)) return 'audio/mpeg';
+    throw new AiError('ai-higgsfield-preview-format');
 }
 
 function createHiggsfieldProvider(session, decode, {
@@ -134,7 +164,19 @@ function createHiggsfieldProvider(session, decode, {
         const item = (await voices()).get(voice);
         if (!item) throw new AiError('ai-voice-required');
         const signal = AbortSignal.timeout(30_000);
-        return decode(await fetchMedia(item.previewUrl, fetchResponse, signal), modelId, voice, signal);
+        if (!item.previewUrl) throw new AiError('ai-higgsfield-preview-missing');
+        let bytes;
+        try {
+            bytes = await fetchMedia(item.previewUrl, fetchResponse, signal);
+        } catch (error) {
+            if (!['HTTP 403', 'HTTP 404', 'HTTP 410'].includes(error.detail)) throw error;
+            clearCatalog();
+            const refreshed = (await voices()).get(voice)?.previewUrl;
+            if (!refreshed || refreshed === item.previewUrl) throw error;
+            bytes = await fetchMedia(refreshed, fetchResponse, signal);
+        }
+        const contentType = previewAudio(bytes);
+        return { bytes: Uint8Array.from(bytes), contentType, modelId, voice };
     }
 
     async function synthesizeSpeech({ modelId, text, voice, instructions, signal: cancellation }) {
@@ -161,7 +203,7 @@ function createHiggsfieldProvider(session, decode, {
                     await delay(1000, undefined, { signal });
                 }
             });
-            return decode(await fetchMedia(address, fetchResponse, signal), modelId, voice, signal);
+            return decode(await fetchMedia(address, fetchResponse, signal, cancellation), modelId, voice, signal);
         } catch (error) {
             if (cancellation?.aborted) throw new AiError('ai-cancelled');
             if (limit.aborted) throw new AiError('ai-timeout');

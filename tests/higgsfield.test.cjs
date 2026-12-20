@@ -73,9 +73,12 @@ test('Higgsfield uses CIMD with PKCE and persists and refreshes the session', as
     await assert.rejects(session.accessToken(), { code: 'ai-higgsfield-reconnect' });
 });
 
-function providerFixture({ status = 'completed', resultUrl = audioUrl } = {}) {
+function providerFixture({ status = 'completed', resultUrl = audioUrl, previewUrl = audioUrl, mediaStatus = 200,
+    mediaBytes = 'ID3fixture-audio', renewedPreview } = {}) {
     const calls = [];
     let connected = true;
+    let catalogReads = 0;
+    const mediaReads = [];
     const provider = createHiggsfieldProvider({
         connected: () => connected,
         accessToken: async () => 'fixture-token',
@@ -83,9 +86,10 @@ function providerFixture({ status = 'completed', resultUrl = audioUrl } = {}) {
     }, (bytes, model, voice) => ({ bytes: bytes.toString(), model, voice }), {
         async fetchResponse(address, init) {
             const url = new URL(address);
-            if (url.href === audioUrl) {
+            if (url.hostname.endsWith('.cloudfront.net')) {
                 assert.equal(new Headers(init.headers).get('authorization'), null);
-                return new Response('fixture-audio');
+                mediaReads.push(url.href);
+                return new Response(mediaBytes, { status: url.href === renewedPreview ? 200 : mediaStatus });
             }
             assert.equal(url.href, resource);
             assert.equal(new Headers(init.headers).get('authorization'), 'Bearer fixture-token');
@@ -103,7 +107,8 @@ function providerFixture({ status = 'completed', resultUrl = audioUrl } = {}) {
                 result = params.arguments.cursor
                     ? { voices: [{ voice_type: 'element', voice_id: voiceId, name: 'Custom' }] }
                     : { has_more: true, next_cursor: 'next',
-                        voices: [{ voice_type: 'preset', voice_id: voiceId, name: 'Arthur', gender: 'male', preview_url: audioUrl }] };
+                        voices: [{ voice_type: 'preset', voice_id: voiceId, name: 'Arthur', gender: 'male',
+                            preview_url: catalogReads++ && renewedPreview ? renewedPreview : previewUrl }] };
             } else if (params.name === 'generate_audio') {
                 result = { results: [{ id: 'job-id', status: 'pending' }] };
             } else {
@@ -113,7 +118,7 @@ function providerFixture({ status = 'completed', resultUrl = audioUrl } = {}) {
             return Response.json({ jsonrpc: '2.0', id, result: { content: [], structuredContent: result } });
         },
     });
-    return { provider, calls };
+    return { provider, calls, mediaReads };
 }
 
 test('Higgsfield lists both pages, previews without generating and submits narration with the selected voice', async () => {
@@ -121,8 +126,10 @@ test('Higgsfield lists both pages, previews without generating and submits narra
     assert.deepEqual((await provider.listVoices()).map(({ id, label }) => ({ id, label })), [
         { id: voice, label: 'Arthur' }, { id: `element_${voiceId}`, label: 'Custom' },
     ]);
-    const result = { bytes: 'fixture-audio', model: modelId, voice };
-    assert.deepEqual(await provider.previewSpeech({ modelId, voice }), result);
+    const result = { bytes: 'ID3fixture-audio', model: modelId, voice };
+    const preview = await provider.previewSpeech({ modelId, voice });
+    assert.equal(Buffer.from(preview.bytes).toString(), result.bytes);
+    assert.equal(preview.contentType, 'audio/mpeg');
     assert.deepEqual(calls.map(({ name }) => name), ['list_voices', 'list_voices']);
     assert.deepEqual(await provider.synthesizeSpeech({ modelId, voice, text: '[pause] Zkus to.', instructions: 'notes\n[deep voice]' }), result);
     assert.deepEqual(calls.map(({ name }) => name), ['list_voices', 'list_voices', 'generate_audio', 'jobs_wait']);
@@ -133,10 +140,30 @@ test('Higgsfield lists both pages, previews without generating and submits narra
 test('Higgsfield does not resubmit failed paid jobs or download non-Higgsfield media', async () => {
     for (const [options, code] of [
         [{ status: 'failed' }, 'ai-higgsfield-request'],
-        [{ resultUrl: 'https://example.com/result.mp3' }, 'ai-higgsfield-media'],
+        [{ resultUrl: 'https://example.com/result.mp3' }, 'ai-higgsfield-media-address'],
     ]) {
         const { provider, calls } = providerFixture(options);
         await assert.rejects(provider.synthesizeSpeech({ modelId, voice, text: 'Text' }), { code });
         assert.deepEqual(calls.map(({ name }) => name), ['generate_audio', 'jobs_wait']);
     }
+});
+
+test('free Higgsfield previews distinguish missing files, HTTP failures, and invalid formats', async () => {
+    for (const [options, expected] of [
+        [{ previewUrl: null }, { code: 'ai-higgsfield-preview-missing' }],
+        [{ mediaStatus: 404 }, { code: 'ai-higgsfield-media', detail: 'HTTP 404' }],
+        [{ mediaBytes: '<html>Not audio</html>' }, { code: 'ai-higgsfield-preview-format' }],
+    ]) {
+        const { provider, calls } = providerFixture(options);
+        await assert.rejects(provider.previewSpeech({ modelId, voice }), expected);
+        assert.ok(calls.every(({ name }) => name === 'list_voices'));
+    }
+});
+
+test('a stale preview URL is refreshed without generating or decoding a new clip', async () => {
+    const renewedPreview = audioUrl.replace('test.mp3', 'renewed.mp3');
+    const { provider, calls, mediaReads } = providerFixture({ mediaStatus: 403, renewedPreview });
+    assert.equal((await provider.previewSpeech({ modelId, voice })).contentType, 'audio/mpeg');
+    assert.deepEqual(mediaReads, [audioUrl, renewedPreview]);
+    assert.deepEqual(calls.map(({ name }) => name), Array(4).fill('list_voices'));
 });
