@@ -8,6 +8,7 @@
     import RecordingWaveform from './RecordingWaveform.svelte';
     import ActionIcon from '../components/ActionIcon.svelte';
     import SplitButton from '../components/SplitButton.svelte';
+    import ElevenLabsTagPicker from './ElevenLabsTagPicker.svelte';
     import scriptModel from '../../src/voiceover-text.cjs';
     import { createRecordingPlayer } from './recording-player.mjs';
     import { recordingStatus } from './recording-status.mjs';
@@ -26,6 +27,8 @@
     let more = $state(null);
     let split = $state.raw();
     let translationSplit = $state.raw();
+    let originalEditor = $state.raw(null);
+    let lastFocusedEditor = $state.raw(null);
     const target = $derived(languages.slice(1).find(({id}) => id === targetId) ?? languages[1]);
     const visible = $derived(target ? [languages[0], target] : languages.slice(0, 1));
     const dirty = $derived(Object.keys(drafts).length > 0);
@@ -299,18 +302,24 @@
                             <small>{index ? text.targetLabel : text.sourceLabel}</small>
                             {#if translationNeeded}<span class="warning">{text.needsTranslation}</span>{/if}
                         </div>
-                        <textarea aria-label={index ? titleCase(name) : text.primary(titleCase(name))} maxlength={maxLength} rows="4" wrap="soft" disabled={busy} {value}
-                            oninput={(event) => {
-                                const next = event.currentTarget.value;
-                                if (index === 0) changeDraft(selected, { text: next });
-                                else writeTranslation(selected, id, next, null);
-                            }}></textarea>
+                        {#if index === 0}
+                            <textarea aria-label={text.primary(titleCase(name))} maxlength={maxLength} rows="4" wrap="soft"
+                                disabled={busy} {value} bind:this={originalEditor}
+                                onfocus={(event) => lastFocusedEditor = event.currentTarget}
+                                oninput={(event) => changeDraft(selected, { text: event.currentTarget.value })}></textarea>
+                        {:else}
+                            <textarea aria-label={titleCase(name)} maxlength={maxLength} rows="4" wrap="soft" disabled={busy}
+                                {value} oninput={(event) => writeTranslation(selected, id, event.currentTarget.value, null)}></textarea>
+                        {/if}
                         <div class="field-actions">
                             {#if index === 0}
                                 <button type="button" disabled={!value.trim() || busy}
                                     onclick={() => run('check', [{ event: selected, code: id }])}><ActionIcon type="check"/>{text.check}</button>
                                 <button type="button" disabled={!selectedTranslations.length || busy}
                                     onclick={() => run('translate', selectedTranslations)}><ActionIcon type="translate"/>{text.translateSelected}</button>
+                                <ElevenLabsTagPicker editor={originalEditor} editorUsed={lastFocusedEditor === originalEditor}
+                                    {value} {maxLength} disabled={busy} text={text.elevenLabsTags}
+                                    onEdit={(next) => changeDraft(selected, { text: next })} />
                             {:else}
                                 <button type="button" disabled={!originalText(selected).trim() || busy}
                                     onclick={() => run('translate', [{ event: selected, code: id }])}><ActionIcon type="translate"/>{text.translate}</button>
