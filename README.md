@@ -20,7 +20,7 @@ Kk Screenflow helps you create multilingual video tutorials from a screen record
 
 Kk Screenflow is a **DaVinci Resolve Studio** plugin for turning screen recordings into video tutorials. Use it to time click highlights, zooms, and voiceovers, then build editable Resolve timelines in multiple languages from the same recording.
 
-**Version 0.46.2** · [Download as ZIP](https://github.com/JirkaKrivanek/KkScreenflow/archive/refs/heads/main.zip) · [Detailed specification (Czech)](specification.md)
+**Version 0.46.3** · [Download as ZIP](https://github.com/JirkaKrivanek/KkScreenflow/archive/refs/heads/main.zip) · [Detailed specification (Czech)](specification.md)
 
 In **Translations and voiceovers**, place the cursor in the original script and open **Voice instructions** below it to add ElevenLabs delivery cues. Check several options to combine them in one block, such as `[deep voice, pause]`. Place the cursor inside an existing block to edit it. The menu keeps custom wording and normalizes spacing in the edited block. Proofreading and translation keep bracketed text exactly as written.
 
@@ -73,7 +73,7 @@ Playback speed ranges from 1 to 1600%. New speed changes start at 100%, which ke
 
 Existing freezes and speed changes are converted when the project opens. Undo and redo are preserved for straightforward conversions. If the old project or its history contains a combination that cannot be replayed under the new overlap rules, the affected version starts with empty undo and redo history. A legacy freeze inside a speed change splits the speed change at that frame so playback still holds and resumes at the saved speed.
 
-Deselect the current event to open the project inspector. From left to right its tabs are **Project**, **Voices**, **Interactions**, **Music**, **Frame**, and **Output**. Set the project name and languages under **Project**. Manage preferred AI voices, voice instructions and the glossary under **Voices**. Set the Resolve output bin under **Output**. Hover over an icon to see its label. Use the Left and Right Arrow keys to switch tabs when an icon has focus. Screenflow remembers the last selected tab across projects and when you reopen the plugin.
+Deselect the current event to open the project inspector. From left to right its tabs are **Project**, **Voices**, **Interactions**, **Audio**, **Frame**, and **Output**. Set the project name and languages under **Project**. Manage preferred AI voices, voice instructions and the glossary under **Voices**. Set the Resolve output bin under **Output**. Hover over an icon to see its label. Use the Left and Right Arrow keys to switch tabs when an icon has focus. Screenflow remembers the last selected tab across projects and when you reopen the plugin.
 
 Click an event in the event list or on the timeline to select it and open its inspector while keeping the playhead in place. Tap **E** or click the eye in the inspector to jump to the selected event. For an event with a duration, the playhead jumps to its nearer boundary and then alternates between its start and end. If both boundaries are equally close, it jumps to the start first.
 
@@ -111,7 +111,7 @@ The frame color dialog offers project colors, preset swatches, all 48 colors fro
 
 Open **Audio** in the project inspector. The **Video audio** and **Background music** panels each have their own normal level and voiceover ducking controls. Video audio starts at 0 dB, and both panels default to −30 dB when ducked. Enable **Duck under voiceovers** in either panel to set that track's ducked level, attack, release, and time offsets. Each generated timeline uses its voiceover recordings to place editable volume keyframes. A shared timeline ducks while any of its languages is speaking. Projects that previously used shared ducking carry over their ducked level and timing to **Video audio** at a normal level of 0 dB.
 
-Choose a song from the Resolve Media Pool in **Background music**. By default it plays over the main recording. Use **Output** to include the intro or outro independently. A longer song is trimmed and fades to silence over the duration set in **Background music**. A shorter song plays once.
+Choose a song from the Resolve Media Pool in **Audio → Background music**. By default it plays over the main recording. Use **Output** to include the intro or outro independently. Enable **Repeat music to fill** to repeat a short song until it covers that range. At each join the preceding clip fades out for one second and the following clip fades in for one second. The last clip is trimmed as needed and uses **Fade-out when trimmed (s)** at the end. Fades shorten to fit clips that are too short. With repeating off, a short song plays once.
 
 Screenflow creates or reuses a `voiceover` sub-bin inside the configured Resolve output bin, or inside the current Media Pool bin if no output bin is set. The generated timelines reference the WAVs in that sub-bin, including any silence used to match the length of audio-only timelines. Unchanged WAVs already in the sub-bin are reused.
 

@@ -6,28 +6,48 @@ function musicCheck(value) {
     return value;
 }
 
-async function finishMusicClip({ project, pool, timeline, item, plan, music, start, duration = plan.duration, voiceoverOffset = 0 }) {
-    const end = Number(await item.GetEnd());
-    const limit = start + duration;
-    musicCheck(Number(await item.GetStart()) === start && Number.isSafeInteger(end) && end > start);
-    const trimmed = end > limit;
-    if (trimmed) {
-        musicCheck(await item.SetEnd?.(limit, false, false));
-        musicCheck(Number(await item.GetEnd()) === limit);
-    }
-    const length = Math.min(end, limit) - start;
-    const keyframes = duckingKeyframes(music, plan.tracks, plan.fps, length, voiceoverOffset);
-    if (keyframes.length) {
-        await applyVolumeAutomation({ project, pool, timeline, item, fps: plan.fps, length, keyframes,
-            errorCode: 'timeline-music-failed' });
-    } else {
-        musicCheck(await item.SetProperties?.({ AudioVolumeEnabled: true, AudioVolume: music.normalVolume }));
-    }
-    if (trimmed) {
-        const fade = Math.max(1, Math.min(length, Math.round(music.fadeOut * plan.fps)));
-        musicCheck(await item.SetFades?.({ FadeIn: 0, FadeOut: fade }));
-        musicCheck(Number((await item.GetFades?.())?.FadeOut) === fade);
-    }
+async function setMusicFades(item, length, requestedFadeIn, requestedFadeOut) {
+    // Resolve rejects fades whose combined duration exceeds the clip. Share the space when both need it.
+    const fadeIn = Math.min(requestedFadeIn, length - Math.min(requestedFadeOut, Math.floor(length / 2)));
+    const fadeOut = Math.min(requestedFadeOut, length - fadeIn);
+    if (!fadeIn && !fadeOut) return;
+    musicCheck(await item.SetFades?.({ FadeIn: fadeIn, FadeOut: fadeOut }));
+    const fades = await item.GetFades?.();
+    musicCheck(Number(fades?.FadeIn) === fadeIn && Number(fades?.FadeOut) === fadeOut);
 }
 
-module.exports = { finishMusicClip };
+async function writeMusic({ project, pool, timeline, media, track, plan, music, start, end, mainStart, checkCurrent }) {
+    const joinFade = Math.max(1, Math.round(plan.fps));
+    const trimFade = Math.max(1, Math.round(music.fadeOut * plan.fps));
+    let position = start;
+    while (position < end) {
+        await checkCurrent(timeline);
+        const [item] = await pool.AppendToTimeline([{
+            mediaPoolItem: media, trackIndex: track, recordFrame: position, mediaType: 2,
+        }]) ?? [];
+        musicCheck(item);
+        const clipEnd = Number(await item.GetEnd());
+        musicCheck(Number(await item.GetStart()) === position && Number.isSafeInteger(clipEnd) && clipEnd > position);
+        const trimmed = clipEnd > end;
+        if (trimmed) {
+            musicCheck(await item.SetEnd?.(end, false, false));
+            musicCheck(Number(await item.GetEnd()) === end);
+        }
+
+        const length = Math.min(clipEnd, end) - position;
+        const keyframes = duckingKeyframes(music, plan.tracks, plan.fps, length, mainStart - position);
+        if (keyframes.length) {
+            await applyVolumeAutomation({ project, pool, timeline, item, fps: plan.fps, length, keyframes,
+                errorCode: 'timeline-music-failed' });
+        } else {
+            musicCheck(await item.SetProperties?.({ AudioVolumeEnabled: true, AudioVolume: music.normalVolume }));
+        }
+        const repeats = music.repeat && clipEnd < end;
+        await setMusicFades(item, length, position > start ? joinFade : 0, repeats ? joinFade : trimmed ? trimFade : 0);
+        if (!repeats) break;
+        position = clipEnd;
+    }
+    await checkCurrent(timeline);
+}
+
+module.exports = { writeMusic };

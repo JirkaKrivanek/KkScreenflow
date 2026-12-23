@@ -1,6 +1,6 @@
 const { ResolveError } = require('./bridge.cjs');
 const { applyEffects } = require('./timeline-effects.cjs');
-const { finishMusicClip } = require('./timeline-music.cjs');
+const { writeMusic } = require('./timeline-music.cjs');
 const { finishSourceAudioClip } = require('./timeline-source-audio.cjs');
 const { writeBackground } = require('./timeline-background.cjs');
 const { writeBookendVideo, writeBookendAudio } = require('./timeline-bookends.cjs');
@@ -209,10 +209,8 @@ async function writeTimeline({ project, pool, clip, properties }, timeline, plan
         await addTrack(timeline, nextAudio, labels.music);
         const musicStart = plan.output.musicOverIntro ? timelineStart : start;
         const musicEnd = plan.output.musicOverOutro ? outputEnd : mainEnd;
-        const item = await append(pool, music, nextAudio, musicStart, 2);
-        await finishMusicClip({ project, pool, timeline, item, plan, music: musicSettings, start: musicStart,
-            duration: musicEnd - musicStart, voiceoverOffset: start - musicStart });
-        await checkCurrent(timeline);
+        await writeMusic({ project, pool, timeline, media: music, track: nextAudio, plan, music: musicSettings,
+            start: musicStart, end: musicEnd, mainStart: start, checkCurrent });
     }
     const markersByFrame = new Map();
     for (const marker of plan.markers) {

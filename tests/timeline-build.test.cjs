@@ -295,6 +295,49 @@ test('recording audio and background music use independent ducking per output la
     assert.equal(sourceWithoutDucking.AudioVolume, -8);
 });
 
+test('short background music fills the selected range with fades and continuous voiceover ducking', async (t) => {
+    const { mock, build, commit, project } = await setup(t);
+    mock.addMedia('music', { Type: 'Audio', 'File Path': '/music.wav', 'Audio Codec': 'PCM' }, 72);
+    mock.addMedia('intro', { ...video, 'Audio Ch': '0' }, 18);
+    mock.addMedia('outro', { ...video, 'Audio Ch': '0' }, 24);
+    const select = (id) => ({ id, poolId: source.poolId, name: id });
+    const outputDefaults = normalizeProjectOutput();
+    const output = { ...outputDefaults, intro: select('intro'), outro: select('outro'),
+        musicOverIntro: true, musicOverOutro: true };
+    await commit('output', { expected: outputDefaults, output });
+    await commit('events', { changes: [{ id: event.id, expected: event, event: { ...event, frame: 30 } }] });
+    const once = normalizeProjectMusic({ source: select('music'), ducking: true,
+        startOffset: 0, endOffset: 0, attack: 0.1, release: 0.2 });
+    await commit('music', { expected: normalizeProjectMusic(), music: once });
+    const songClips = () => mock.timelines.at(-1).items.filter(({ mediaPoolItem }) => mediaPoolItem.id === 'music');
+    const span = ({ recordFrame, end }) => [recordFrame - 108000, end - 108000];
+
+    await build('multitrack');
+    assert.deepEqual(songClips().map(span), [[0, 72]]);
+    assert.equal(songClips()[0].fades, undefined);
+
+    const repeated = { ...once, repeat: true };
+    await commit('music', { expected: once, music: repeated });
+    assert.deepEqual((await readEditor(project.directory, project.id, 'v1')).music, repeated);
+    await build('multitrack');
+    const clips = songClips();
+    assert.deepEqual(clips.map(span), [[0, 72], [72, 144], [144, 162]]);
+    assert.ok(clips.every(({ trackIndex }) => trackIndex === clips[0].trackIndex));
+    assert.deepEqual(clips.map(({ fades }) => fades), [
+        { FadeIn: 0, FadeOut: 30 }, { FadeIn: 30, FadeOut: 30 }, { FadeIn: 9, FadeOut: 9 },
+    ]);
+    assert.deepEqual(clips[0].volumeKeyframes, [[0, -18], [48, -18], [51, -30], [71, -30]]);
+    assert.deepEqual(clips[1].volumeKeyframes, [[0, -30], [6, -30], [12, -18], [71, -18]]);
+    assert.equal(clips[2].AudioVolume, -18);
+
+    await commit('output', { expected: output, output: { ...output, musicOverIntro: false } });
+    await build('multitrack');
+    assert.deepEqual(songClips().map(span), [[18, 90], [90, 162]]);
+    assert.deepEqual(songClips().map(({ fades }) => fades), [
+        { FadeIn: 0, FadeOut: 30 }, { FadeIn: 30, FadeOut: 0 },
+    ]);
+});
+
 test('legacy shared ducking carries over and source audio edits are independently undoable', async (t) => {
     const { project, commit } = await setup(t);
     const location = [project.directory, project.id, 'v1'];

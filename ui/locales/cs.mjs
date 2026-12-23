@@ -254,6 +254,7 @@ export default {
         music: {
             sourceAudio: 'Zvuk videa', source: 'Podkladová hudba', choose: 'Vybrat hudbu', select: 'Použít skladbu',
             remove: 'Odebrat hudbu', empty: 'V Media Poolu nejsou žádné zvukové soubory.',
+            repeat: 'Opakovat hudbu do konce',
             fadeOut: 'Doznění při ořezu (s)', ducking: 'Ztišit při voiceoveru',
             normalVolume: 'Normální hlasitost N (dB)', duckedVolume: 'Ztišená hlasitost Z (dB)',
             attack: 'Přechod N → Z (s)', release: 'Přechod Z → N (s)',

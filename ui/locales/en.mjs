@@ -254,6 +254,7 @@ export default {
         music: {
             sourceAudio: 'Video audio', source: 'Background music', choose: 'Choose music', select: 'Use music',
             remove: 'Remove music', empty: 'There are no audio files in the Media Pool.',
+            repeat: 'Repeat music to fill',
             fadeOut: 'Fade-out when trimmed (s)', ducking: 'Duck under voiceovers',
             normalVolume: 'Normal volume N (dB)', duckedVolume: 'Ducked volume Z (dB)',
             attack: 'Transition N → Z (s)', release: 'Transition Z → N (s)',

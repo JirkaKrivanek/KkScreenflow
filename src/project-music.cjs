@@ -11,11 +11,13 @@ function musicSource(source) {
 
 function normalizeProjectMusic(value) {
     return { ...normalizeDucking(value, -18), source: musicSource(value?.source),
+        repeat: value?.repeat === true,
         fadeOut: audioNumber(value?.fadeOut, fadeOutLimits) ?? 1.5 };
 }
 
 function readProjectMusic(value) {
     if (!readDucking(value) || (value.source !== null && !musicSource(value.source))
+        || (value.repeat !== undefined && typeof value.repeat !== 'boolean')
         || audioNumber(value.fadeOut, fadeOutLimits) === undefined) return null;
     return normalizeProjectMusic(value);
 }

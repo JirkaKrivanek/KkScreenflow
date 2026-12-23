@@ -34,6 +34,14 @@ test('music settings require a positive trim fade and preserve signed offsets', 
     assert.equal(normalizeProjectMusic({ ...defaults, startOffset: -1.26 }).startOffset, -1.3);
 });
 
+test('old music settings default to playing once, and repeat is a boolean', () => {
+    const { repeat, ...legacy } = defaults;
+    assert.equal(repeat, false);
+    assert.equal(readProjectMusic(legacy).repeat, false);
+    assert.equal(readProjectMusic({ ...legacy, repeat: true }).repeat, true);
+    assert.equal(readProjectMusic({ ...legacy, repeat: 'true' }), null);
+});
+
 test('music interchange uses NTSC frame durations and preserves keyframes as volume changes', () => {
     const xml = volumeAutomationXml({
         source: '/tmp/tone & sound.wav', name: 'Test Music', fps: 29.97, length: 60,

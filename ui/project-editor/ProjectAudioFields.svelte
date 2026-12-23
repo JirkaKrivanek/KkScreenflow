@@ -17,13 +17,17 @@
         onChange={(value) => onEdit(field, value)} />
 {/snippet}
 
+{#snippet checkbox(settings, onEdit, field)}
+    <label class="checkbox">
+        <input type="checkbox" checked={settings[field]} {disabled}
+            onchange={(event) => onEdit(field, event.currentTarget.checked)} />
+        <span>{text[field]}</span>
+    </label>
+{/snippet}
+
 {#snippet ducking(settings, onEdit)}
     {@render number(settings, onEdit, 'normalVolume')}
-    <label class="ducking">
-        <input type="checkbox" checked={settings.ducking} {disabled}
-            onchange={(event) => onEdit('ducking', event.currentTarget.checked)} />
-        <span>{text.ducking}</span>
-    </label>
+    {@render checkbox(settings, onEdit, 'ducking')}
     {@render number(settings, onEdit, 'duckedVolume', !settings.ducking)}
     <div class="timing">
         {@render number(settings, onEdit, 'attack', !settings.ducking)}
@@ -45,6 +49,7 @@
                 clearLabel={text.remove} {disabled} onChoose={onChooseSource}
                 onClear={music.source ? () => onEditMusic('source', null) : undefined} />
             {#if music.source?.duration}<small>{music.source.duration}</small>{/if}
+            {@render checkbox(music, onEditMusic, 'repeat')}
             <EventNumber label={text.fadeOut} min={fadeOutLimits[0]} max={fadeOutLimits[1]} value={music.fadeOut}
                 step={0.1} {disabled} onChange={(value) => onEditMusic('fadeOut', value)} />
             {@render ducking(music, onEditMusic)}
@@ -56,8 +61,8 @@
     .audio-fields { display: grid; gap: 14px; }
     .fields { container-type: inline-size; display: grid; gap: 8px; min-width: 0; padding: 10px 12px; }
     small { margin-top: -5px; color: var(--muted); font-size: 11px; }
-    .ducking { display: flex; align-items: start; gap: 6px; font-size: 13px; font-weight: 650; }
-    .ducking input { margin: 3px 0 0; accent-color: var(--accent); }
+    .checkbox { display: flex; align-items: start; gap: 6px; font-size: 13px; font-weight: 650; }
+    .checkbox input { margin: 3px 0 0; accent-color: var(--accent); }
     .timing { display: grid; gap: 8px; }
     @container (min-width: 202px) { .timing { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 </style>
