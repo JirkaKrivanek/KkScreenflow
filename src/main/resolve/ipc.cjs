@@ -19,7 +19,11 @@ function registerResolve(settings, isMainFrame, media, editorProject, ai) {
             try {
                 return { value: await operation(event, ...args) };
             } catch (error) {
-                if (error instanceof ResolveError || error instanceof ProjectError) return { error: error.code };
+                const known = error instanceof ResolveError || error instanceof ProjectError;
+                if (channel === 'kk:resolve:create-timeline') {
+                    return { error: known ? error.code : fallback, details: known ? error.details : [error.message] };
+                }
+                if (known) return { error: error.code };
                 console.warn(`${channel} failed:`, error.message);
                 return { error: fallback };
             }

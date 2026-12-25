@@ -631,7 +631,7 @@ export default {
             'timeline-effects-failed': 'Resolve nepotvrdil vytvoření kompozice Fusion pro efekty.',
             'timeline-marker-failed': 'Resolve nemohl přidat značku na časovou osu.',
             'resolve-busy': 'V Resolve právě běží vytváření časové osy.',
-            'timeline-create-failed': 'Resolve nepotvrdil vytvoření časové osy. Před opakováním zkontroluj aktuální projekt a název.',
+            'timeline-create-failed': 'Resolve nedokončil sestavení časové osy.',
         },
     },
     saveError: 'Nastavení se nepodařilo uložit.',

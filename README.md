@@ -20,7 +20,7 @@ Kk Screenflow helps you create multilingual video tutorials from a screen record
 
 Kk Screenflow is a **DaVinci Resolve Studio** plugin for turning screen recordings into video tutorials. Use it to time click highlights, zooms, and voiceovers, then build editable Resolve timelines in multiple languages from the same recording.
 
-**Version 0.46.3** · [Download as ZIP](https://github.com/JirkaKrivanek/KkScreenflow/archive/refs/heads/main.zip) · [Detailed specification (Czech)](specification.md)
+**Version 0.46.4** · [Download as ZIP](https://github.com/JirkaKrivanek/KkScreenflow/archive/refs/heads/main.zip) · [Detailed specification (Czech)](specification.md)
 
 In **Translations and voiceovers**, place the cursor in the original script and open **Voice instructions** below it to add ElevenLabs delivery cues. Check several options to combine them in one block, such as `[deep voice, pause]`. Place the cursor inside an existing block to edit it. The menu keeps custom wording and normalizes spacing in the edited block. Proofreading and translation keep bracketed text exactly as written.
 
@@ -114,6 +114,8 @@ Open **Audio** in the project inspector. The **Video audio** and **Background mu
 Choose a song from the Resolve Media Pool in **Audio → Background music**. By default it plays over the main recording. Use **Output** to include the intro or outro independently. Enable **Repeat music to fill** to repeat a short song until it covers that range. At each join the preceding clip fades out for one second and the following clip fades in for one second. The last clip is trimmed as needed and uses **Fade-out when trimmed (s)** at the end. Fades shorten to fit clips that are too short. With repeating off, a short song plays once.
 
 Screenflow creates or reuses a `voiceover` sub-bin inside the configured Resolve output bin, or inside the current Media Pool bin if no output bin is set. The generated timelines reference the WAVs in that sub-bin, including any silence used to match the length of audio-only timelines. Unchanged WAVs already in the sub-bin are reused.
+
+In **Primary video and separate audio timelines** mode, each audio-only timeline keeps Resolve's required video track empty. If a build fails, the notification stays open and shows the error code, the affected output when known, and any technical details returned by Resolve.
 
 When checking which generated WAVs are still in use, Screenflow skips timeline items that Resolve reports have no source media.
 

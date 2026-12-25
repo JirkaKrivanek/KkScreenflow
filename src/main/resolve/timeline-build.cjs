@@ -5,6 +5,7 @@ const { openAudioStore } = require('../projects/narration-audio-store.cjs');
 const { recordedNarration } = require('../projects/narration-generation.cjs');
 const { fingerprint } = require('../projects/narration-text.cjs');
 const { ResolveError } = require('./bridge.cjs');
+const { confirmResolve, timelineFailure } = require('./diagnostics.cjs');
 const { outputModes } = require('../../timeline-output.cjs');
 const { planTimelines, sourcePicture, readSourceStarts, validateVoiceoverBounds } = require('./timeline-plan.cjs');
 const { openBuildStore } = require('./timeline-assets.cjs');
@@ -254,6 +255,7 @@ function createTimelineBuilder({ activeMediaPool, selectedSource, selectedMusic,
                 }
             }
             let committed = false;
+            let failureContext = 'Media Pool';
             try {
                 await checkCurrent();
                 const audioFolder = await voiceoverBin(output.pool, timelineFolder);
@@ -262,6 +264,7 @@ function createTimelineBuilder({ activeMediaPool, selectedSource, selectedMusic,
                 let timing;
                 let silence;
                 for (const [i, plan] of plans.entries()) {
+                    failureContext = `[${i + 1}/${plans.length}] ${names[i]}`;
                     onProgress?.({ stage: 'building', current: i + 1, total: plans.length, name: names[i] });
                     if (!plan.video && !silence) {
                         const duration = timing.introDuration + plan.duration + timing.outroDuration;
@@ -271,8 +274,8 @@ function createTimelineBuilder({ activeMediaPool, selectedSource, selectedMusic,
                         assets.set(file, silence);
                     }
                     await focusFolder(timelineFolder, 'timeline-output-bin-failed');
-                    const timeline = await output.pool.CreateEmptyTimeline(`Screenflow ${randomUUID()}`);
-                    if (!timeline) throw new ResolveError('timeline-create-failed');
+                    const timeline = await confirmResolve('MediaPool.CreateEmptyTimeline',
+                        () => output.pool.CreateEmptyTimeline(`Screenflow ${randomUUID()}`));
                     added.push(timeline);
                     timing = await writeTimeline(output, timeline, plan, assets, checkCurrent, labels,
                         { music, musicSettings: data.music, sourceAudio: data.sourceAudio, visuals, timing,
@@ -288,17 +291,18 @@ function createTimelineBuilder({ activeMediaPool, selectedSource, selectedMusic,
                     }
                 }
                 onProgress?.({ stage: 'finishing' });
+                failureContext = 'Timeline finalization';
                 await checkCurrent(added.at(-1));
                 for (const row of removals.values()) {
                     if (names.some((name) => normalized(name) === normalized(row.name))) {
-                        if (!await row.timeline.SetName(`Screenflow backup ${randomUUID()}`)) throw new ResolveError('timeline-create-failed');
+                        await confirmResolve(`Timeline.SetName · backup ${row.name}`,
+                            () => row.timeline.SetName(`Screenflow backup ${randomUUID()}`));
                         renamed.push(row);
                     }
                 }
                 for (const [i, timeline] of added.entries()) {
-                    if (!await timeline.SetName(names[i])) throw new ResolveError('timeline-create-failed');
-                    const id = await timeline.GetUniqueId();
-                    if (!id) throw new ResolveError('timeline-create-failed');
+                    await confirmResolve(`Timeline.SetName · ${names[i]}`, () => timeline.SetName(names[i]));
+                    const id = await confirmResolve(`Timeline.GetUniqueId · ${names[i]}`, () => timeline.GetUniqueId());
                     index.timelines.push({ id, name: names[i] });
                 }
                 store.save(index);
@@ -325,6 +329,8 @@ function createTimelineBuilder({ activeMediaPool, selectedSource, selectedMusic,
                     console.warn('Screenflow cleanup skipped:', error.message);
                 }
                 return { names, cleanupWarning, skippedVoiceovers };
+            } catch (error) {
+                throw timelineFailure(error, failureContext);
             } finally {
                 if (!committed) {
                     try {

@@ -617,7 +617,7 @@ export default {
             'timeline-effects-failed': 'Resolve did not confirm the Fusion composition for the effects.',
             'timeline-marker-failed': 'Resolve could not add a marker to the timeline.',
             'resolve-busy': 'Resolve is already creating a timeline.',
-            'timeline-create-failed': 'Resolve did not confirm timeline creation. Check the current project and name before retrying.',
+            'timeline-create-failed': 'Resolve could not finish building the timeline.',
         },
     },
     saveError: 'Your preferences could not be saved.',

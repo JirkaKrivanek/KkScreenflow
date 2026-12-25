@@ -1,4 +1,5 @@
 const { ResolveError } = require('./bridge.cjs');
+const { confirmResolve } = require('./diagnostics.cjs');
 const { applyEffects } = require('./timeline-effects.cjs');
 const { writeMusic } = require('./timeline-music.cjs');
 const { finishSourceAudioClip } = require('./timeline-source-audio.cjs');
@@ -13,8 +14,10 @@ function check(value, code = 'timeline-create-failed') {
 
 async function addTrack(timeline, index, name) {
     const count = await timeline.GetTrackCount('audio');
-    if (count < index) check(await timeline.AddTrack('audio', 'stereo'));
-    check(await timeline.SetTrackName('audio', index, name));
+    if (count < index) await confirmResolve(`Timeline.AddTrack(audio, stereo) · A${index}`,
+        () => timeline.AddTrack('audio', 'stereo'));
+    await confirmResolve(`Timeline.SetTrackName(audio, ${index}, ${name})`,
+        () => timeline.SetTrackName('audio', index, name));
 }
 
 async function timelineViewport(timeline) {
@@ -32,11 +35,12 @@ async function matchesRaster(timeline, raster) {
 }
 
 async function append(pool, media, track, start, rateType, bounds) {
-    const [item] = await pool.AppendToTimeline([{
+    const info = {
         mediaPoolItem: media, trackIndex: track, recordFrame: start, mediaType: rateType,
         ...(bounds ? { startFrame: bounds.source, endFrame: bounds.sourceEnd } : {}),
-    }]) ?? [];
-    return check(item);
+    };
+    const target = `${rateType === 1 ? 'V' : 'A'}${track} @ ${start}`;
+    return confirmResolve(`MediaPool.AppendToTimeline · ${target}`, async () => (await pool.AppendToTimeline([info]))?.[0]);
 }
 
 async function setSegmentSpeed(item, speed) {
@@ -88,7 +92,7 @@ async function addSegment(pool, timeline, clip, segment, start, track, mediaType
 
 async function writeTimeline({ project, pool, clip, properties }, timeline, plan, assets, checkCurrent, labels,
     { music, musicSettings, sourceAudio, visuals: { background, intro, outro }, timing, silence }) {
-    check(await project.SetCurrentTimeline(timeline));
+    await confirmResolve('Project.SetCurrentTimeline', () => project.SetCurrentTimeline(timeline));
     const resolution = String(properties.Resolution ?? '').match(/(\d+)\s*[x×]\s*(\d+)/iu);
     const raster = resolution && { width: Number(resolution[1]), height: Number(resolution[2]) };
     if (plan.video) check(raster?.width > 0 && raster.height > 0, 'timeline-resolution-mismatch');
@@ -122,12 +126,15 @@ async function writeTimeline({ project, pool, clip, properties }, timeline, plan
         || (sourceAudio.ducking && plan.tracks.some(({ lanes }) => lanes.some((entries) => entries.length)));
     let nextAudio = 1;
     await checkCurrent(timeline);
+    // Resolve requires at least one video track. Audio-only outputs leave the default V1 empty.
     const videoTrack = background && plan.video ? 2 : 1;
     let introDuration = timing?.introDuration ?? 0;
     let outroDuration = timing?.outroDuration ?? 0;
     if (plan.video) {
         const videoTracks = await timeline.GetTrackCount('video');
-        for (let index = videoTracks; index < videoTrack; index++) check(await timeline.AddTrack('video'));
+        for (let index = videoTracks; index < videoTrack; index++) {
+            await confirmResolve(`Timeline.AddTrack(video) · V${index + 1}`, () => timeline.AddTrack('video'));
+        }
         introDuration = await writeBookendVideo(pool, intro, videoTrack, timelineStart, 'intro');
     }
     const start = timelineStart + introDuration;
@@ -190,10 +197,6 @@ async function writeTimeline({ project, pool, clip, properties }, timeline, plan
                 check(Math.abs(Number(await item.GetStart()) - start - entry.start) < 1, 'timeline-position-failed');
             }
         }
-    }
-    if (!plan.video && await timeline.GetTrackCount('video')) {
-        // Empty new timelines usually contain a default V1. Remove it from audio-only deliverables.
-        await timeline.DeleteTrack?.('video', 1);
     }
     if (silence) {
         await checkCurrent(timeline);

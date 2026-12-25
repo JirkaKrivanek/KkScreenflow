@@ -91,7 +91,10 @@ function fakeResolve() {
             GetEndFrame: async () => Math.max(108000, ...items.map(({ end }) => end)),
             GetTrackCount: async (type) => tracks[type].length,
             AddTrack: async (type) => Boolean(tracks[type].push('')),
-            DeleteTrack: async (type, index) => Boolean(tracks[type].splice(index - 1, 1).length),
+            DeleteTrack: async (type, index) => {
+                if (tracks[type].length === 1) throw new Error("Can't delete the last track");
+                return Boolean(tracks[type].splice(index - 1, 1).length);
+            },
             SetTrackName: async (type, index, label) => { tracks[type][index - 1] = label; return true; },
             GetItemListInTrack: async (type, index) => items.filter((item) => item.mediaType === (type === 'audio' ? 2 : 1) && item.trackIndex === index),
             AddMarker: async (...data) => !markers.some(([frame]) => frame === data[0]) && Boolean(markers.push(data)),
@@ -453,7 +456,7 @@ test('output settings build a square video and loop a selected timeline under th
     const recordings = layers.filter(({ trackIndex }) => trackIndex === 2);
     assert.equal(recordings.length, 1);
     assert.ok(recordings.every(({ fusion }) => /OutputCanvas = Background[^\n]*Depth = Input \{ Value = 4 \}/u.test(fusion)));
-    assert.deepEqual(audio.tracks.video, []);
+    assert.deepEqual(audio.tracks.video, ['V1']);
     assert.ok(audio.items.every(({ mediaType }) => mediaType === 2));
 });
 
@@ -492,7 +495,7 @@ test('intro and outro keep picture, sound, markers and audio-only versions align
         assert.deepEqual(span(audio.find(({ mediaPoolItem }) => mediaPoolItem.id === source.id)), [40, 160]);
         assert.ok(audio.some(({ recordFrame }) => recordFrame === 108130));
     }
-    assert.deepEqual(alternate.tracks.video, []);
+    assert.deepEqual(alternate.tracks.video, ['V1']);
 
     let previous = output;
     for (const [musicOverIntro, musicOverOutro, expected] of [
@@ -536,7 +539,7 @@ test('the selected background extends under intro and outro independently', asyn
         assert.deepEqual(picture.filter(({ trackIndex }) => trackIndex === 2).map(span), [[0, 18], [18, 138], [138, 162]]);
         assert.equal(await main.GetEndFrame(), 108162);
         assert.equal(await audio.GetEndFrame(), 108162);
-        assert.deepEqual(audio.tracks.video, []);
+        assert.deepEqual(audio.tracks.video, ['V1']);
         previous = output;
     }
 });
@@ -549,7 +552,10 @@ test('a failed replacement keeps the previous timeline intact', async (t) => {
     const originalWavs = await voiceovers.GetClipList();
     await record('en', 7);
     mock.fail();
-    await assert.rejects(build('multitrack', [previous.id]), { code: 'timeline-create-failed' });
+    await assert.rejects(build('multitrack', [previous.id]), {
+        code: 'timeline-create-failed',
+        details: ['[1/1] Demo', 'MediaPool.AppendToTimeline · V1 @ 108000 → undefined'],
+    });
     assert.deepEqual(mock.timelines, [previous]);
     assert.equal(await previous.GetName(), 'Demo');
     assert.deepEqual(await voiceovers.GetClipList(), originalWavs);

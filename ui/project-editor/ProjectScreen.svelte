@@ -1348,7 +1348,7 @@
                 })
                 : { error: 'plugin-restart-required' };
         } catch (failure) {
-            result = { error: requestError(failure, 'timeline-create-failed') };
+            result = { error: requestError(failure, 'timeline-create-failed'), details: [failure.message] };
         } finally {
             await tick();
             await timelineProgressDialog?.close();
@@ -1357,7 +1357,9 @@
         }
         if (!active) return;
         if (result.error) {
-            reportError(result.error, 'timeline-create-failed');
+            reportError(result.error, 'timeline-create-failed', { duration: 0, details: [
+                `${name} · ${request.mode}`, result.error, ...(result.details ?? []),
+            ] });
         } else if (result.value?.voiceoverReview) {
             const { issues, approval } = result.value.voiceoverReview;
             const detail = issues.slice(0, 30).map(({ frame, language: code, code: reason }) =>

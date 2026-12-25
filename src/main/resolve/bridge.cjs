@@ -16,9 +16,10 @@ function findModule() {
 }
 
 class ResolveError extends Error {
-    constructor(code) {
+    constructor(code, details = []) {
         super(code);
         this.code = code;
+        this.details = details;
     }
 }
 
