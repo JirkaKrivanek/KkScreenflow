@@ -16,13 +16,22 @@ export function zoomPlacementAxis(clock, events) {
         const start = output ? Math.round(playback.eventPosition(event) * playback.fps) : event.frame;
         return { event, start, end: start + event.durationFrames };
     }).sort((a, b) => a.start - b.start);
-    return { at, edit, first, end, ranges, output };
+    const clips = output ? playback.picture.clips : undefined;
+    return { at, edit, first, end, ranges, output, clips };
+}
+
+function withinClip(axis, index) {
+    const clip = axis.clips?.find(({ start, end }) => start <= index && index < end);
+    if (!clip) return axis;
+    return { ...axis, first: clip.start, end: clip.end,
+        ranges: axis.ranges.filter(({ start }) => start >= clip.start && start < clip.end) };
 }
 
 export function zoomInsertionAt(clock, axis, frame, retimeOffset) {
     if (!axis || axis.first >= axis.end) return null;
-    const { at, edit, first, end, ranges, output } = axis;
+    const { at, edit, output } = axis;
     const head = output ? Math.round(clock.position(frame, retimeOffset) * clock.fps) : frame;
+    const { first, end, ranges } = withinClip(axis, head);
     if (head < first || head >= end || ranges.some((range) => range.start <= head && head < range.end)) return null;
     const previous = ranges.findLast((range) => range.end <= head);
     const next = ranges.find((range) => range.start > head);
@@ -44,6 +53,11 @@ export function zoomInsertionAt(clock, axis, frame, retimeOffset) {
 }
 
 export function zoomMoveGaps(axis, event) {
+    if (axis.clips) {
+        return axis.clips.flatMap(({ start, end }) => zoomMoveGaps({
+            ...withinClip(axis, start), clips: undefined, first: start, end,
+        }, event));
+    }
     const gaps = [];
     let first = axis.first;
     for (const range of axis.ranges) {
@@ -75,6 +89,9 @@ export function placeZoom(axis, gaps, event, time, edge = 'start', previous, hys
 }
 
 export function trimZoom(axis, event, edge, time) {
+    const target = axis.ranges.find((range) => range.event.id === event.id);
+    if (!target) return null;
+    axis = withinClip(axis, target.start);
     const index = axis.ranges.findIndex((range) => range.event.id === event.id);
     if (index < 0) return null;
     const range = axis.ranges[index];

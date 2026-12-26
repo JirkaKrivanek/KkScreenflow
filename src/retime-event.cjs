@@ -63,12 +63,14 @@ function retimeNeighbors(event, events) {
     return index === -1 ? { previous: neighbors.at(-1) } : { previous: neighbors[index - 1], next: neighbors[index] };
 }
 
-function retimeSourceLimits(event, events, count = Infinity) {
-    const { previous, next } = retimeNeighbors(event, events);
-    const first = previous ? retimeSourceEnd(previous) : 0;
+function retimeSourceLimits(event, events, count = Infinity, start) {
+    const local = start === undefined ? events : events.filter(({ frame }) => frame >= start && frame < count);
+    start ??= 0;
+    const { previous, next } = retimeNeighbors(event, local);
+    const first = previous ? retimeSourceEnd(previous) : start;
     const end = next?.frame ?? count;
     const length = retimeSourceEnd(event) - event.frame;
-    const cutCapacity = isCut(event) ? count - 1 - events.filter((other) => other.id !== event.id && isCut(other))
+    const cutCapacity = isCut(event) ? count - start - 1 - local.filter((other) => other.id !== event.id && isCut(other))
         .reduce((length, cut) => length + cut.durationFrames, 0) : Infinity;
     return {
         first,

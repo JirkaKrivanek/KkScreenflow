@@ -17,18 +17,7 @@ const { readDeviceFrame, normalizeDeviceFrame } = require('../../device-frame.cj
 const { readProjectMusic, normalizeProjectMusic } = require('../../project-music.cjs');
 const { readDucking, normalizeDucking } = require('../../project-ducking.cjs');
 const { readProjectOutput, normalizeProjectOutput } = require('../../project-output.cjs');
-
-function sourceClip(value) {
-    if (!isRecord(value)) return null;
-    const { poolId, id, name, projectName, duration, resolution } = value;
-    if (![poolId, id, name].every((part) => typeof part === 'string' && part.length > 0 && part.length <= 2048)) return null;
-    return {
-        poolId, id, name,
-        projectName: typeof projectName === 'string' ? projectName.slice(0, 2048) : '',
-        duration: typeof duration === 'string' ? duration.slice(0, 256) : '',
-        resolution: typeof resolution === 'string' ? resolution.slice(0, 256) : '',
-    };
-}
+const { sourceClip, projectClips, clipFor } = require('./source-clips.cjs');
 
 function outputBin(value) {
     if (!isRecord(value)) return null;
@@ -58,8 +47,10 @@ function editorData(record) {
         .map(({ id, text }) => [id, sourceFingerprint(languages[0], text)]));
     const glossary = glossaryText(record.data.settings?.voiceGlossary);
     const destination = outputBin(record.data.settings?.outputBin);
+    const clips = projectClips(record.data.inputs);
     return {
-        source: sourceClip(record.data.inputs?.sourceClip),
+        source: clips[0] ? sourceClip(clips[0]) : null,
+        ...(record.data.inputs?.sourceClips !== undefined ? { clips, clipSequence: true } : {}),
         hasEvents: Boolean(events?.length || markers.length),
         events: editorEvents,
         markers,
@@ -153,7 +144,8 @@ function applyMarkersEdit(record, { expected, markers }) {
     const baseline = readMarkers(expected);
     const next = readMarkers(markers);
     if (!baseline || !next || !isDeepStrictEqual(current, baseline)) throw new ProjectError('invalid-event');
-    if (next.length && !sourceClip(record.data.inputs?.sourceClip)) throw new ProjectError('missing-event-source');
+    const clips = projectClips(record.data.inputs);
+    if (next.some((marker) => !clipFor(marker, clips))) throw new ProjectError('missing-event-source');
     record.data.markers = next;
     return { kind: 'markers', expected: current, markers: next };
 }
@@ -202,6 +194,7 @@ async function saveSourceClip(directory, versionId, edit) {
 
 function applySourceEdit(record, edit) {
     if (!isRecord(edit)) throw new ProjectError('invalid-version');
+    if (record.data.inputs?.sourceClips !== undefined) throw new ProjectError('source-edit-conflict');
     const next = sourceClip(edit.source);
     if (!next && edit.source !== null) throw new ProjectError('invalid-version');
     const current = editorData(record);
@@ -231,18 +224,22 @@ function applyEventEdit(record, edit) {
     if (!changes.length || ids.size !== changes.length) throw new ProjectError('invalid-event');
     const current = editorData(record);
     const events = record.data.events = migrateRetimeEvents(record.data.events ?? []).events.map(upgradeStoredZoom);
-    const applied = changes.map((change) => applyEventChange(events, change, current.source));
+    const clips = projectClips(record.data.inputs);
+    const applied = changes.map((change) => applyEventChange(events, change, clips));
     const updated = editorData(record).events;
     // The Resolve clip's frame rate is available to the timeline editor and exporter, not this file operation.
     const zoomChanged = applied.some(({ event }) => event?.type === 'zoom');
     const retimeChanged = applied.some(({ expected, event }) => isRetime(expected) || isRetime(event));
-    const retimeError = retimeChanged && validateRetimeSequence(updated);
-    const validation = retimeError || (zoomChanged && !usesOutputZooms(updated) ? validateZoomSequence(updated) : undefined);
-    if (validation) throw new ProjectError(validation);
+    for (const clip of clips) {
+        const items = updated.filter((event) => clipFor(event, [clip]));
+        const retimeError = retimeChanged && validateRetimeSequence(items);
+        const validation = retimeError || (zoomChanged && !usesOutputZooms(items) ? validateZoomSequence(items) : undefined);
+        if (validation) throw new ProjectError(validation);
+    }
     return { kind: 'events', changes: applied };
 }
 
-function applyEventChange(events, edit, source) {
+function applyEventChange(events, edit, clips) {
     if (!isRecord(edit) || !isEventId(edit.id)) throw new ProjectError('invalid-event');
     const expected = readEvent(edit.expected);
     const next = readEvent(edit.event);
@@ -252,7 +249,7 @@ function applyEventChange(events, edit, source) {
         throw new ProjectError('invalid-event');
     }
 
-    if (next && !source) throw new ProjectError('missing-event-source');
+    if (next && !clipFor(next, clips)) throw new ProjectError('missing-event-source');
     const index = events.findIndex((event) => event?.id === edit.id);
     const match = index === -1 ? null : readEvent(events[index]);
     if ((!match && index !== -1) || !sameEvent(expected, match)) {
@@ -263,6 +260,7 @@ function applyEventChange(events, edit, source) {
     } else if (next) {
         events[index] = isRetime(next) ? next : { ...events[index], ...next };
         if (!Object.hasOwn(next, 'retimeOffset')) delete events[index].retimeOffset;
+        if (!Object.hasOwn(next, 'clipKey')) delete events[index].clipKey;
         if (!Object.hasOwn(next, 'outputDuration')) delete events[index].outputDuration;
         if (next.type === 'click') {
             if (!Object.hasOwn(next, 'style')) delete events[index].style;

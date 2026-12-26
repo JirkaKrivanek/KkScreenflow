@@ -79,9 +79,9 @@ function createPulse(tools, foreground, event, segment, start, length, raster, i
     return { foreground, x };
 }
 
-function addClickEffects(tools, source, plan, segment, raster) {
+function addClickEffects(tools, source, plan, segment, raster, startX = 0, prefix = '') {
     let foreground = source;
-    let x = 0;
+    let x = startX;
     let pulseCount = 0;
     let eventCount = 0;
     for (const event of plan.effects) {
@@ -93,7 +93,7 @@ function addClickEffects(tools, source, plan, segment, raster) {
         if (!frames.length) continue;
 
         // Composite the outlines, fills and overlapping double-click pulses before fading the whole event.
-        const group = `ClickEvent${++eventCount}`;
+        const group = `${prefix}ClickEvent${++eventCount}`;
         const canvas = `${group}Canvas`;
         const { width, height } = raster;
         x += layerSpacing;
@@ -102,7 +102,7 @@ function addClickEffects(tools, source, plan, segment, raster) {
         }, x, 55));
         let overlay = canvas;
         for (const frame of frames) {
-            const pulse = createPulse(tools, overlay, event, segment, frame, length, raster, ++pulseCount, x);
+            const pulse = createPulse(tools, overlay, event, segment, frame, length, raster, `${prefix}${++pulseCount}`, x);
             overlay = pulse.foreground;
             x = pulse.x;
         }

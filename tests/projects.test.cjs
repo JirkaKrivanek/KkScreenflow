@@ -3,6 +3,7 @@ const fs = require('node:fs/promises');
 const os = require('node:os');
 const path = require('node:path');
 const { test } = require('node:test');
+const { randomUUID } = require('node:crypto');
 const { projectFolderName } = require('../src/project-names.cjs');
 const { createSettings } = require('../src/main/settings.cjs');
 const { createProject, openProject } = require('../src/main/projects/projects.cjs');
@@ -17,6 +18,41 @@ async function temporaryDirectory(t) {
     t.after(() => fs.rm(directory, { recursive: true, force: true }));
     return directory;
 }
+
+test('clip edits undo and redo with events and markers owned by the individual insertion', async (t) => {
+    const root = await temporaryDirectory(t);
+    const { directory, id } = await createProject(root, 'Clips', 'First version');
+    const apply = (action, edit) => editProject(directory, id, 'v1', action, edit);
+    const commit = (kind, edit) => apply('commit', { kind, ...edit });
+    const source = { poolId: 'pool', id: 'media', name: 'Capture' };
+    const first = { ...source, clipKey: 'original' };
+    const second = { ...source, clipKey: randomUUID() };
+    const click = { id: randomUUID(), type: 'click', variant: 'single', frame: 2, point: { x: 3, y: 4 } };
+    const marker = { id: randomUUID(), frame: 2, note: 'First', highlighted: false };
+    await commit('source', { expected: null, source });
+    await commit('events', { changes: [{ id: click.id, expected: null, event: click }] });
+    await commit('markers', { expected: [], markers: [marker] });
+    await commit('clips', { expected: [first], clips: [first, second] });
+    assert.equal((await apply('undo')).clipSequence, undefined);
+    assert.deepEqual((await apply('redo')).clips.map(({ clipKey }) => clipKey), [first.clipKey, second.clipKey]);
+
+    const moved = { ...click, clipKey: second.clipKey };
+    await commit('events', { changes: [{ id: click.id, expected: click, event: moved }] });
+    const secondMarker = { ...marker, id: randomUUID(), clipKey: second.clipKey };
+    await commit('markers', { expected: [marker], markers: [marker, secondMarker] });
+    const reordered = await commit('clips', { expected: [first, second], clips: [second, first] });
+    assert.deepEqual(reordered.events, [moved]);
+    assert.deepEqual((await apply('undo')).clips.map(({ clipKey }) => clipKey), [first.clipKey, second.clipKey]);
+    await apply('redo');
+    const removed = await commit('clips', { expected: [second, first], clips: [first] });
+    assert.deepEqual(removed.events, []);
+    assert.deepEqual(removed.markers, [marker]);
+    const restored = await apply('undo');
+    assert.deepEqual(restored.events, [moved]);
+    assert.deepEqual(restored.markers, [marker, secondMarker]);
+    assert.deepEqual(restored.clips.map(({ clipKey }) => clipKey), [second.clipKey, first.clipKey]);
+    assert.deepEqual((await apply('redo')).events, []);
+});
 
 test('timeline views persist independently across projects and plugin sessions', async (t) => {
     const directory = await temporaryDirectory(t);

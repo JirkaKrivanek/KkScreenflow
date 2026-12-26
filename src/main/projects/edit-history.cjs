@@ -10,6 +10,7 @@ const { applySourceEdit, applyEventEdit, applyVoicesEdit, applyInstructionsEdit,
     applyClickStyleEdit, applyClickAppearanceEdit, editorData } = require('./editor.cjs');
 
 const { migrateRetimeEvents, migrateRetimeHistory } = require('./retime-migration.cjs');
+const { applyClipsEdit } = require('./source-clips.cjs');
 
 const historyLimit = 1000;
 
@@ -61,6 +62,8 @@ function reverseEdit(edit) {
             ...(edit.markers ? { markers: reverseEdit(edit.markers) } : {}) };
     }
     if (edit?.kind === 'source') return { ...edit, source: edit.expected, expected: edit.source };
+    if (edit?.kind === 'clips') return { kind: 'clips', clips: edit.expected, expected: edit.clips,
+        restored: edit.removed, legacy: edit.expectedLegacy };
     if (edit?.kind === 'name') return { ...edit, name: edit.expected, expected: edit.name };
     if (edit?.kind === 'voices') return { ...edit, voices: edit.expected, expected: edit.voices };
     if (edit?.kind === 'instructions') return { ...edit, instructions: edit.expected, expected: edit.instructions };
@@ -95,6 +98,7 @@ async function editProject(directory, id, versionId, action, edit, validate) {
     let applied;
     if (edit?.kind === 'name') applied = applyNameEdit(project, edit.expected, edit.name);
     else if (edit?.kind === 'source') applied = applySourceEdit(version, edit);
+    else if (edit?.kind === 'clips') applied = applyClipsEdit(version, edit, action !== 'commit');
     else if (edit?.kind === 'events') {
         applied = applyEventEdit(version, edit.changes);
         if (action !== 'commit' && edit.markers) applied.markers = applyMarkersEdit(version, edit.markers);

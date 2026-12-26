@@ -10,15 +10,19 @@
     import { formatFrameDuration, formatFrameTime } from './source-time.mjs';
     import { zoomAtFrame, zoomTransform } from './zoom-preview.mjs';
     import { createPreviewAudio, voiceoverCues } from './preview-audio.mjs';
-    import retimeEvents from '../../src/retime-event.cjs';
     import { shortcutTitle, shortcutAria } from '../shortcuts.mjs';
 
     let {
         clip, media, clock, frame, loading, unavailable, indexPending, text, onDuration, onSeek, onPlaybackFrame,
         raster, display, selected, editing, onGeometry, onPoint, events, clickStyle, clickAppearance, showEffectsPreview, onTogglePreview, scaleControl, projectName,
         shortcuts, platform, recordings, visibleEvents, primaryLanguage, audioSettings, loadAudio, timelineClock, scrubClock = timelineClock, retimeOffset = 0,
+        sources,
     } = $props();
-    let video = $state();
+    let videos = $state.raw({});
+    const video = $derived(videos[media?.url]);
+    const mediaChoices = $derived(sources?.length
+        ? [...new Map(sources.map((source) => [source.media.url, { media: source.media, name: source.name }])).values()]
+        : media ? [{ media, name: clip.name }] : []);
     let canvas;
     let width = $state(0);
     let height = $state(0);
@@ -31,11 +35,36 @@
     const outputPosition = $derived(timelineClock?.position(frame, retimeOffset) ?? 0);
     let zoomView = $derived(selected && scaleControl?.preview != null && !playing
         ? { to: { ...selected, scale: scaleControl.preview } }
-        : zoomAtFrame(events, timelineClock, frame, retimeOffset));
+        : zoomAtFrame(sources ? events.filter((event) => clock.byFrame(event.frame).clipKey === clip.clipKey) : events,
+            timelineClock, frame, retimeOffset));
     let transform = $derived(showEffectsPreview ? zoomTransform(picture, raster, zoomView) : null);
     let reduceMotion = $state(false);
     let clicks = $derived((visibleEvents ?? events).filter((event) => event.type === 'click'));
-    let clickPulses = $derived(showEffectsPreview && playing ? clickPulsesAtFrame(clicks, timelineClock, frame, retimeOffset, clickStyle, clickAppearance, reduceMotion) : []);
+    let clickPulses = $derived(showEffectsPreview && playing
+        ? clickPulsesAtFrame(clicks, timelineClock, frame, retimeOffset, clickStyle, clickAppearance, reduceMotion) : []);
+    const pulseGroups = $derived.by(() => {
+        const local = [];
+        const carried = new Map();
+        for (const pulse of clickPulses) {
+            const event = clicks.find(({ id }) => id === pulse.eventId);
+            const origin = sources && clock.byFrame(event.frame);
+            if (!origin || origin.clipKey === clip.clipKey || !origin.raster) {
+                local.push(pulse);
+                continue;
+            }
+            if (!carried.has(origin.clipKey)) {
+                const bounds = fitPicture(width, height, origin.raster);
+                const end = timelineClock.picture.byKey.get(origin.clipKey).end;
+                const final = timelineClock.picture.fromOutput(end - 1);
+                const view = zoomAtFrame(events.filter((item) => clock.byFrame(item.frame).clipKey === origin.clipKey),
+                    timelineClock, final.frame, final.retimeOffset);
+                carried.set(origin.clipKey, { id: origin.clipKey, bounds, raster: origin.raster,
+                    transform: zoomTransform(bounds, origin.raster, view), pulses: [] });
+            }
+            carried.get(origin.clipKey).pulses.push(pulse);
+        }
+        return { local, carried: [...carried.values()] };
+    });
     const audio = createPreviewAudio((id, language) => loadAudio(id, language));
     const cues = $derived(showEffectsPreview ? voiceoverCues(visibleEvents ?? events, recordings, primaryLanguage, timelineClock) : []);
 
@@ -49,6 +78,7 @@
     export function pause() {
         if (retimed) {
             cancelAnimationFrame(retimed.callback);
+            retimed.element?.pause();
             retimed = null;
             playing = false;
         }
@@ -82,7 +112,7 @@
     });
 
     function metadata() {
-        onDuration(video.duration);
+        if (!sources) onDuration(video.duration);
         measureVideo();
     }
 
@@ -99,6 +129,15 @@
 
     function measureVideo() {
         if (video?.videoWidth && video.videoHeight) onGeometry({ width: video.videoWidth, height: video.videoHeight });
+    }
+
+    function registerVideo(element, url) {
+        videos = { ...videos, [url]: element };
+        return { destroy() {
+            const next = { ...videos };
+            if (next[url] === element) delete next[url];
+            videos = next;
+        } };
     }
 
     function scrubWheel(event) {
@@ -171,10 +210,11 @@
 
     $effect(() => {
         media?.url;
-        if (retimed) untrack(pause);
+        if (retimed && !sources) untrack(pause);
         wheelStep = undefined;
-        unreadable = false;
-        playing = false;
+        unreadable = Boolean(video?.error);
+        if (!retimed) playing = false;
+        untrack(measureVideo);
     });
 
     $effect(() => {
@@ -202,41 +242,48 @@
     function playRetimed() {
         const timing = timelineClock;
         const { fps, picture } = timing;
-        const end = events.some(retimeEvents.isCut)
-            ? cues.reduce((duration, cue) => Math.max(duration, cue.end), timing.duration)
-            : timing.duration;
+        const end = timing.duration;
         const from = outputPosition >= (picture.duration - 1) / fps ? 0 : outputPosition;
-        const state = { time: from, origin: performance.now(), frame: -1, segment: null, startingVideo: false };
+        const state = { time: from, origin: performance.now(), frame: -1, segment: null, element: null, startingVideo: false };
         retimed = state;
         playing = true;
         function advance(now) {
-            if (retimed !== state || !video) return;
+            if (retimed !== state) return;
             if (timelineClock !== timing) { pause(); return; }
             state.time = Math.min(end, from + (now - state.origin) / 1000);
             const outputFrame = Math.min(picture.duration - 1, Math.floor(state.time * fps + 1e-8));
             if (state.frame !== outputFrame) {
                 const anchor = picture.fromOutput(outputFrame);
                 const segment = picture.segments.find(({ start, end }) => start <= outputFrame && outputFrame < end);
+                const element = sources ? videos[clock.byFrame(anchor.frame).media.url] : video;
+                if (!element || element.error) { pause(); return; }
+                if (state.element !== element) {
+                    state.element?.pause();
+                    state.element = element;
+                    state.startingVideo = false;
+                }
                 const playbackRate = segment.speed / 100;
                 const sourceTime = clock.seekTime(anchor.frame);
                 if (playbackRate < .0625) {
-                    if (!video.paused) video.pause();
-                    if (Math.abs(video.currentTime - sourceTime) > .00001) video.currentTime = sourceTime;
+                    if (!element.paused) element.pause();
+                    if (Math.abs(element.currentTime - sourceTime) > .00001) element.currentTime = sourceTime;
                 } else {
-                    if (video.playbackRate !== playbackRate) video.playbackRate = playbackRate;
-                    if (segment !== state.segment || Math.abs(video.currentTime - sourceTime) > .18) video.currentTime = sourceTime;
-                    if (video.paused && !state.startingVideo) {
+                    if (element.playbackRate !== playbackRate) element.playbackRate = playbackRate;
+                    if (segment !== state.segment || Math.abs(element.currentTime - sourceTime) > .18) element.currentTime = sourceTime;
+                    if (element.paused && !state.startingVideo) {
                         state.startingVideo = true;
-                        void video.play().catch(() => {}).finally(() => state.startingVideo = false);
+                        void element.play().catch(() => {}).finally(() => {
+                            if (state.element === element) state.startingVideo = false;
+                        });
                     }
                 }
                 state.frame = outputFrame;
                 state.segment = segment;
                 onPlaybackFrame(anchor.frame, anchor.retimeOffset);
             }
-            if (state.time >= timing.duration && !video.paused) {
-                video.pause();
-                video.currentTime = clock.seekTime(picture.fromOutput(picture.duration - 1).frame);
+            if (state.time >= timing.duration && state.element && !state.element.paused) {
+                state.element.pause();
+                state.element.currentTime = clock.seekTime(picture.fromOutput(picture.duration - 1).frame);
             }
             audio.sync(state.time, true);
             if (state.time >= end) pause();
@@ -279,26 +326,37 @@
   {/snippet}
   <div class="preview-layout">
     <div class="canvas" bind:this={canvas}>
-        {#if media && !unreadable}
-            {#key media.url}
+        {#if media}
+            {#each mediaChoices as choice (choice.media.url)}
+                {@const shown = choice.media.url === media.url && !unreadable}
                 <div class="video-viewport" style:left={picture ? `${picture.left}px` : undefined}
                     style:top={picture ? `${picture.top}px` : undefined}
                     style:width={picture ? `${picture.width}px` : undefined}
-                    style:height={picture ? `${picture.height}px` : undefined}>
+                    style:height={picture ? `${picture.height}px` : undefined}
+                    style:visibility={shown ? undefined : 'hidden'} aria-hidden={!shown}>
                     <!-- svelte-ignore a11y_media_has_caption (A Media Pool source does not supply a separate caption track.) -->
-                    <video src={media.url} bind:this={video} preload="auto" playsinline aria-label={clip.name}
+                    <video src={choice.media.url} use:registerVideo={choice.media.url} preload={shown ? 'auto' : 'metadata'}
+                        playsinline aria-label={choice.name}
                         style:transform={transform ? `translate(${transform.x}px, ${transform.y}px) scale(${transform.factor})` : undefined}
-                        onloadedmetadata={metadata} onresize={measureVideo} onseeked={seeked}
+                        onloadedmetadata={() => { if (shown) metadata(); }} onresize={() => { if (shown) measureVideo(); }} onseeked={seeked}
                         onseeking={syncAudio} onwaiting={syncAudio} onplaying={syncAudio} ontimeupdate={syncAudio}
-                        onerror={failVideo}
+                        onerror={() => { if (shown) failVideo(); }}
                         onplay={() => playing = true} onpause={stopped}
                         onended={() => { if (!retimed) { stopped(); if (clock) onPlaybackFrame(clock.count - 1); } }}></video>
-                    {#if picture && raster && clickPulses.length}
-                        <ClickEffects pulses={clickPulses} bounds={picture} {raster} {transform} />
+                    {#if shown && picture && raster && pulseGroups.local.length}
+                        <ClickEffects pulses={pulseGroups.local} bounds={picture} {raster} {transform} />
                     {/if}
                 </div>
-            {/key}
+            {/each}
         {/if}
+        {#each pulseGroups.carried as group (group.id)}
+            {#if group.bounds}
+                <div class="video-viewport carried-clicks" style:left={`${group.bounds.left}px`} style:top={`${group.bounds.top}px`}
+                    style:width={`${group.bounds.width}px`} style:height={`${group.bounds.height}px`}>
+                    <ClickEffects pulses={group.pulses} bounds={group.bounds} raster={group.raster} transform={group.transform} />
+                </div>
+            {/if}
+        {/each}
         {#if picture && raster && selected?.point && frame === selected.frame && !playing && !unreadable}
             {#key selected.id}
                 <PointHud bounds={picture} canvasWidth={width} canvasHeight={height} {text}
@@ -366,6 +424,7 @@
         overflow: hidden;
     }
     .video-viewport { position: absolute; inset: 0; overflow: hidden; }
+    .carried-clicks { pointer-events: none; }
     video { display: block; width: 100%; height: 100%; object-fit: contain; transform-origin: 0 0; }
     .placeholder { display: grid; gap: 7px; padding: 14px; max-width: 100%; color: var(--muted); text-align: center; overflow-wrap: anywhere; }
     .placeholder strong { color: var(--text); font-size: 15px; }

@@ -7,7 +7,7 @@ const { fingerprint } = require('../projects/narration-text.cjs');
 const { ResolveError } = require('./bridge.cjs');
 const { confirmResolve, timelineFailure } = require('./diagnostics.cjs');
 const { outputModes } = require('../../timeline-output.cjs');
-const { planTimelines, sourcePicture, readSourceStarts, validateVoiceoverBounds } = require('./timeline-plan.cjs');
+const { planTimelines, sourcePicture, sequencePicture, readSourceStarts, validateVoiceoverBounds } = require('./timeline-plan.cjs');
 const { openBuildStore } = require('./timeline-assets.cjs');
 const { writeTimeline } = require('./timeline-writer.cjs');
 
@@ -176,8 +176,18 @@ function createTimelineBuilder({ activeMediaPool, selectedSource, selectedMusic,
             const base = displayName(baseName);
             if (!validName(base)) throw new ResolveError('invalid-timeline-name');
             if (!outputModes.includes(request?.mode)) throw new ResolveError('invalid-timeline-mode');
-            const { directory, versionId, data } = await readProject(request.projectId, poolId, clipId);
+            const { directory, versionId, data: storedData } = await readProject(request.projectId, poolId, clipId);
             const output = await selectedSource(poolId, clipId);
+            const sourceInputs = new Map([[clipId, output]]);
+            const sources = [];
+            if (storedData.clipSequence) {
+                for (const clip of storedData.clips) {
+                    if (!sourceInputs.has(clip.id)) sourceInputs.set(clip.id, await selectedSource(clip.poolId, clip.id));
+                    sources.push(sourceInputs.get(clip.id));
+                }
+            }
+            const sequence = sources.length ? await sequencePicture(storedData, sources) : null;
+            const data = sequence?.data ?? storedData;
             const visuals = {};
             for (const field of visualFields) {
                 if (data.output[field]) visuals[field] = await selectedVisual(data.output[field], output, field);
@@ -188,9 +198,9 @@ function createTimelineBuilder({ activeMediaPool, selectedSource, selectedMusic,
             if (choice && !destination) throw new ResolveError('timeline-output-bin-unavailable');
             const store = openBuildStore(directory, poolId, request.projectId, settings);
             const index = store.read();
-            const starts = data.events.length || data.markers.length
+            const starts = !sequence && (data.events.length || data.markers.length)
                 ? await readSourceStarts(output.properties) : undefined;
-            const source = sourcePicture(data, output.properties, starts);
+            const source = sequence ?? sourcePicture(data, output.properties, starts);
             const recordings = [];
             let skippedVoiceovers = 0;
             if (data.events.some(({ type }) => type === 'voiceover')) {
@@ -209,7 +219,7 @@ function createTimelineBuilder({ activeMediaPool, selectedSource, selectedMusic,
                 }
                 if (issues.length) {
                     const approval = fingerprint([request.projectId, versionId, poolId, clipId, choice?.id, base, request.mode,
-                        data.languages, data.output, data.events.filter(({ mode }) => mode === 'cut'), issues]);
+                        data.languages, data.output, data.clips, data.events.filter(({ mode }) => mode === 'cut'), issues]);
                     if (request.voiceoverApproval !== approval) return { voiceoverReview: { issues, approval } };
                     skippedVoiceovers = issues.length;
                 }

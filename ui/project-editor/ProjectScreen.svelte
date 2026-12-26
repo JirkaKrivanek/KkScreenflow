@@ -28,6 +28,9 @@
     import VoicePicker from '../settings/VoicePicker.svelte';
     import HistoryIcon from './HistoryIcon.svelte';
     import SourceClipDialog from './SourceClipDialog.svelte';
+    import ClipList from './ClipList.svelte';
+    import { createClipPreviews } from './clip-previews.mjs';
+    import { sequenceSources, sequenceTiming, sequencePlayback, sequenceRetimePicture, storeSequenceItem } from './sequence-time.mjs';
     import SourcePreview from './SourcePreview.svelte';
     import MarkerInspector from './MarkerInspector.svelte';
     import SourceTimeline from './SourceTimeline.svelte';
@@ -68,8 +71,11 @@
     const { outputModes, outputNames } = timelineOutput;
     let history = $state.raw({ canUndo: false, canRedo: false });
     let back;
-    let clipButton;
+    let clipButton = $state();
     let clip = $state.raw(null);
+    let clips = $state.raw([]);
+    let clipSequence = $state(false);
+    let showClips = $state(false);
     let timelineName = $state('');
     let showTimelineDialog = $state(false);
     let timelineMode = $state(outputModes[0]);
@@ -95,14 +101,12 @@
     let instructionEditor = $state.raw(null);
     let publishInstruction = $state.raw(null);
     let pending = $state('');
-    let showWarning = $state(false);
     let showPicker = $state(false);
     let frameColorField = $state.raw(null);
     let projectMediaPicker = $state.raw(null);
-    let dialogOpen = $derived(showWarning || showPicker || projectMediaPicker || showTimelineDialog || showVoicePicker
+    let dialogOpen = $derived(showPicker || projectMediaPicker || showTimelineDialog || showVoicePicker
         || showLanguagePicker || instructionEditor || publishInstruction || showTranslations || generation || showShortcutHelp
         || pending === 'creating' || sceneScan || frameColorField);
-    let allowExistingEvents = false;
     let preview;
     let timeline = $state();
     let media = $state.raw(null);
@@ -116,24 +120,35 @@
     let previewLoading = $state(false);
     let indexPending = $state(false);
     let previewUnavailable = $state(false);
-    let clock = $derived(indexPending ? null : sourceClock(media, index, mediaDuration));
+    let clipMedia = $state.raw(new Map());
+    let clipMediaPending = $state(false);
+    const previews = createClipPreviews((loaded, loading) => {
+        clipMedia = loaded;
+        clipMediaPending = loading;
+    }, failPreview);
+    const sequenceSource = $derived(clipSequence ? sequenceSources(clips, clipMedia) : null);
+    const timing = $derived(sequenceTiming(sequenceSource, storedEvents, storedMarkers));
+    let clock = $derived(clipSequence ? sequenceSource : indexPending ? null : sourceClock(media, index, mediaDuration));
     let display = $state.raw(null);
-    let raster = $derived(rasterSize(clip?.resolution, display));
-    let events = $state.raw([]);
+    const activeClip = $derived(sequenceSource?.byFrame(previewAnchor.frame));
+    let raster = $derived(activeClip?.raster ?? rasterSize((activeClip ?? clip)?.resolution, display));
+    let storedEvents = $state.raw([]);
+    const events = $derived(clipSequence ? timing?.events ?? [] : storedEvents);
     const cuts = $derived(events.filter(isCut));
     const keptFrame = (target) => !cutPlacement.cutAt(cuts, target);
-    const grid = $derived(outputGrid(clock, events, media?.fps));
-    const playbackClock = $derived(outputClock(clock, events, media?.fps, grid));
+    const grid = $derived(clipSequence ? timing?.picture : outputGrid(clock, events, media?.fps));
+    const playbackClock = $derived(clipSequence ? grid && sequencePlayback(clock, grid) : outputClock(clock, events, media?.fps, grid));
     const expandedCut = $derived(eventSelection.length === 1 ? cuts.find(({ id }) => id === eventSelection[0]) : null);
     const timelineClock = $derived(expandCut(playbackClock, clock, expandedCut));
     function makeRetimeClock(items, expandedId = expandedCut?.id) {
-        const picture = outputGrid(clock, items.filter(isRetime), media?.fps);
+        const picture = clipSequence ? sequenceRetimePicture(clock, items.filter(isRetime)) : outputGrid(clock, items.filter(isRetime), media?.fps);
         if (!picture || picture.error) return null;
-        const playback = outputClock(clock, items, media?.fps, picture, true);
+        const playback = clipSequence ? sequencePlayback(clock, picture) : outputClock(clock, items, media?.fps, picture, true);
         return { ...expandCut(playback, clock, items.find(({ id }) => id === expandedId)), fullPicture: picture };
     }
 
     function canMoveRetimedGroup(items, proposed) {
+        if (clipSequence) return items.every((event) => storeSequenceItem(event, proposed.fullPicture, clock.fps));
         const nextCuts = items.filter(isCut);
         return nextCuts.length || !items.some((event) => isZoom(event)
             && proposed.fullPicture.toOutput(event.frame, event.retimeOffset) + event.durationFrames > proposed.fullPicture.duration);
@@ -143,7 +158,8 @@
     const newZoom = $derived(keptFrame(frame) ? zoomInsertionAt(playbackClock, zoomAxis, frame, retimeOffset) : null);
     const visibleMarkers = $derived(markers);
     const previewAnchor = $derived(movePreview ?? keyboardPreview ?? { frame, retimeOffset });
-    let markers = $state.raw([]);
+    let storedMarkers = $state.raw([]);
+    const markers = $derived(clipSequence ? timing?.markers ?? [] : storedMarkers);
     let voices = $state.raw([]);
     let projectInstructions = $state.raw([]);
     let glossary = $state('');
@@ -167,8 +183,12 @@
     const narrationErrors = $derived({ ...aiText.errors, ...text.errors });
     let languages = $state.raw(projectLanguages.readProjectLanguages());
     const voiceoverDurations = $derived(longestVoiceovers(recordings, languages));
-    const buildBlocked = $derived(Boolean(!cuts.length && playbackClock && narrationEventsInOrder.some((event) =>
-        playbackClock.eventPosition(event) + (voiceoverDurations.get(event.id) ?? 0) > playbackClock.duration + 1e-8)));
+    const overflowVoiceovers = $derived(new Set(playbackClock
+        ? narrationEventsInOrder.filter((event) => {
+            const duration = voiceoverDurations.get(event.id) ?? 0;
+            return playbackClock.eventPosition(event) + Math.ceil(duration * playbackClock.fps) / playbackClock.fps > playbackClock.duration + 1e-8;
+        }).map(({ id }) => id) : []));
+    const buildBlocked = $derived(overflowVoiceovers.size > 0);
     const languageNames = $derived(new Intl.DisplayNames(language, { type: 'language' }));
     const selectedLanguages = $derived(languages.map((id) => ({ id, name: languageNames.of(id) })));
     const availableLanguages = $derived(projectLanguages.projectLanguageCodes.filter((id) => !languages.includes(id))
@@ -196,7 +216,8 @@
         return issues;
     });
     const timelineWarnings = $derived(new Map([...warnings].map(([id, warning]) =>
-        [id, [warning, recordingWarnings.get(id)].filter(Boolean).join(' · ')])));
+        [id, [warning, recordingWarnings.get(id), overflowVoiceovers.has(id) && text.errors['timeline-voiceover-overflow']]
+            .filter(Boolean).join(' · ')])));
     const remoteVoiceModels = $derived(voiceModels.filter((model) => !model.voices
         && voices.some((voice) => voice.modelId === model.id)).map((model) => model.id).join(','));
     let retimeDraft = $state.raw(null);
@@ -204,6 +225,7 @@
     let marqueeSelection = $state.raw(null);
     const selectedIds = $derived(new Set(marqueeSelection ?? eventSelection));
     const selected = $derived(selectedIds.size === 1 ? events.find((event) => selectedIds.has(event.id)) : undefined);
+    const selectedRaster = $derived(selected && sequenceSource?.byFrame(selected.frame)?.raster || raster);
     let selectedMarkerId = $state(null);
     const selectedMarker = $derived(marqueeSelection ? undefined : markers.find(({ id }) => id === selectedMarkerId));
     const inspection = $derived(selectedMarker ?? selected);
@@ -227,12 +249,13 @@
         active = true;
         timelineName = project.name.slice(0, 200);
         back.focus();
-        void readEditor(false);
+        void readEditor();
         void readAiOptions();
         void readRecordings();
         syncShortcutContext();
         return () => {
             active = false;
+            previews.close();
             dismissTimelineReview();
             sceneScan?.controller.abort();
             clearTimeout(keyboardTimer);
@@ -258,7 +281,7 @@
     });
 
     $effect(() => {
-        const error = timelineClock?.retimeError ?? (timelineClock?.picture && events.some((event) => isSpeedChange(event) && event.speed > 100)
+        const error = timing?.error ?? timelineClock?.retimeError ?? (timelineClock?.picture && events.some((event) => isSpeedChange(event) && event.speed > 100)
             ? validateZoomSequence(visibleEvents, playbackClock.picture) : undefined);
         if (error) reportError(error, undefined, { type: 'warning' });
     });
@@ -317,6 +340,14 @@
     }
 
     function saveNarrationTexts(changes) {
+        if (clipSequence) {
+            if (changes.some(({ expected }) => !sameEvent(expected, events.find(({ id }) => id === expected.id)))) {
+                reportError('event-edit-conflict');
+                return false;
+            }
+            changes = changes.map((change) => ({ ...change,
+                expected: storedEvents.find(({ id }) => id === change.expected.id) }));
+        }
         return commitEdit({ kind: 'narration-texts', primary: languages[0], changes });
     }
 
@@ -345,6 +376,13 @@
     });
 
     $effect(() => {
+        const sources = clipSequence ? clips : [];
+        if (sources.length) previewUnavailable = false;
+        previews.load(sources, resolve);
+    });
+
+    $effect(() => {
+        if (clipSequence) return;
         const poolId = clip?.poolId;
         const clipId = clip?.id;
         const backend = resolve;
@@ -412,15 +450,22 @@
     }
 
     function restoreTimelinePlayhead(saved) {
-        if (saved && sameSource(saved, clip)) placePlayhead(saved.frame, false, saved.retimeOffset);
+        const source = sequenceSource?.clips.find((entry) => entry.clipKey === (saved?.clipKey ?? projectEvents.originalClip)
+            && sameSource(entry, saved));
+        if (source) placePlayhead(source.source + Math.min(saved.frame, source.count - 1), false, saved.retimeOffset);
+        else if (!clipSequence && saved && sameSource(saved, clip)) placePlayhead(saved.frame, false, saved.retimeOffset);
     }
 
     function saveTimelineView({ scale, left, top, frame, retimeOffset }) {
         if (!clip) return;
+        const source = sequenceSource?.byFrame(frame);
+        const saved = source ? { id: source.id, poolId: source.poolId, clipKey: source.clipKey, frame: frame - source.source, retimeOffset }
+            : { id: clip.id, poolId: clip.poolId, frame, retimeOffset };
         const previous = timelineView;
         if (previous?.scale === scale && previous.left === left && previous.top === top
-            && sameSource(previous.source, clip) && previous.source?.frame === frame && previous.source?.retimeOffset === retimeOffset) return;
-        timelineView = { scale, left, top, source: { id: clip.id, poolId: clip.poolId, frame, retimeOffset } };
+            && sameSource(previous.source, saved) && previous.source?.clipKey === saved.clipKey
+            && previous.source?.frame === saved.frame && previous.source?.retimeOffset === retimeOffset) return;
+        timelineView = { scale, left, top, source: saved };
         projects?.saveTimelineView?.(project.id, timelineView);
     }
 
@@ -443,7 +488,7 @@
         timelineReviewNotice = undefined;
     }
 
-    async function readEditor(choosing) {
+    async function readEditor() {
         if (pending) return;
         pending = 'reading';
         try {
@@ -452,28 +497,12 @@
                 reportError(result.error);
                 return;
             }
-            if (!choosing) timelineView = result.value.timelineView ?? null;
+            timelineView = result.value.timelineView ?? null;
             syncEditor(result.value);
-            if (choosing) {
-                allowExistingEvents = false;
-                if (result.value.hasEvents) showWarning = true;
-                else showPicker = true;
-            }
         } catch (failure) {
             reportError(requestError(failure, 'project-operation-failed'));
         } finally {
             pending = '';
-        }
-    }
-
-    async function confirmSourceChange({ action }) {
-        showWarning = false;
-        if (action === 'yes') {
-            allowExistingEvents = true;
-            showPicker = true;
-        } else {
-            await tick();
-            clipButton.focus();
         }
     }
 
@@ -482,8 +511,14 @@
             dismissTimelineReview();
             clip = value.source;
         }
-        events = value.events;
-        markers = value.markers ?? [];
+        const nextClips = value.clips ?? (value.source ? [{ ...value.source, clipKey: projectEvents.originalClip }] : []);
+        if (JSON.stringify(clips) !== JSON.stringify(nextClips)) {
+            dismissTimelineReview();
+            clips = nextClips;
+        }
+        clipSequence = value.clipSequence === true;
+        storedEvents = value.events;
+        storedMarkers = value.markers ?? [];
         voices = value.preferredVoices ?? [];
         projectInstructions = value.voiceInstructions ?? [];
         glossary = value.glossary ?? '';
@@ -506,6 +541,9 @@
     async function applyEdit(action, edit, dragPlayhead) {
         const selectionAtStart = eventSelection;
         const markerAtStart = selectedMarker;
+        const previousEvents = events;
+        const previousClip = sequenceSource?.byFrame(frame);
+        const previousFrame = frame - (previousClip?.source ?? 0);
         try {
             const result = projects?.edit ? await projects.edit(project.id, action, edit) : { error: 'plugin-restart-required' };
             if (result.error) {
@@ -514,6 +552,15 @@
             }
             syncEditor(result.value);
             const applied = result.value.applied;
+            if (applied?.kind === 'clips') {
+                const nextClip = sequenceSource?.clips.find(({ clipKey }) => clipKey === previousClip?.clipKey);
+                frame = nextClip ? nextClip.source + Math.min(nextClip.count - 1, previousFrame)
+                    : Math.min(frame, Math.max(0, (sequenceSource?.count ?? 1) - 1));
+                if (!nextClip) retimeOffset = 0;
+                const remaining = new Set(storedEvents.map(({ id }) => id));
+                eventSelection = eventSelection.filter((id) => remaining.has(id));
+                if (!storedMarkers.some(({ id }) => id === selectedMarkerId)) selectedMarkerId = null;
+            }
             if (applied?.kind === 'markers' || applied?.markers) {
                 if (markerAtStart?.id === selectedMarkerId) {
                     if (!selectedMarker) selectedMarkerId = null;
@@ -523,12 +570,14 @@
             const narrationChanged = applied?.kind === 'events' && applied.changes.some(({ expected, event }) =>
                 (event?.type === 'voiceover' || expected?.type === 'voiceover')
                 && (!expected || !event || !sameEvent(expected, { ...event, frame: expected.frame, retimeOffset: expected.retimeOffset })));
-            if (narrationChanged || ['languages', 'instructions', 'glossary'].includes(applied?.kind)) {
+            if (narrationChanged || ['clips', 'languages', 'instructions', 'glossary'].includes(applied?.kind)) {
                 await readRecordings();
             }
             if (applied?.kind === 'events') {
-                const { expected: previous, event: next } = (dragPlayhead?.group
+                const change = (dragPlayhead?.group
                     ? applied.changes.find(({ id }) => id === dragPlayhead.anchorId) : null) ?? applied.changes[0];
+                const previous = previousEvents.find(({ id }) => id === change.id);
+                const next = events.find(({ id }) => id === change.id);
                 const moved = previous && (previous.frame !== next?.frame || previous.retimeOffset !== next?.retimeOffset);
                 if (next && dragPlayhead?.group) {
                     finishEventDrag(events.find(({ id }) => id === dragPlayhead.anchorId) ?? next, dragPlayhead, false);
@@ -551,19 +600,34 @@
 
     async function sourcePicked(source) {
         showPicker = false;
-        if (!source || sameSource(source, clip)) {
-            await tick();
-            clipButton.focus();
-            return;
+        if (source) {
+            if (clip && source.poolId !== clip.poolId) reportError('source-changed');
+            else await changeClips([...clips, { ...source, clipKey: crypto.randomUUID() }]);
         }
-        pending = 'editing';
-        try {
-            await applyEdit('commit', { kind: 'source', expected: clip, source, allowExistingEvents });
-        } finally {
-            pending = '';
-            await tick();
-            clipButton.focus();
-        }
+        await tick();
+        clipButton.focus();
+    }
+
+    async function changeClips(next) {
+        await finishKeyboardStep();
+        await fieldWrites;
+        await pendingWrite;
+        preview?.pause();
+        return commitEdit({ kind: 'clips', expected: clips, clips: next });
+    }
+
+    function moveClip(key, target) {
+        const source = clips.find(({ clipKey }) => clipKey === key);
+        const index = clips.findIndex(({ clipKey }) => clipKey === target);
+        if (!source || index < 0 || key === target) return;
+        const next = clips.filter(({ clipKey }) => clipKey !== key);
+        next.splice(index, 0, source);
+        void changeClips(next);
+    }
+
+    function closeClips(focus) {
+        showClips = false;
+        if (focus) clipButton.focus();
     }
 
     async function changeOutputBin(bin) {
@@ -769,13 +833,17 @@
         await finishKeyboardStep();
         await fieldWrites;
         await pendingWrite;
-        if (!active || pending || dialogOpen || !media || !clock || !timelineClock || clock.count < 2) return;
+        const source = activeClip;
+        const scannedMedia = source?.media ?? media;
+        if (!active || pending || dialogOpen || !scannedMedia || !clock || !timelineClock || clock.count < 2) return;
         preview?.pause();
-        const { url } = media;
-        const timing = clock;
+        const { url } = scannedMedia;
+        const timing = source?.clock ?? clock;
+        const firstFrame = source ? 0 : timelineClock.anchorAt(0).frame;
+        const lastFrame = source ? timing.count - 1 : timelineClock.anchorAt(timelineClock.duration).frame;
         const origin = timing.mediaTime(0);
-        const first = timing.mediaTime(timelineClock.anchorAt(0).frame);
-        const last = timing.seekTime(timelineClock.anchorAt(timelineClock.duration).frame);
+        const first = timing.mediaTime(firstFrame);
+        const last = timing.seekTime(lastFrame);
         const controller = new AbortController();
         const { signal } = controller;
         sceneScan = { controller, stage: 'scan', value: 0 };
@@ -783,8 +851,9 @@
             const times = await detectScenes(url, { start: first, end: last }, signal, (stage, value) => {
                 sceneScan = { controller, stage, value };
             });
-            if (!active || signal.aborted || media?.url !== url) return;
-            const frames = times.filter(Number.isFinite).map((time) => timing.nearestFrame(time - origin)).filter((frame) => frame > 0);
+            if (!active || signal.aborted || (activeClip?.media ?? media)?.url !== url) return;
+            const frames = times.filter(Number.isFinite).map((time) => timing.nearestFrame(time - origin))
+                .filter((frame) => frame > 0).map((frame) => frame + (source?.source ?? 0));
             const existing = new Set(markers.map(({ frame }) => frame));
             const found = [...new Set(frames)].filter((frame) => !existing.has(frame) && keptFrame(frame)).map((frame) => makeMarker(crypto.randomUUID(), frame));
             const added = found.length;
@@ -1023,14 +1092,14 @@
         await commitEvent(event, next, dragPlayhead);
     }
 
-    async function moveEvents(changes, anchorId, playhead, originalEvents, originalClock, originalDurations) {
+    async function moveEvents(changes, anchorId, playhead, originalEvents, originalClock, originalDurations, destination) {
         await fieldWrites;
         await pendingWrite;
         if (events !== originalEvents || timelineClock !== originalClock || voiceoverDurations !== originalDurations) {
             reportError('event-edit-conflict');
             return;
         }
-        return commitChanges(changes, { ...playhead, group: true, anchorId });
+        return commitChanges(changes, { ...playhead, group: true, anchorId }, destination.picture);
     }
 
     async function moveMarker(marker, target) {
@@ -1067,6 +1136,14 @@
 
     function commitEdit(edit, dragPlayhead) {
         if (pending) return false;
+        if (clipSequence && edit.kind === 'markers') {
+            const next = edit.markers.map((marker) => storeSequenceItem(marker, grid, clock.fps));
+            if (next.some((marker) => !marker)) {
+                reportError('timeline-event-outside-source');
+                return false;
+            }
+            edit = { ...edit, expected: storedMarkers, markers: next };
+        }
         pending = 'editing';
         pendingWrite = applyEdit('commit', edit, dragPlayhead).finally(() => {
             pending = '';
@@ -1075,7 +1152,25 @@
         return pendingWrite;
     }
 
-    function commitChanges(changes, dragPlayhead) {
+    function commitChanges(changes, dragPlayhead, destination = grid) {
+        if (clipSequence) {
+            const next = [];
+            for (const change of changes) {
+                const displayed = events.find(({ id }) => id === change.id) ?? null;
+                if (!sameEvent(displayed, change.expected)) {
+                    reportError('event-edit-conflict');
+                    return false;
+                }
+                const previous = storedEvents.find(({ id }) => id === change.id) ?? null;
+                const event = change.event && storeSequenceItem(change.event, destination, clock.fps, previous, change.expected);
+                if (change.event && !event) {
+                    reportError('timeline-event-outside-source');
+                    return false;
+                }
+                next.push({ id: change.id, expected: previous, event });
+            }
+            changes = next;
+        }
         if (changes.length) return commitEdit({ kind: 'events', changes }, dragPlayhead);
     }
 
@@ -1104,7 +1199,8 @@
                     editOutputZoom(playbackClock, events, event, playbackClock.position(values.frame)));
             }
             if (isCut(next) && !isCut(event)) {
-                const limit = retimeSourceLimits(next, events, clock.count);
+                const clip = grid?.byFrame?.(next.frame);
+                const limit = retimeSourceLimits(next, events, clip?.sourceEnd ?? clock.count, clip?.source);
                 if (next.frame < limit.first || limit.maxDuration < 1) {
                     reportError('timeline-cut-overlap');
                     return false;
@@ -1155,7 +1251,8 @@
     function createRetimeVariant({ mode }) {
         if (!retimeDraft || !clock || mode !== 'cut' || !keptFrame(retimeDraft.frame)) return false;
         const event = { ...retimeDraft, mode };
-        const { first, maxDuration } = retimeSourceLimits(event, events, clock.count);
+        const clip = grid?.byFrame?.(event.frame);
+        const { first, maxDuration } = retimeSourceLimits(event, events, clip?.sourceEnd ?? clock.count, clip?.source);
         if (event.frame < first || maxDuration < 1) {
             reportError(maxDuration < 1 ? 'timeline-cut-empty' : 'timeline-cut-overlap');
             return false;
@@ -1165,14 +1262,15 @@
     }
 
     function addEvent(type) {
-        if (!clock || !raster || pending || !keptFrame(frame) || (type === zoomType && !newZoom)) return;
+        if (!timelineClock || !raster || pending || !keptFrame(frame) || (type === zoomType && !newZoom)) return;
         preview?.pause();
         const id = crypto.randomUUID();
         const anchor = timelineClock.nearestAnchor(timelineClock.position(frame, retimeOffset));
         const base = { id, type, frame, ...(canOffsetEvent({ type }) && anchor.retimeOffset ? { retimeOffset: anchor.retimeOffset } : {}) };
         if (type === retimeType) {
             const event = { ...base, mode: 'slowdown', durationFrames: 1, durationMs: freezeLimits.initial, speed: clipSpeed.initial };
-            const { first, maxDuration } = retimeSourceLimits(event, events, clock.count);
+            const clip = grid?.byFrame?.(event.frame);
+            const { first, maxDuration } = retimeSourceLimits(event, events, clip?.sourceEnd ?? clock.count, clip?.source);
             if (frame < first || maxDuration < 1 || frame >= clock.count) {
                 deselect();
                 retimeDraft = event;
@@ -1336,7 +1434,7 @@
     async function createTimeline(source, name, request) {
         await fieldWrites;
         await pendingWrite;
-        if (!active || pending || dialogOpen || !sameSource(source, clip) || !name) return;
+        if (!active || pending || dialogOpen || !sameSource(source, clip) || !name || buildBlocked) return;
         dismissTimelineReview();
         timelineProgress = { stage: 'preparing' };
         pending = 'creating';
@@ -1400,8 +1498,16 @@
             </button>
         </div>
         <div class="clip-controls">
-            <button bind:this={clipButton} class="button secondary clip-button" disabled={Boolean(pending)} type="button" onclick={() => readEditor(true)}
-                title={clip?.name ?? text.chooseClip}>{text.clip}</button>
+            <div class="clip-list-anchor">
+                <button bind:this={clipButton} class="button secondary clip-button" disabled={Boolean(pending)} type="button"
+                    aria-expanded={showClips} onclick={() => { preview?.pause(); showClips = !showClips; }}
+                    title={text.clipList.title}>{text.clip}</button>
+                {#if showClips}
+                    <ClipList {clips} text={text.clipList} anchor={clipButton} disabled={Boolean(pending)} onClose={closeClips}
+                        onAdd={() => { showClips = false; showPicker = true; }} onMove={moveClip}
+                        onRemove={(key) => changeClips(clips.filter(({ clipKey }) => clipKey !== key))} />
+                {/if}
+            </div>
             <div class="history">
                 <button class="button secondary" type="button" disabled={!history.canUndo || Boolean(pending)}
                     aria-label={text.undo} title={shortcutTitle(text.undo, 'undo', platform, shortcuts)}
@@ -1441,12 +1547,13 @@
             onAdd={addEvent} onSelect={selectEvent} onDeselect={deselect} />
     {/snippet}
     {#snippet previewPane()}
-        <SourcePreview bind:this={preview} projectName={project.name} {clip} {media} {clock} timelineClock={playbackClock} scrubClock={timelineClock}
-            frame={previewAnchor.frame} retimeOffset={previewAnchor.retimeOffset} {text} {indexPending}
+        <SourcePreview bind:this={preview} projectName={project.name} clip={activeClip ?? clip} media={clipSequence ? activeClip?.media : media}
+            sources={sequenceSource?.clips} {clock} timelineClock={playbackClock} scrubClock={timelineClock}
+            frame={previewAnchor.frame} retimeOffset={previewAnchor.retimeOffset} {text} indexPending={clipSequence ? clipMediaPending : indexPending}
             {display} {raster} {platform} {shortcuts} selected={!movePreview && !keyboardPreview ? selected : null}
             {events} {visibleEvents} {clickStyle} {clickAppearance} {showEffectsPreview} {onTogglePreview} {scaleControl} editing={Boolean(pending)}
             {recordings} primaryLanguage={languages[0]} audioSettings={aiOptions?.audio} loadAudio={loadNarrationAudio}
-            loading={previewLoading} unavailable={previewUnavailable}
+            loading={clipSequence ? clipMediaPending : previewLoading} unavailable={previewUnavailable}
             onDuration={(duration) => mediaDuration = duration} onSeek={seek}
             onGeometry={(size) => display = size} onPoint={(point) => editFields(selected.id, { point })}
             onPlaybackFrame={playbackFrame} />
@@ -1479,7 +1586,7 @@
                             aria-labelledby={`${clickInspectorId}-tab-${tab.id}`} hidden={clickInspectorTab !== tab.id} tabindex="0">
                             {#if clickInspectorTab === tab.id}
                                 {#if tab.id === 'click'}
-                                    <ClickInspector event={inspecting} {clock} {raster} {text} disabled={Boolean(pending)}
+                                    <ClickInspector event={inspecting} {clock} raster={selectedRaster} {text} disabled={Boolean(pending)}
                                         onEdit={(values) => editFields(inspecting.id, values)} />
                                 {:else}
                                     <ClickAppearanceFields {text} style={inspecting.style} disabled={Boolean(pending)}
@@ -1502,11 +1609,12 @@
         {:else if selected}
             {@const inspecting = selected}
             <EventInspectorPanel event={inspecting} {neighbors} {text} {platform} {shortcuts} {canReveal} busy={Boolean(pending)}
-                duration={eventDurationLabel(inspecting, isZoom(inspecting) ? timelineClock : clock, media?.fps, voiceoverDurations.get(inspecting.id))}
+                duration={eventDurationLabel(inspecting, isZoom(inspecting) ? timelineClock : clock,
+                    playbackClock?.fps ?? media?.fps, voiceoverDurations.get(inspecting.id))}
                 onNavigate={navigateEvent} onReveal={revealEvent} onRemove={removeEvents}>
                 {#key inspecting.id}
                     {#if isZoom(inspecting)}
-                        <ZoomInspector event={inspecting} {events} clock={playbackClock?.retimed ? playbackClock : clock} {raster} {text}
+                        <ZoomInspector event={inspecting} {events} clock={playbackClock?.retimed ? playbackClock : clock} raster={selectedRaster} {text}
                             onEdit={(values) => editFields(inspecting.id, values)}
                             onScalePreview={(scale) => previewScale(inspecting.id, scale)} />
                     {:else if isRetime(inspecting)}
@@ -1553,12 +1661,13 @@
     {/snippet}
 
     {#snippet timelinePane()}
-        {#key media?.url}
+        {#key clipSequence ? 'sequence' : media?.url}
             <SourceTimeline bind:this={timeline} {clip} {media} {display} clock={timelineClock} {frame} {retimeOffset} {text} {platform} {shortcuts}
+                sources={sequenceSource?.clips}
                 initialView={timelineView} onRestorePlayhead={restoreTimelinePlayhead} onSaveView={saveTimelineView}
                 events={visibleEvents} allEvents={events} {makeRetimeClock} {canMoveRetimedGroup} markers={visibleMarkers} canAddMarker={keptFrame(frame)} {snapping} {selectedIds} {selectedMarker} warnings={timelineWarnings} {voiceoverDurations} busy={Boolean(pending)}
                 onToggleMarker={() => changeMarkers()} onClearMarkers={() => changeMarkers(true)}
-                canScanScenes={Boolean(media && clock?.count > 1)} onScanScenes={scanSourceScenes}
+                canScanScenes={Boolean((activeClip?.media ?? media) && (activeClip?.count ?? clock?.count) > 1)} onScanScenes={scanSourceScenes}
                 {editorLayout} onTrackHeights={(changes) => onLayoutChange({ ...editorLayout, ...changes })}
                 onToggleSnap={() => onToggleSnapping(!snapping)} onDragStart={startEventDrag}
                 onMovePreview={(target, offset = 0) => movePreview = target === null ? null : { frame: target, retimeOffset: offset }}
@@ -1589,10 +1698,7 @@
         detail={timelineProgress.name} {language} />
 {/if}
 
-{#if showWarning}
-    <StandardDialog kind="question" title={text.changeClip} message={text.changeClipWarning}
-        labels={dialogs} closeOnDim onResult={confirmSourceChange} />
-{:else if showPicker}
+{#if showPicker}
     <SourceClipDialog editorId={project.id} {resolve} {text} closeLabel={dialogs.close}
         {requestError} onResult={sourcePicked} />
 {:else if projectMediaPicker}
@@ -1704,6 +1810,8 @@
         min-width: 0;
         gap: 10px;
     }
+
+    .clip-list-anchor { position: relative; }
 
     .editor-header {
         display: grid;

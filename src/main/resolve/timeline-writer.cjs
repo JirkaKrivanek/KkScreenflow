@@ -90,11 +90,21 @@ async function addSegment(pool, timeline, clip, segment, start, track, mediaType
     return item;
 }
 
+function sourceMedia(clip, properties) {
+    const resolution = String(properties.Resolution ?? '').match(/(\d+)\s*[x×]\s*(\d+)/iu);
+    const raster = resolution && { width: Number(resolution[1]), height: Number(resolution[2]) };
+    const channels = Number(properties['Audio Ch'] ?? properties['Audio Channels']);
+    const audio = Number.isFinite(channels) ? channels > 0
+        : Boolean(properties['Audio Codec'] && properties['Audio Codec'] !== 'None');
+    return { clip, raster, audio };
+}
+
 async function writeTimeline({ project, pool, clip, properties }, timeline, plan, assets, checkCurrent, labels,
     { music, musicSettings, sourceAudio, visuals: { background, intro, outro }, timing, silence }) {
     await confirmResolve('Project.SetCurrentTimeline', () => project.SetCurrentTimeline(timeline));
-    const resolution = String(properties.Resolution ?? '').match(/(\d+)\s*[x×]\s*(\d+)/iu);
-    const raster = resolution && { width: Number(resolution[1]), height: Number(resolution[2]) };
+    const first = sourceMedia(clip, properties);
+    const { raster } = first;
+    const media = new Map(plan.picture.clips?.map(({ clipKey, clip, properties }) => [clipKey, sourceMedia(clip, properties)]));
     if (plan.video) check(raster?.width > 0 && raster.height > 0, 'timeline-resolution-mismatch');
     const viewport = plan.video ? outputRaster(plan.output, raster) : undefined;
     const rate = String(plan.rate);
@@ -119,9 +129,7 @@ async function writeTimeline({ project, pool, clip, properties }, timeline, plan
     }
     const timelineStart = Number(await timeline.GetStartFrame());
     check(Number.isSafeInteger(timelineStart), 'timeline-position-failed');
-    const audioChannels = Number(properties['Audio Ch'] ?? properties['Audio Channels']);
-    const sourceHasAudio = Number.isFinite(audioChannels) ? audioChannels > 0
-        : Boolean(properties['Audio Codec'] && properties['Audio Codec'] !== 'None');
+    const sourceHasAudio = media.size ? [...media.values()].some(({ audio }) => audio) : first.audio;
     const mixSourceAudio = sourceAudio.normalVolume !== 0
         || (sourceAudio.ducking && plan.tracks.some(({ lanes }) => lanes.some((entries) => entries.length)));
     let nextAudio = 1;
@@ -145,13 +153,14 @@ async function writeTimeline({ project, pool, clip, properties }, timeline, plan
     }
     for (const segment of plan.picture.segments) {
         if (segment.start >= plan.duration || (!plan.video && !sourceHasAudio)) break;
+        const source = media.get(segment.clipKey) ?? first;
         await checkCurrent(timeline);
         if (plan.video) {
-            const item = await addSegment(pool, timeline, clip, segment, start, videoTrack, 1);
-            await applyEffects(item, plan, segment, raster, viewport);
+            const item = await addSegment(pool, timeline, source.clip, segment, start, videoTrack, 1);
+            await applyEffects(item, plan, segment, source.raster, viewport, media);
         }
-        if (sourceHasAudio && segment.speed) {
-            const item = await addSegment(pool, timeline, clip, segment, start, 1, 2);
+        if (source.audio && segment.speed) {
+            const item = await addSegment(pool, timeline, source.clip, segment, start, 1, 2);
             if (mixSourceAudio) {
                 await finishSourceAudioClip({ project, pool, timeline, item, plan, segment, settings: sourceAudio });
                 await checkCurrent(timeline);

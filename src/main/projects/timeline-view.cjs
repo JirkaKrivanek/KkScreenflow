@@ -1,3 +1,5 @@
+const { isClipKey } = require('../../project-event.cjs');
+
 function normalizeTimelineView(value) {
     if (!value || typeof value !== 'object') return null;
     const clamp = (number, min, max) => Number.isFinite(number) ? Math.min(max, Math.max(min, number)) : min;
@@ -10,6 +12,7 @@ function normalizeTimelineView(value) {
         top: clamp(value.top, 0, 100_000_000),
         source: validId(source?.id) && validId(source?.poolId) ? {
             id: source.id, poolId: source.poolId, frame: index(source.frame), retimeOffset: index(source.retimeOffset),
+            ...(isClipKey(source.clipKey) ? { clipKey: source.clipKey } : {}),
         } : null,
     };
 }

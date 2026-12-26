@@ -1,4 +1,5 @@
 const { isEventId } = require('./click-event.cjs');
+const { originalClip, isClipKey } = require('./project-event.cjs');
 
 const markerNoteLimit = 200;
 const validFrame = (frame) => Number.isSafeInteger(frame) && frame >= 0;
@@ -14,14 +15,16 @@ function readMarkers(value) {
     const frames = new Set();
     for (const entry of value) {
         const marker = validFrame(entry) ? makeMarker(`frame-${entry}`, entry) : entry;
-        if (!marker || !validFrame(marker.frame)
+        const clipKey = marker?.clipKey ?? originalClip;
+        const position = `${clipKey}:${marker?.frame}`;
+        if (!marker || !isClipKey(clipKey) || !validFrame(marker.frame)
             || !(isEventId(marker.id) || (typeof marker.id === 'string' && /^frame-\d{1,16}$/u.test(marker.id)))
             || typeof marker.note !== 'string' || marker.note.length > markerNoteLimit || /[\r\n]/u.test(marker.note)
-            || typeof marker.highlighted !== 'boolean' || ids.has(marker.id) || frames.has(marker.frame)) return null;
+            || typeof marker.highlighted !== 'boolean' || ids.has(marker.id) || frames.has(position)) return null;
         const { id, frame, note, highlighted } = marker;
-        markers.push({ id, frame, note, highlighted });
+        markers.push({ id, frame, note, highlighted, ...(clipKey === originalClip ? {} : { clipKey }) });
         ids.add(id);
-        frames.add(frame);
+        frames.add(position);
     }
     return markers.sort((left, right) => left.frame - right.frame);
 }

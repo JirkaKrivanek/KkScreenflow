@@ -423,6 +423,8 @@ export default {
             finishing: 'Saving timelines in Resolve…',
         },
         clip: 'Clip',
+        clipList: { title: 'Timeline clips', add: 'Add clip', empty: 'The timeline has no clips yet.',
+            up: 'Move clip up', down: 'Move clip down', remove: 'Remove clip' },
         noClip: 'Choose a source clip',
         chooseClip: 'Choose source clip',
         selectClip: 'Select',

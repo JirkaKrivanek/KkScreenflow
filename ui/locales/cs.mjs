@@ -437,6 +437,8 @@ export default {
             finishing: 'Ukládám časové osy v Resolve…',
         },
         clip: 'Klip',
+        clipList: { title: 'Klipy na časové ose', add: 'Přidat klip', empty: 'Na časové ose zatím nejsou žádné klipy.',
+            up: 'Posunout klip nahoru', down: 'Posunout klip dolů', remove: 'Odebrat klip' },
         noClip: 'Vyber zdrojový klip',
         chooseClip: 'Vybrat zdrojový klip',
         selectClip: 'Vybrat',

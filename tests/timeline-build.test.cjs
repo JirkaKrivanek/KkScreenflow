@@ -261,6 +261,32 @@ test('three output modes share timing where needed, import WAVs once and use rea
     assert.equal(await mock.pool.GetCurrentFolder(), mock.root);
 });
 
+test('builds ordered clips and continues click effects and narration across their seam', async (t) => {
+    const { mock, build, commit, record } = await setup(t);
+    mock.addMedia('next', { ...video, FPS: '24', Frames: '48', Resolution: '1280x720', 'Audio Ch': '0' });
+    const first = { ...source, clipKey: 'original' };
+    const second = { ...source, id: 'next', name: 'Next', clipKey: randomUUID() };
+    await commit('clips', { expected: [first], clips: [first, second] });
+    const click = { id: randomUUID(), type: 'click', variant: 'single', frame: 115, point: { x: 500, y: 400 } };
+    await commit('events', { changes: [
+        { id: click.id, expected: null, event: click },
+        { id: event.id, expected: event, event: { ...event, frame: 110 } },
+    ] });
+    await build('multitrack');
+    const [timeline] = mock.timelines;
+    const clips = timeline.items.filter(({ mediaType }) => mediaType === 1);
+    assert.deepEqual(clips.map(({ mediaPoolItem, recordFrame, end }) => [mediaPoolItem.id, recordFrame, end]),
+        [[source.id, 108000, 108120], ['next', 108120, 108180]]);
+    assert.match(clips[1].fusion, /CarryClickEvent1/);
+    const narration = timeline.items.filter(({ mediaPoolItem }) => mediaPoolItem.seconds === 1);
+    assert.equal(narration.length, 2);
+    assert.ok(narration.every(({ recordFrame, end }) => recordFrame === 108110 && end === 108140));
+
+    await record('cs', 1, 3);
+    await assert.rejects(build('multitrack'), { code: 'timeline-voiceover-overflow' });
+    assert.equal(mock.timelines.length, 1);
+});
+
 test('recording audio and background music use independent ducking per output language', async (t) => {
     const { mock, build, commit, record } = await setup(t);
     await record('cs', 1, 1.5);

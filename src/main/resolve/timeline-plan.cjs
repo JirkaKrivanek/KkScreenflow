@@ -10,6 +10,8 @@ const { isZoom, usesOutputZooms, validateZoomSequence, outputZooms } = require('
 const { normalFrameRate, picturePlan, indexedPicturePlan } = require('../../retime.cjs');
 
 const { cutAt } = require('../../cut-placement.cjs');
+const { clipSequence } = require('../../clip-sequence.cjs');
+const { originalClip } = require('../../project-event.cjs');
 
 function audioLanes(recordings, language, picture, fps) {
     const lanes = [[]];
@@ -60,11 +62,39 @@ function sourcePicture(data, properties, starts) {
     return { picture, zooms, cuts, count, fps, reported };
 }
 
-function validateVoiceoverBounds(recordings, { picture, cuts, fps }) {
-    if (!cuts.length && recordings.some(({ frame, retimeOffset, duration }) =>
+function validateVoiceoverBounds(recordings, { picture, fps }) {
+    if (recordings.some(({ frame, retimeOffset, duration }) =>
         picture.toOutput(frame, retimeOffset) + Math.ceil(duration * fps) > picture.duration)) {
         throw new ResolveError('timeline-voiceover-overflow');
     }
+}
+
+async function sequencePicture(data, sources) {
+    const entries = [];
+    for (const [index, { clip, properties }] of sources.entries()) {
+        const { clipKey } = data.clips[index];
+        const events = data.events.filter((event) => (event.clipKey ?? originalClip) === clipKey);
+        const markers = data.markers.filter((marker) => (marker.clipKey ?? originalClip) === clipKey);
+        const starts = await readSourceStarts(properties);
+        const source = sourcePicture({ events, markers }, properties, starts);
+        const { picture, zooms } = source;
+        const error = validateZoomSequence(zooms, picture);
+        if (error) throw new ResolveError(error);
+        if (outputZooms(zooms, picture).some(({ end }) => end > picture.duration)) {
+            throw new ResolveError('timeline-event-outside-source');
+        }
+        entries.push({ ...source, clipKey, clip, properties, events, markers, count: starts?.length || source.count });
+    }
+    const [{ fps, reported }] = entries;
+    const picture = clipSequence(entries, fps);
+    const clips = picture.clips;
+    const zooms = clips.flatMap((clip) => outputZooms(clip.zooms, clip.picture).map(({ event, start, end }) => ({
+        ...picture.toTimeline(event, clip), durationFrames: Math.max(1, clip.mapOutput(end) - clip.mapOutput(start)),
+    })));
+    const events = clips.flatMap((clip) => clip.events.map((event) => picture.toTimeline(event, clip)));
+    const markers = clips.flatMap((clip) => clip.markers.map((marker) => picture.toTimeline(marker, clip)));
+    return { sequence: true, picture, zooms, fps, reported, count: picture.count, cuts: events.filter(isCut),
+        data: { ...data, events, markers } };
 }
 
 function planTimelines(data, recordings, properties, base, mode, starts, source = sourcePicture(data, properties, starts)) {
@@ -74,7 +104,7 @@ function planTimelines(data, recordings, properties, base, mode, starts, source 
     }))];
     const validation = validateZoomSequence(zooms, picture);
     if (validation) throw new ResolveError(validation);
-    if (!cuts.length && outputZooms(zooms, picture).some(({ end }) => end > picture.duration)) {
+    if ((source.sequence || !cuts.length) && outputZooms(zooms, picture).some(({ end }) => end > picture.duration)) {
         throw new ResolveError('timeline-event-outside-source');
     }
     validateVoiceoverBounds(recordings, source);
@@ -85,10 +115,10 @@ function planTimelines(data, recordings, properties, base, mode, starts, source 
     function output(name, video, tracks) {
         return { picture, fps, rate: reported, effects, frame: video ? frame : null,
             output: projectOutput, markers: data.markers,
-            count, duration: picture.duration, name, video, tracks, hasCuts: cuts.length > 0 };
+            count, duration: picture.duration, name, video, tracks, hasCuts: !source.sequence && cuts.length > 0 };
     }
     if (mode === 'multitrack') return [output(names[0], true, languageAudio)];
     return languageAudio.map((track, i) => output(names[i], mode === 'separate' || i === 0, [track]));
 }
 
-module.exports = { planTimelines, picturePlan, sourcePicture, readSourceStarts, validateVoiceoverBounds };
+module.exports = { planTimelines, picturePlan, sourcePicture, sequencePicture, readSourceStarts, validateVoiceoverBounds };

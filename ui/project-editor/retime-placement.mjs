@@ -44,7 +44,12 @@ export function createRetimePlacement(clock, events, event) {
         } : (frame) => start(frame) + Math.max(1, Math.round(event.durationMs * clock.fps / 1000)) / clock.fps;
         gaps.push({ first, last, start, end, previous, next });
     }
-    return gaps;
+    const clips = clock.picture?.clips;
+    return clips ? gaps.flatMap((gap) => clips.flatMap(({ source, sourceEnd }) => {
+        const first = Math.max(gap.first, source);
+        const last = Math.min(gap.last, sourceEnd - Math.max(1, length));
+        return first <= last ? [{ ...gap, first, last }] : [];
+    })) : gaps;
 }
 
 export function placeRetime(gaps, time, event, previousGap, hysteresis = 0, edge = 'start') {
@@ -70,7 +75,8 @@ export function trimRetime(clock, base, events, event, edge, time, snapToSeconds
         const length = Math.round(frames * 1000 / clock.fps);
         return { durationMs: Math.max(freezeLimits.min, Math.min(freezeLimits.max, length)) };
     }
-    const limits = retimeSourceLimits(event, events, clock.count);
+    const clip = clock.picture?.byFrame?.(event.frame);
+    const limits = retimeSourceLimits(event, events, clip?.sourceEnd ?? clock.count, clip?.source);
     const sourceEnd = retimeSourceEnd(event);
     if (edge === 'start') {
         const target = end - seconds(end - time);

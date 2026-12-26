@@ -2,6 +2,7 @@
 
 ## Spolupráce
 
+- Před zahájením implementace každého úkolu zkontroluj stav Gitu ve všech worktrees, místní větve a jejich vztah k cílové větvi i případné odložené změny ve stashi. Ověř, že žádný worktree nemá necommitnuté změny včetně nesledovaných souborů a že žádná vedlejší větev neobsahuje commity chybějící v cílové větvi. Pokud najdeš změny mimo cílovou větev nebo stav nemůžeš ověřit, popiš nález uživateli před implementací a dohodni s ním postup. Uveď také případný rozdíl cílové větve vůči jejímu upstreamu.
 - Po dokončení a ověření změn se před závěrečnou odpovědí interaktivně zeptej, zda máš pro změny z daného úkolu vytvořit commit, pokud už uživatel o commitu nerozhodl. Neukončuj tah, dokud uživatel výslovně neodpoví. Commit vytvoř pouze s jeho výslovným souhlasem.
 - Po dokončení každého úkolu v tomto projektu před závěrečnou odpovědí ověř aktuální kód a lokálně nasaď plugin do DaVinci Resolve Studio podle skillu `publish-resolve-plugin`. Ověř, že nainstalovaná kopie odpovídá ověřenému balíčku.
 - V závěrečné odpovědi vždy uveď očekávanou verzi pluginu v Resolve a konkrétní postup, jak ji aktivovat. Podle typu změny popiš opětovné načtení rozhraní, zavření a znovuotevření okna pluginu nebo restart Resolve.

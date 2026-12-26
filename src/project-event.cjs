@@ -1,4 +1,4 @@
-const { readClickEvent, sameClickEvent } = require('./click-event.cjs');
+const { readClickEvent, sameClickEvent, isEventId } = require('./click-event.cjs');
 const { zoomType, isLegacyZoom, readZoomEvent, sameZoomEvent, zoomLimits, validateZoomSequence } = require('./zoom-event.cjs');
 const { readNarrationEvent, sameNarrationEvent } = require('./narration-events.cjs');
 
@@ -21,10 +21,16 @@ const tracks = new Map([
 ]);
 
 const trackOrder = [...new Set(tracks.values())];
+const originalClip = 'original';
+const isClipKey = (key) => key === originalClip || isEventId(key);
 
 function readEvent(value) {
     const type = isLegacyZoom(value) ? zoomType : isRetime(value) ? retimeType : value?.type;
-    const event = models.get(type)?.read(value);
+    let event = models.get(type)?.read(value);
+    if (event && value.clipKey !== undefined) {
+        if (!isClipKey(value.clipKey)) return null;
+        if (value.clipKey !== originalClip) event = { ...event, clipKey: value.clipKey };
+    }
     if (!event || !canOffsetEvent(event) || value.retimeOffset === undefined) return event ?? null;
     const { retimeOffset } = value;
     if (!Number.isSafeInteger(retimeOffset) || retimeOffset < 0) return null;
@@ -33,7 +39,8 @@ function readEvent(value) {
 
 function sameEvent(left, right) {
     if (!left || !right) return left === right;
-    return left.type === right.type && (left.retimeOffset ?? 0) === (right.retimeOffset ?? 0)
+    return left.type === right.type && (left.clipKey ?? originalClip) === (right.clipKey ?? originalClip)
+        && (left.retimeOffset ?? 0) === (right.retimeOffset ?? 0)
         && models.get(left.type)?.same(left, right) === true;
 }
 
@@ -73,5 +80,5 @@ function shiftedFrame(event, target, totalFrames, events) {
 
 module.exports = {
     readEvent, sameEvent, trackOf, trackOrder, sourceSpan, hasSourceRange, sourceRangeLimits,
-    shiftedFrame, containsFrame, validateZoomSequence, canOffsetEvent,
+    shiftedFrame, containsFrame, validateZoomSequence, canOffsetEvent, originalClip, isClipKey,
 };

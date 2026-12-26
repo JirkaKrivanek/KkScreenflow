@@ -4,7 +4,7 @@
 
 ## Key features
 
-Kk Screenflow helps you create multilingual video tutorials from a screen recording:
+Kk Screenflow helps you create multilingual video tutorials from screen recordings:
 
 1. Write your voiceover in your primary language. Use AI to proofread it and translate it into any additional languages you need.
 2. Generate spoken voiceover audio files with AI voice models.
@@ -12,15 +12,15 @@ Kk Screenflow helps you create multilingual video tutorials from a screen record
 
 ## Workflow
 
-1. Record an application or window, then import the screen recording into the Media Pool in DaVinci Resolve.
+1. Record an application or window, then import the recordings into the Media Pool in DaVinci Resolve.
 2. Open Kk Screenflow and create a project, preferably by cloning a prepared template to keep a consistent style.
 3. Edit the recording in Kk Screenflow. This editing workflow can be much more efficient than cutting directly in DaVinci Resolve.
 4. Add voiceovers in your primary language, have their scripts proofread and translated, then generate audio files for the languages you choose.
 5. Create one or more timelines in DaVinci Resolve with a single click, then continue working with them in Resolve as usual.
 
-Kk Screenflow is a **DaVinci Resolve Studio** plugin for turning screen recordings into video tutorials. Use it to time click highlights, zooms, and voiceovers, then build editable Resolve timelines in multiple languages from the same recording.
+Kk Screenflow is a **DaVinci Resolve Studio** plugin for turning screen recordings into video tutorials. Arrange clips, time click highlights, zooms, and voiceovers, then build editable Resolve timelines in multiple languages from the same sequence.
 
-**Version 0.46.4** · [Download as ZIP](https://github.com/JirkaKrivanek/KkScreenflow/archive/refs/heads/main.zip) · [Detailed specification (Czech)](specification.md)
+**Version 0.47.0** · [Download as ZIP](https://github.com/JirkaKrivanek/KkScreenflow/archive/refs/heads/main.zip) · [Detailed specification (Czech)](specification.md)
 
 In **Translations and voiceovers**, place the cursor in the original script and open **Voice instructions** below it to add ElevenLabs delivery cues. Check several options to combine them in one block, such as `[deep voice, pause]`. Place the cursor inside an existing block to edit it. The menu keeps custom wording and normalizes spacing in the edited block. Proofreading and translation keep bracketed text exactly as written.
 
@@ -60,10 +60,16 @@ Select a single, double, or long click and open its **Click effect** tab to set 
 ## Create your first tutorial
 
 1. Open a project in Resolve and add your screen recording to the **Media Pool**.
-2. In Kk Screenflow, choose **New project**, select a parent folder, and enter a name. Use **Clip** to select your recording from the Media Pool.
+2. In Kk Screenflow, choose **New project**, select a parent folder, and enter a name. Open **Clip → Add clip** to select a recording from the Media Pool.
 3. Find the frame you want in the preview and add an event. Use events to highlight clicks, zoom into the frame, change playback speed, freeze the image, or add voiceovers.
 4. For multilingual narration, set the project languages and voices. Open **Translations and voiceovers** to proofread scripts, translate them, and generate recordings. Missing or outdated recordings add a red exclamation mark to the button and a centered exclamation mark to each affected voiceover on the timeline. The dialog highlights affected voiceovers and languages in red and shows what each language needs. Use **Translate N changed** to translate only missing or outdated texts across the project languages; its arrow menu offers **Translate all** to translate every nonempty original again. The count updates as you edit and save texts. After editing a script, you can regenerate just the recordings that changed. If timeline creation warns that recordings would be skipped, open **Translations and voiceovers** directly from the warning to review the first affected voiceover.
 5. Choose **Create timeline**. You can create one timeline per language, a shared video timeline with separate language tracks, or a main video timeline with separate audio timelines. The progress dialog shows the current phase and, for batches, the name and position of the timeline being built. You can continue editing the result in Resolve.
+
+Open **Clip** to see the clips in playback order. Add clips from the current Resolve Media Pool, drag their names to reorder them, or use the up and down buttons. You can add the same Media Pool clip more than once. Each instance has its own events and markers. Every addition, reorder, and removal is one Undo step.
+
+An event belongs to the clip where it starts. Drag its start across a clip boundary to move it to the other clip. If you reorder a clip, its events and markers move with it. If you remove a clip, its events and markers are removed with it. Undo restores the clip and its events in one step. The original media stays in the Media Pool.
+
+Click animations and voiceovers can continue into the following clips. Zoom transitions, speed changes, freeze frames, and cuts belong within a single clip. When a voiceover in any project language extends beyond the last clip, the timeline flags that voiceover and **Create timeline** is disabled until you resolve the overrun. Projects saved with one recording open with that recording as their first clip.
 
 A new **Zoom** lasts one second by default. At 100%, it starts at the playhead and zooms to 200%. If the image is already enlarged, the new zoom returns it to 100% and ends at the playhead. The new zoom-out is selected and the playhead stays in place. The add button is disabled during an existing zoom transition. When the preferred position is too close to a neighboring zoom or the end of the available range, the editor shifts the new zoom within the same gap. If the entire gap is shorter than one second, the zoom fills the gap. Zooms can touch exactly and can be dragged past each other where there is room.
 

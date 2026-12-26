@@ -19,7 +19,7 @@
 
     const { shiftedFrame, hasSourceRange, sourceRangeLimits, canOffsetEvent } = projectEvents;
     const { isZoom } = zoomEvents;
-    const { isRetime, isCut, isFreeze, isSpeedChange } = retimeEvent;
+    const { isRetime, isCut, isFreeze, isSpeedChange, retimeSourceLimits } = retimeEvent;
     const { shiftedMarkerFrame } = projectMarkers;
 
     let {
@@ -27,8 +27,15 @@
         onSelectEvents, onSelectionPreview, onMoveGroup, canMoveRetimedGroup,
         onDragStart, onMovePreview, warnings, voiceoverDurations, markers, snapping, onToggleMarker, onClearMarkers, onToggleSnap,
         canAddMarker, editorLayout, onTrackHeights, canScanScenes, onScanScenes, selectedMarker, onSelectMarker, onMoveMarker, retimeOffset = 0,
-        initialView, onRestorePlayhead, onSaveView,
+        initialView, onRestorePlayhead, onSaveView, sources,
     } = $props();
+
+    function filmstrip(source, shown) {
+        const start = shown.position(source.source);
+        const end = shown.boundary(source.source + source.count);
+        const duration = Math.max(0, end - start);
+        return { start, duration, frameAt: (time) => shown.frameAt(start + time), seekTime: shown.seekTime };
+    }
     let viewport;
     let ruler;
     let content;
@@ -333,9 +340,11 @@
     function updateCut(time) {
         const { item, edge, shift } = gesture;
         if (!gesture.cutGaps) gesture.cutGaps = createRetimePlacement(clock, allEvents, item);
-        const limits = sourceRangeLimits(item, allEvents, clock.count);
+        const clip = clock.picture?.byFrame?.(item.frame);
+        const limits = retimeSourceLimits(item, allEvents, clip?.sourceEnd ?? clock.count, clip?.source);
         const resolve = (side, target, rounded) => {
-            if (edge) return trimSourceRange(clock, item, side, target, rounded, { ...limits, first: limits.earliestStart });
+            if (edge) return trimSourceRange(clock, item, side, target, rounded,
+                { ...limits, first: Math.max(limits.earliestStart, clip?.source ?? 0) });
             return placeRetime(gesture.cutGaps, rounded ? Math.round(target) : target,
                 item, gesture.gap, 3 * clock.duration / timelineWidth, side)?.edit;
         };
@@ -733,7 +742,7 @@
                 else onSelectionPreview(null);
             } else if (commit && groupItems && dragging) {
                 if (target?.group) await onMoveGroup(target.group.changes, original.id, playhead,
-                    originalGroup.allEvents, originalGroup.clock, originalGroup.voiceoverDurations);
+                    originalGroup.allEvents, originalGroup.clock, originalGroup.voiceoverDurations, target.group.clock);
             } else if (commit && original) {
                 if (!target) {
                     if (marker) onSelectMarker(original, false);
@@ -876,7 +885,23 @@
                 {#each orderedTracks as group (group.track)}
                     {#if group.track === 'recording'}
                         <div class="track recording-track" class:has-clip={clip}>
-                            {#if media && clock && display}
+                            {#if sources && clock}
+                                {#each sources as source (source.clipKey)}
+                                    {@const film = filmstrip(source, layoutClock)}
+                                    {@const left = film.start / clock.duration * timelineWidth}
+                                    {@const span = film.duration / clock.duration * timelineWidth}
+                                    {#if span > 0}
+                                        <div class="recording-clip" style:left={`${left}px`} style:width={`${span}px`} title={source.name}>
+                                            {#if source.raster && left < scrollLeft + width && left + span > scrollLeft}
+                                                <SourceThumbnails url={source.media.url} clock={film} pixels={span}
+                                                    scrollLeft={Math.max(0, scrollLeft - left)} {width}
+                                                    rowHeight={cutLayout.height} display={source.raster} />
+                                            {/if}
+                                            <span>{source.name}</span>
+                                        </div>
+                                    {/if}
+                                {/each}
+                            {:else if media && clock && display}
                                 <SourceThumbnails url={media.url} {clock} pixels={timelineWidth} {scrollLeft} {width}
                                     rowHeight={cutLayout.height} {display} />
                             {/if}
@@ -1096,6 +1121,26 @@
     .snap-guide { position: absolute; inset-block: 0; z-index: 3; border-inline-start: 1px dashed var(--accent-text); pointer-events: none; }
     .track { min-width: 0; }
     .recording-track { position: relative; overflow: hidden; height: var(--recording-height); }
+    .recording-clip {
+        position: absolute;
+        height: 100%;
+        border-inline-start: 1px solid var(--border-strong);
+        background: var(--canvas);
+        overflow: hidden;
+        pointer-events: none;
+    }
+    .recording-clip > span {
+        position: absolute;
+        inset: 3px auto auto 5px;
+        max-width: calc(100% - 10px);
+        padding: 2px 5px;
+        border-radius: 3px;
+        background: var(--canvas);
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+        font-size: 11px;
+    }
     .has-clip { border-color: var(--accent-text); background-color: var(--selection); }
     .marker-track { display: block; position: relative; overflow: hidden; }
     .marker-track:is([data-track='zooms'], [data-track='voiceovers']) {

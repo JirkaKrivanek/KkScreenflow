@@ -28,6 +28,32 @@ import { shortcutAction, shortcutLabel } from '../ui/shortcuts.mjs';
 import { eventDurationLabel, eventJumpAnchor, eventLanes, eventTracks, fitPicture, longestVoiceovers, markerBox, rasterSize, videoPoint } from '../ui/project-editor/event-layout.mjs';
 import { voiceoverCues } from '../ui/project-editor/preview-audio.mjs';
 import { nearestBoundary, pickSnap, sourceSnapPoints, snapPointsWithPlayhead } from '../ui/project-editor/timeline-snapping.mjs';
+import { sequenceSources, sequenceTiming, sequencePlayback, storeSequenceItem } from '../ui/project-editor/sequence-time.mjs';
+
+test('sequence preview and edit coordinates agree on clip boundaries across frame rates', () => {
+    const a = { id: 'a', clipKey: 'original', resolution: '640x360' };
+    const b = { id: 'b', clipKey: randomUUID(), resolution: '800x600' };
+    const media = new Map([
+        ['a', { media: { frames: 30, fps: 30 } }],
+        ['b', { media: { frames: 48, fps: 24 } }],
+    ]);
+    const click = { id: randomUUID(), type: 'click', variant: 'single', frame: 28, point: { x: 319, y: 179 } };
+    const marker = { id: randomUUID(), frame: 4, clipKey: b.clipKey, note: '', highlighted: false };
+    const sources = sequenceSources([a, b], media);
+    const { picture, events, markers } = sequenceTiming(sources, [click], [marker]);
+    const clock = sequencePlayback(sources, picture);
+    assert.equal(clock.duration, 3);
+    assert.deepEqual(clock.anchorAt(1), { frame: 30, retimeOffset: 0 });
+    assert.equal(sources.seekTime(30), sources.clips[1].clock.seekTime(0));
+    assert.equal(markers[0].frame, 34);
+    const moved = storeSequenceItem({ ...events[0], frame: clock.anchorAt(1).frame }, picture, clock.fps, click, events[0]);
+    assert.deepEqual(moved, { ...click, clipKey: b.clipKey, frame: 0, point: { x: 399, y: 299 } });
+    assert.equal(storeSequenceItem({ ...events[0], type: 'zoom', durationFrames: 3 }, picture, clock.fps), null);
+    const reordered = sequenceTiming(sequenceSources([b, a], media), [click, moved], [marker]);
+    assert.equal(reordered.events[0].frame, 0);
+    assert.equal(reordered.events[1].frame, 76);
+    assert.equal(reordered.markers[0].frame, 4);
+});
 
 test('allows an approved source change, keeps existing events, and rejects stale edits', async (t) => {
     const parent = await mkdtemp(path.join(tmpdir(), 'screenflow-editor-'));

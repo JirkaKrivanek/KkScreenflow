@@ -127,6 +127,9 @@ export function createGroupPlacement({ clock, allEvents, group, grabbed, duratio
             const next = moved.get(event.id) ?? moveEvent(event, active, ideal, end);
             const range = placedRange(next, active, end);
             const obstacle = !isCut(next) && conflict(range, blocked);
+            const clip = active.picture?.byFrame?.(next.frame);
+            if (clip && ((isZoom(next) && active.picture.toOutput(next.frame, next.retimeOffset) + next.durationFrames > clip.end)
+                || (isRetime(next) && retimeSourceEnd(next) > clip.sourceEnd))) return { next: index + side };
             const outside = (!isCut(next) && !fits(range, active.duration))
                 || (isRetime(next) && retimeSourceEnd(next) > active.count);
             // A clamped anchor must never squeeze the group against an edge.
