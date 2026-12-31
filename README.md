@@ -20,7 +20,7 @@ Kk Screenflow helps you create multilingual video tutorials from screen recordin
 
 Kk Screenflow is a **DaVinci Resolve Studio** plugin for turning screen recordings into video tutorials. Arrange clips, time click highlights, zooms, and voiceovers, then build editable Resolve timelines in multiple languages from the same sequence.
 
-**Version 0.49.0** · [Download as ZIP](https://github.com/JirkaKrivanek/KkScreenflow/archive/refs/heads/main.zip) · [Detailed specification (Czech)](specification.md)
+**Version 0.50.0** · [Download as ZIP](https://github.com/JirkaKrivanek/KkScreenflow/archive/refs/heads/main.zip) · [Detailed specification (Czech)](specification.md)
 
 In **Translations and voiceovers**, place the cursor in the original script and open **Voice instructions** below it to add ElevenLabs delivery cues. Check several options to combine them in one block, such as `[deep voice, pause]`. Place the cursor inside an existing block to edit it. The menu keeps custom wording and normalizes spacing in the edited block. Proofreading and translation keep bracketed text exactly as written.
 
@@ -56,6 +56,10 @@ In the project inspector, open **Interactions** and enable **Simulate cursor**. 
 Build a new Resolve timeline to see the cursor in Fusion. It appears at the first click, even if there is only one, and glides to each following click on time. The cursor moves in recording coordinates, so it pans and scales with the picture throughout animated zooms.
 
 The cursor stays fully visible for the selected interval after each click. It then fades out over 0.5 seconds and keeps moving while hidden. A 0.5-second fade-in ends one full interval before the next click. If less than 2 seconds of complete invisibility would remain between fades, the cursor stays fully visible throughout the gap. After the last click it stays in place for the selected interval and fades out if the recording lasts long enough. Click highlights remain independent. When several clicks land on one output frame, the last one sets the cursor position.
+
+### Hide individual click highlights
+
+Select a click and open its **Click** tab. **Show click** defaults to **Yes** for both new and existing clicks. Choose **No** to hide just that click’s animation in the effects preview and on newly built timelines. Its marker stays editable. With cursor simulation enabled, the cursor still reaches the point at the specified time and uses it for visibility timing, even if every highlight is hidden. For example, hide B and C in a sequence A → B → C → D to guide the cursor through all four points while showing only A and D. With simulation off, hidden clicks produce no visual effect.
 
 ## Click styles
 

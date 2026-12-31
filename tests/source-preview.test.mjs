@@ -121,3 +121,11 @@ test('editor shortcut bindings are distinct and only frame movement repeats', ()
     assert.equal(shortcutAction({ ...key, key: ' ', shiftKey: true }, 'darwin'), undefined);
     assert.equal(shortcutLabel('togglePlayback', 'darwin'), 'Space');
 });
+
+test('hidden clicks produce no preview pulses even for double clicks and reduced motion', () => {
+    const clock = sourceClock({ fps: 100 }, null, 2);
+    const click = { id: 'hidden', variant: 'double', frame: 10, point: { x: 1, y: 1 }, showClick: false };
+    for (const reduced of [true, false]) {
+        assert.deepEqual(clickPulsesAtFrame([click], clock, 35, 0, 'ring', {}, reduced), []);
+    }
+});

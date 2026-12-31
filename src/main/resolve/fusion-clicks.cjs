@@ -85,7 +85,7 @@ function addClickEffects(tools, source, plan, segment, raster, startX = 0, prefi
     let pulseCount = 0;
     let eventCount = 0;
     for (const event of plan.effects) {
-        if (event.type !== 'click') continue;
+        if (event.type !== 'click' || event.showClick === false) continue;
         const start = plan.picture.toOutput(event.frame, event.retimeOffset);
         const { offsets, length } = clickTiming(event.variant, plan.fps);
         const frames = offsets.map((offset) => start + offset)

@@ -281,3 +281,26 @@ test('cursor settings persist, reject invalid and stale edits and support undo a
     assert.deepEqual((await apply('undo')).cursor, expected);
     assert.deepEqual((await apply('redo')).cursor, cursor);
 });
+
+test('show click defaults to yes, persists no and restores the default on undo or explicit yes', async (t) => {
+    const { directory, id } = await createProject(await temporaryDirectory(t), 'Click visibility', 'First version');
+    const apply = (action, edit) => editProject(directory, id, 'v1', action, edit);
+    await apply('commit', { kind: 'source', expected: null, source: { poolId: 'pool', id: 'clip', name: 'Capture' } });
+    const event = { type: 'click', id: '12345678-0000-0000-0000-000000000001', variant: 'double',
+        style: 'spark', frame: 2, point: { x: 3, y: 4 } };
+    const update = (expected, next) => apply('commit', { kind: 'events', changes: [{ id: event.id, expected, event: next }] });
+    await update(null, event);
+    const hidden = { ...event, showClick: false };
+    await assert.rejects(update(event, { ...event, showClick: 'no' }), { code: 'invalid-event' });
+    await update(event, hidden);
+    assert.deepEqual((await readEditor(directory, id, 'v1')).events, [hidden]);
+    await assert.rejects(update(event, hidden), { code: 'event-edit-conflict' });
+    assert.deepEqual((await apply('undo')).events, [event]);
+    assert.deepEqual((await apply('redo')).events, [hidden]);
+    const moved = { ...hidden, frame: 21 };
+    await update(hidden, moved);
+    assert.deepEqual((await readVersion(directory, 'v1')).data.events, [moved]);
+    await update(moved, { ...moved, showClick: true });
+    assert.deepEqual((await readVersion(directory, 'v1')).data.events, [{ ...event, frame: 21 }]);
+    assert.deepEqual((await apply('undo')).events, [moved]);
+});

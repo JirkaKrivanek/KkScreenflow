@@ -1598,7 +1598,7 @@
                             aria-labelledby={`${clickInspectorId}-tab-${tab.id}`} hidden={clickInspectorTab !== tab.id} tabindex="0">
                             {#if clickInspectorTab === tab.id}
                                 {#if tab.id === 'click'}
-                                    <ClickInspector event={inspecting} {clock} raster={selectedRaster} {text} disabled={Boolean(pending)}
+                                    <ClickInspector event={inspecting} {dialogs} {clock} raster={selectedRaster} {text} disabled={Boolean(pending)}
                                         onEdit={(values) => editFields(inspecting.id, values)} />
                                 {:else}
                                     <ClickAppearanceFields {text} style={inspecting.style} disabled={Boolean(pending)}

@@ -274,6 +274,7 @@ function applyEventChange(events, edit, clips) {
         if (!Object.hasOwn(next, 'clipKey')) delete events[index].clipKey;
         if (!Object.hasOwn(next, 'outputDuration')) delete events[index].outputDuration;
         if (next.type === 'click') {
+            if (!Object.hasOwn(next, 'showClick')) delete events[index].showClick;
             if (!Object.hasOwn(next, 'style')) delete events[index].style;
             if (!Object.hasOwn(next, 'appearance')) delete events[index].appearance;
         }

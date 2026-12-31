@@ -456,6 +456,7 @@ export default {
         addNamedEvent: (name) => `Přidat událost ${name}`,
         addClickShort: 'Kliknutí',
         emptyEvents: 'Zatím žádné události.',
+        showClick: 'Zobrazit klik',
         clickType: 'Typ kliknutí',
         cursor: {
             enabled: 'Simulovat kurzor', shape: 'Tvar kurzoru', circle: 'Kolečko', arrow: 'Šipka', roundedArrow: 'Zaoblená šipka',

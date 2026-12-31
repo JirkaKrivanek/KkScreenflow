@@ -442,6 +442,7 @@ export default {
         addNamedEvent: (name) => `Add ${name} event`,
         addClickShort: 'Click',
         emptyEvents: 'No events yet.',
+        showClick: 'Show click',
         clickType: 'Click type',
         cursor: {
             enabled: 'Simulate cursor', shape: 'Cursor shape', circle: 'Circle', arrow: 'Arrow', roundedArrow: 'Rounded arrow',

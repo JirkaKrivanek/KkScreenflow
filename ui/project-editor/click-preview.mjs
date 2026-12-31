@@ -8,7 +8,7 @@ export function clickPulsesAtFrame(clicks, clock, frame, retimeOffset, projectSt
     const time = clock.position(frame, retimeOffset);
     const pulses = [];
     for (const click of clicks) {
-        if (click.frame > frame) continue;
+        if (click.showClick === false || click.frame > frame) continue;
         const { offsets, length } = clickAnimation.clickTiming(click.variant, fps);
         const elapsed = (time - (clock.eventPosition?.(click) ?? clock.position(click.frame))) * fps;
         const appearance = clickAppearance.resolveClickAppearance(click, projectAppearance);

@@ -43,7 +43,7 @@ function effectSettings(plan, segment, raster, viewport, media) {
     const fitOutput = needsOutputCanvas(raster, viewport);
     const tools = [tool('MediaIn1', 'MediaIn', { MediaSource: value('FuID { "Timeline" }') })];
     const crossing = media?.size ? plan.effects.filter((event) => {
-        if (event.type !== 'click' || event.clipKey === segment.clipKey) return false;
+        if (event.type !== 'click' || event.showClick === false || event.clipKey === segment.clipKey) return false;
         const start = plan.picture.toOutput(event.frame, event.retimeOffset);
         const { offsets, length } = clickTiming(event.variant, plan.fps);
         return start < segment.start && start + offsets.at(-1) + length > segment.start;

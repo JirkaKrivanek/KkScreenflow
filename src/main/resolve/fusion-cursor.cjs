@@ -84,21 +84,23 @@ function addCursor(tools, foreground, x, plan, segment, raster, media) {
     }
     x += 140;
     tools.push(tool('CursorMask', arrow ? 'PolylineMask' : 'EllipseMask', mask, x, -110));
-    const [gray, alpha] = {
-        circle: [.35, .55],
-        arrow: [.12, .9],
-        roundedArrow: [.85, .62],
-    }[shape].map(value);
+    const [gray, alpha, opacity] = {
+        circle: [.35, .55, 1],
+        arrow: [.12, .9, 1],
+        // Keep the fill opaque under the mask. Merge controls translucency and fades
+        // together, without relying on how Background handles RGB at partial alpha.
+        roundedArrow: [.98, 1, .53],
+    }[shape];
     tools.push(background('CursorColor', {
         UseFrameFormatSettings: value(0), Width: value(width), Height: value(height),
-        TopLeftRed: gray, TopLeftGreen: gray, TopLeftBlue: gray, TopLeftAlpha: alpha,
+        TopLeftRed: value(gray), TopLeftGreen: value(gray), TopLeftBlue: value(gray), TopLeftAlpha: value(alpha),
         EffectMask: linked('CursorMask', 'Mask'),
     }, x, -55));
     for (const axis of ['x', 'y']) {
         tools.push(spline('Cursor_' + axis, keys.positions.map((p) => [fusionFrame(segment, p.time), p[axis]])));
     }
     tools.push(tool('CursorCenter', 'XYPath', { X: linked('Cursor_x', 'Value'), Y: linked('Cursor_y', 'Value') }));
-    tools.push(spline('CursorVisibility', keys.visibility.map(([time, alpha]) => [fusionFrame(segment, time), alpha])));
+    tools.push(spline('CursorVisibility', keys.visibility.map(([time, level]) => [fusionFrame(segment, time), level * opacity])));
     tools.push(tool('Cursor', 'Merge', { Background: linked(foreground), Foreground: linked('CursorColor'),
         Center: linked('CursorCenter', 'Value'), Blend: linked('CursorVisibility', 'Value') }, x));
     return { foreground: 'Cursor', x };

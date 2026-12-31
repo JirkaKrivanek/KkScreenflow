@@ -80,7 +80,7 @@ test('source cursor and highlights share all animated pan and zoom transforms in
 test('rounded arrow is a translucent gray solid with a centered hotspot and reference proportions', () => {
     const settings = comp(build([click(0)], { ...cursor, shape: 'roundedArrow' }));
     assert.match(settings, /CursorMask = PolylineMask .*Solid = Input \{ Value = 1 .*Closed = true/);
-    assert.match(settings, /CursorColor = Background .*TopLeftRed = Input \{ Value = 0.85 .*TopLeftAlpha = Input \{ Value = 0.62 /);
+    assert.match(settings, /CursorColor = Background .*TopLeftRed = Input \{ Value = 0.98 .*TopLeftAlpha = Input \{ Value = 1 /);
     const mask = settings.split('\n').find(line => line.startsWith('CursorMask'));
     const points = [...mask.matchAll(/X = ([-.\d]+), Y = ([-.\d]+)/g)].map(([, x, y]) =>
         [117 + Math.round(x * raster.width * 89 / 17), 95 - Math.round(y * raster.height * 89 / 17)]);
@@ -100,4 +100,57 @@ test('cursor uses output time including hold offsets and the local Fusion clock 
     assert.match(effectSettings(plan, middle, raster), /Cursor = Merge/);
     assert.match(effectSettings(plan, slow, raster), /Cursor_x = BezierSpline .*\[10\] = \{ 0.8005,/);
     assert.match(effectSettings(plan, tail, raster), /CursorVisibility = BezierSpline .*\[10\] = \{ 1,.*\[25\] = \{ 0,/);
+});
+
+test('hidden click waypoints retain timing, trajectory and visibility with any combination of highlights', () => {
+    const events = [click(5, 100), click(55, 800), click(130, 300), click(220, 500)];
+    const mixed = events.map((e, i) => ({ ...e, showClick: i === 0 || i === 3 }));
+    const hidden = events.map(e => ({ ...e, showClick: false }));
+    const curves = graph => graph.split('\n').filter(line => /^Cursor(_[xy]|Visibility) =/.test(line));
+    const baseline = curves(comp(build(events, cursor)));
+    const graph = comp(build(mixed, cursor));
+    assert.deepEqual(curves(graph), baseline);
+    assert.match(graph, /Cursor_x = BezierSpline .*\[5\] = \{ 0.1005,.*\[55\] = \{ 0.8005,.*\[130\] = \{ 0.3005,.*\[220\] = \{ 0.5005,/);
+    assert.equal(graph.match(/ClickEvent\d+ = Merge/g).length, 2);
+    assert.equal(comp(build(mixed)).trim(), comp(build([events[0], events[3]])).trim());
+    const onlyCursor = comp(build(hidden, cursor));
+    assert.deepEqual(curves(onlyCursor), baseline);
+    assert.doesNotMatch(onlyCursor, /ClickEvent/);
+    assert.match(onlyCursor, /Cursor = Merge .*SourceOp = "MediaIn1"/);
+    assert.equal(comp(build(hidden)), null);
+    assert.match(comp(build([hidden[0]], cursor)), /CursorVisibility = BezierSpline .*\[5\] = \{ 1,.*\[35\] = \{ 1,.*\[50\] = \{ 0,/);
+});
+
+test('hidden animation never spills into the next clip', () => {
+    const plan = build([{ ...click(9), clipKey: 'first', variant: 'long', showClick: false }]);
+    const media = new Map([['first', { raster }], ['second', { raster }]]);
+    const next = { start: 10, end: 100, clipKey: 'second' };
+    assert.equal(effectSettings(plan, next, raster, raster, media), null);
+    const graph = effectSettings({ ...plan, cursor }, next, raster, raster, media);
+    assert.doesNotMatch(graph, /CarryClick|ClickEvent/);
+    assert.match(graph, /Cursor = Merge/);
+});
+
+test('rounded arrow uses a masked opaque fill and a single Merge opacity envelope over different backgrounds', () => {
+    const settings = comp(build([click(5), click(200)], { ...cursor, shape: 'roundedArrow' }));
+    const node = name => settings.split('\n').find(line => line.startsWith(name + ' = '));
+    const fill = node('CursorColor');
+    assert.match(fill, /TopLeftAlpha = Input \{ Value = 1 \}, EffectMask = Input \{ SourceOp = "CursorMask", Source = "Mask"/);
+    assert.match(node('Cursor'), /Foreground = Input \{ SourceOp = "CursorColor".*Blend = Input \{ SourceOp = "CursorVisibility"/);
+    const rgb = [...fill.matchAll(/TopLeft(?:Red|Green|Blue) = Input \{ Value = ([\d.]+)/g)].map(m => Number(m[1]));
+    assert.deepEqual(rgb, [.98, .98, .98]);
+    const keys = [...node('CursorVisibility').matchAll(/\[(\d+)\] = \{ ([\d.]+), Flags = \{ Linear = true/g)]
+        .map(([, time, blend]) => [Number(time), Number(blend)]);
+    assert.deepEqual(keys, [[4, 0], [5, .53], [35, .53], [50, 0], [155, 0], [170, .53], [230, .53], [245, 0]]);
+    const over = (background, blend, coverage = 1) => background.map((channel, i) =>
+        Math.round(channel + coverage * blend * (255 * rgb[i] - channel)));
+    const opacity = keys[1][1];
+    const dark = [17, 21, 26];
+    assert.deepEqual(over(dark, opacity), [140, 142, 145]);
+    assert.deepEqual(over([45, 75, 114], opacity), [154, 168, 186]);
+    assert.deepEqual(over([220, 230, 240], opacity), [236, 241, 245]);
+    assert.deepEqual(over(dark, opacity / 2), [79, 82, 85]);
+    assert.deepEqual(over(dark, opacity, .5), over(dark, opacity / 2));
+    assert.deepEqual(over(dark, opacity, 0), dark);
+    assert.deepEqual(over(dark, 0), dark);
 });
