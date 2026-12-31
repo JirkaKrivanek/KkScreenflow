@@ -119,6 +119,8 @@ export default {
                 redo: 'Redo',
                 previousFrame: 'Previous frame',
                 nextFrame: 'Next frame',
+                previousStop: 'Previous timeline point',
+                nextStop: 'Next timeline point',
                 previousSecond: 'One second back',
                 nextSecond: 'One second forward',
                 firstFrame: 'First frame',

@@ -3,6 +3,8 @@ const defaultShortcuts = Object.freeze({
     redo: { key: 'z', shift: true },
     previousFrame: { key: 'arrowleft' },
     nextFrame: { key: 'arrowright' },
+    previousStop: { key: 'arrowup' },
+    nextStop: { key: 'arrowdown' },
     previousSecond: { key: 'arrowleft', shift: true },
     nextSecond: { key: 'arrowright', shift: true },
     firstFrame: { key: 'home' },
@@ -48,7 +50,7 @@ const definitions = { ...defaultShortcuts, ...contextualShortcuts };
 const actions = Object.keys(definitions);
 const modifiers = ['primary', 'secondary', 'alt', 'shift'];
 const namedKeys = /^(?:enter|escape|backspace|delete|home|end|pageup|pagedown|insert|arrow(?:left|right|up|down)|f(?:[1-9]|1\d|2[0-4]))$/u;
-const repeatable = new Set(['previousFrame', 'nextFrame', 'previousSecond', 'nextSecond']);
+const repeatable = new Set(['previousFrame', 'nextFrame', 'previousSecond', 'nextSecond', 'previousStop', 'nextStop']);
 
 const shortcutScopes = (action) => definitions[action]?.scopes ?? ['editor'];
 const allowsRepeat = (action) => repeatable.has(action)
@@ -96,7 +98,7 @@ function replaceBinding(overrides, action, index, candidate) {
     return changed;
 }
 
-const updatedDefaults = ['undo', 'redo', 'revealEvent', 'zoomIn', 'zoomOut', 'zoomFit', 'toggleMarker', 'toggleSnap', 'holdSnap'];
+const updatedDefaults = ['previousStop', 'nextStop', 'undo', 'redo', 'revealEvent', 'zoomIn', 'zoomOut', 'zoomFit', 'toggleMarker', 'toggleSnap', 'holdSnap'];
 
 function readOverrides(value, { preservePrevious = false } = {}) {
     if (!value || typeof value !== 'object' || Array.isArray(value)) return null;

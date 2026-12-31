@@ -812,7 +812,12 @@
             default:
                 await finishKeyboardStep();
                 if (!clock) return;
-                if (action === 'firstFrame') {
+                if (action === 'previousStop' || action === 'nextStop') {
+                    if (pending || !timelineClock) return;
+                    const target = timeline?.navigationTarget(action === 'previousStop' ? -1 : 1);
+                    if (target) placePlayhead(target.frame, true, target.retimeOffset);
+                }
+                else if (action === 'firstFrame') {
                     const first = timelineClock.anchorAt(0);
                     seek(first.frame, true, first.retimeOffset);
                 }

@@ -36,7 +36,7 @@ test('reassigning a conflicting shortcut removes only that binding and does not 
     assert.deepEqual(bindingsFor('numberUp', number), []);
     assert.equal(matchBinding({ key: 'ArrowUp' }, 'darwin', number, 'number'), 'numberDown');
     assert.equal(matchBinding({ key: 'ArrowUp' }, 'darwin', number, 'mediaTree'), 'mediaPrevious');
-    assert.equal(matchBinding({ key: 'ArrowUp' }, 'darwin', number), undefined);
+    assert.equal(matchBinding({ key: 'ArrowUp' }, 'darwin', number), 'previousStop');
     assert.equal(readOverrides({ previousEvent: [{ key: 'z' }] }), null);
 });
 
@@ -65,4 +65,14 @@ test('marker, snapping, and plain-letter defaults yield to older user assignment
     const upgraded = readOverrides(previous, { preservePrevious: true });
     assert.deepEqual(upgraded, { ...previous, undo: [], toggleMarker: [], toggleSnap: [] });
     assert.deepEqual(readOverrides(upgraded), upgraded);
+});
+
+test('timeline arrows repeat, respect edit focus and preserve older custom assignments', () => {
+    for (const [key, action] of [['ArrowUp', 'previousStop'], ['ArrowDown', 'nextStop']]) {
+        assert.equal(shortcutAction({ key, repeat: true }, 'darwin'), action);
+        assert.equal(shortcutAction({ key, target: { closest: () => ({}) } }, 'win32'), undefined);
+        const overrides = readOverrides({ zoomFit: [{ key }] }, { preservePrevious: true });
+        assert.deepEqual(overrides[action], []);
+        assert.equal(shortcutAction({ key }, 'win32', overrides), 'zoomFit');
+    }
 });

@@ -20,7 +20,7 @@ Kk Screenflow helps you create multilingual video tutorials from screen recordin
 
 Kk Screenflow is a **DaVinci Resolve Studio** plugin for turning screen recordings into video tutorials. Arrange clips, time click highlights, zooms, and voiceovers, then build editable Resolve timelines in multiple languages from the same sequence.
 
-**Version 0.50.2** · [Download as ZIP](https://github.com/JirkaKrivanek/KkScreenflow/archive/refs/heads/main.zip) · [Detailed specification (Czech)](specification.md)
+**Version 0.51.0** · [Download as ZIP](https://github.com/JirkaKrivanek/KkScreenflow/archive/refs/heads/main.zip) · [Detailed specification (Czech)](specification.md)
 
 In **Translations and voiceovers**, place the cursor in the original script and open **Voice instructions** below it to add ElevenLabs delivery cues. Check several options to combine them in one block, such as `[deep voice, pause]`. Place the cursor inside an existing block to edit it. The menu keeps custom wording and normalizes spacing in the edited block. Proofreading and translation keep bracketed text exactly as written.
 
@@ -112,6 +112,8 @@ A recorded voiceover block starts at its playback cue and ends at the end of the
 Duration events in the same track can share a row whenever their time ranges do not overlap, including when a small gap separates them. Drag an event's start or end handle to trim that event. When two events touch, grab the handle just inside the event you want to trim. The timeline updates the rows after you release the handle.
 
 The editor restores each project’s timeline zoom and scroll position when you reopen it on the same computer. It also restores the playhead for the same source clip.
+
+Press **↑** to move the playhead to the previous timeline point or **↓** to move to the next one. Hold either key to keep moving. Stops include the first and last playable frames, clip joins, markers, clicks, and both ends of timed events across all tracks. An expanded Cut has two stops and a collapsed Cut has one. Points on the same frame count once. Navigation preserves your selection and works with snapping off.
 
 The editor defaults are **Z** for Undo, **Shift+Z** for Redo, and **I**, **O**, and **F** to zoom in, zoom out, and fit the source timeline. **Shift+S** toggles snapping. Hold **S** to temporarily invert snapping while dragging. With snapping enabled, event boundaries and timeline markers can snap to the playhead. The playhead itself still snaps to markers and event boundaries when dragged. Use **⌘+←/→** on macOS or **Ctrl+←/→** on Windows to select the previous or next event of the same type.
 

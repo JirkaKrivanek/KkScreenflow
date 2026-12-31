@@ -119,6 +119,8 @@ export default {
                 redo: 'Znovu',
                 previousFrame: 'O snímek zpět',
                 nextFrame: 'O snímek vpřed',
+                previousStop: 'Předchozí bod na časové ose',
+                nextStop: 'Další bod na časové ose',
                 previousSecond: 'O sekundu zpět',
                 nextSecond: 'O sekundu vpřed',
                 firstFrame: 'První snímek',

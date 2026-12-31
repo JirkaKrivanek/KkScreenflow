@@ -14,6 +14,7 @@
     import { createRetimePlacement, placeRetime, trimRetime } from './retime-placement.mjs';
     import EventIcon from './EventIcon.svelte';
     import ActionIcon from '../components/ActionIcon.svelte';
+    import { timelineStops, neighboringStop } from './timeline-navigation.mjs';
     import { nearestBoundary, pickSnap, sourceSnapPoints, snapPointsWithPlayhead, voiceoverJoinAnchor } from './timeline-snapping.mjs';
     import { createGroupPlacement, eventTimeRange } from './group-placement.mjs';
 
@@ -145,6 +146,12 @@
         scrollLeft = viewport.scrollLeft;
         scrollTop = viewport.scrollTop;
         if (gesture && !gesture.releasing && (gesture.marquee || gesture.groupItems)) gesture.moved = true;
+    }
+
+    const stops = $derived(timelineStops(clock, snapPoints));
+
+    export function navigationTarget(direction) {
+        return neighboringStop(stops, clock.position(frame, retimeOffset), direction);
     }
 
     export function saveView() {

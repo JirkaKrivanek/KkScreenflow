@@ -1,3 +1,4 @@
+import { timelineStops, neighboringStop } from '../ui/project-editor/timeline-navigation.mjs';
 import { expandCut } from '../ui/project-editor/cut-clock.mjs';
 import { createTimingValidation } from '../src/main/projects/timing-validation.cjs';
 import assert from 'node:assert/strict';
@@ -1031,4 +1032,42 @@ test('speed applies to retained frames on both sides of a splice and cut endpoin
     const one = outputClock(source, [cutEvent(0, 9), cutEvent(10, 30)], 10);
     assert.equal(one.duration, .1);
     assert.equal(one.anchorAt(one.duration).frame, 9);
+});
+
+test('timeline navigation visits repeated clips at mixed frame rates and keeps both sequence ends', () => {
+    const a = { id: 'a', clipKey: 'original' };
+    const b = { id: 'b', clipKey: randomUUID() };
+    const sources = sequenceSources([a, b, { ...a, clipKey: randomUUID() }], new Map([
+        ['a', { media: { frames: 30, fps: 30 } }],
+        ['b', { media: { frames: 48, fps: 24 } }],
+    ]));
+    const clock = sequencePlayback(sources, sequenceTiming(sources, [], []).picture);
+    const stops = timelineStops(clock, [{ time: 1 }, { time: 1.001 }]);
+    assert.deepEqual(stops.map(([time]) => time), [0, 1, 3, 119 / 30]);
+    assert.equal(neighboringStop(stops, 0, -1), undefined);
+    assert.equal(neighboringStop(stops, 1, 1).frame, 78);
+    assert.equal(neighboringStop(stops, 2, -1).frame, 30);
+    assert.equal(neighboringStop(stops, 119 / 30, 1), undefined);
+});
+
+test('timeline navigation merges coincident events and visits both sides of expanded cuts', () => {
+    const source = sourceClock({ fps: 10, frames: 40 }, null, 4);
+    const cut = cutEvent(15, 10);
+    const events = [cut, { id: 'click', type: 'click', frame: 2 },
+        { id: 'voice', type: 'voiceover', frame: 3 },
+        { id: 'zoom', type: 'zoom', frame: 8, durationFrames: 4 }];
+    const playback = outputClock(source, events, 10);
+    const times = clock => timelineStops(clock, sourceSnapPoints(clock, [{ id: 'm', frame: 27 }],
+        events, new Map([['voice', 0.49]]))).map(([time]) => Math.round(time * 10));
+    assert.deepEqual(times(playback), [0, 2, 3, 8, 12, 15, 17, 29]);
+    assert.deepEqual(times(expandCut(playback, source, cut)), [0, 2, 3, 8, 12, 15, 25, 27, 39]);
+});
+
+test('timeline navigation distinguishes output offsets within a freeze', () => {
+    const source = sourceClock({ fps: 25, frames: 125 }, null, 5);
+    const hold = { id: 'hold', type: 'freeze', frame: 25, durationMs: 2000 };
+    const clock = outputClock(source, [hold], 25);
+    const stops = timelineStops(clock, sourceSnapPoints(clock, [], [hold], new Map()));
+    assert.deepEqual(neighboringStop(stops, 2, -1), clock.nearestAnchor(1));
+    assert.deepEqual(neighboringStop(stops, 1, 1), clock.nearestAnchor(3));
 });
