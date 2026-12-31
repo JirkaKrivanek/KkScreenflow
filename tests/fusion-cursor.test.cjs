@@ -1,7 +1,8 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { cursorTargets, cursorKeys } = require('../src/main/resolve/fusion-cursor.cjs');
-const { effectSettings } = require('../src/main/resolve/timeline-effects.cjs');
+const { readFile } = require('node:fs/promises');
+const { effectSettings, applyEffects } = require('../src/main/resolve/timeline-effects.cjs');
 const { planTimelines } = require('../src/main/resolve/timeline-plan.cjs');
 
 const raster = { width: 1000, height: 500 };
@@ -80,7 +81,7 @@ test('source cursor and highlights share all animated pan and zoom transforms in
 test('rounded arrow is a translucent gray solid with a centered hotspot and reference proportions', () => {
     const settings = comp(build([click(0)], { ...cursor, shape: 'roundedArrow' }));
     assert.match(settings, /CursorMask = PolylineMask .*Solid = Input \{ Value = 1 .*Closed = true/);
-    assert.match(settings, /CursorColor = Background .*TopLeftRed = Input \{ Value = 0.98 .*TopLeftAlpha = Input \{ Value = 1 /);
+    assert.match(settings, /CursorColor = Background .*TopLeftRed = Input \{ Value = 0.35 .*TopLeftAlpha = Input \{ Value = 1 /);
     const mask = settings.split('\n').find(line => line.startsWith('CursorMask'));
     const points = [...mask.matchAll(/X = ([-.\d]+), Y = ([-.\d]+)/g)].map(([, x, y]) =>
         [117 + Math.round(x * raster.width * 89 / 17), 95 - Math.round(y * raster.height * 89 / 17)]);
@@ -138,19 +139,48 @@ test('rounded arrow uses a masked opaque fill and a single Merge opacity envelop
     assert.match(fill, /TopLeftAlpha = Input \{ Value = 1 \}, EffectMask = Input \{ SourceOp = "CursorMask", Source = "Mask"/);
     assert.match(node('Cursor'), /Foreground = Input \{ SourceOp = "CursorColor".*Blend = Input \{ SourceOp = "CursorVisibility"/);
     const rgb = [...fill.matchAll(/TopLeft(?:Red|Green|Blue) = Input \{ Value = ([\d.]+)/g)].map(m => Number(m[1]));
-    assert.deepEqual(rgb, [.98, .98, .98]);
+    assert.deepEqual(rgb, [.35, .35, .35]);
     const keys = [...node('CursorVisibility').matchAll(/\[(\d+)\] = \{ ([\d.]+), Flags = \{ Linear = true/g)]
         .map(([, time, blend]) => [Number(time), Number(blend)]);
-    assert.deepEqual(keys, [[4, 0], [5, .53], [35, .53], [50, 0], [155, 0], [170, .53], [230, .53], [245, 0]]);
+    assert.deepEqual(keys, [[4, 0], [5, .75], [35, .75], [50, 0], [155, 0], [170, .75], [230, .75], [245, 0]]);
     const over = (background, blend, coverage = 1) => background.map((channel, i) =>
         Math.round(channel + coverage * blend * (255 * rgb[i] - channel)));
     const opacity = keys[1][1];
     const dark = [17, 21, 26];
-    assert.deepEqual(over(dark, opacity), [140, 142, 145]);
-    assert.deepEqual(over([45, 75, 114], opacity), [154, 168, 186]);
-    assert.deepEqual(over([220, 230, 240], opacity), [236, 241, 245]);
-    assert.deepEqual(over(dark, opacity / 2), [79, 82, 85]);
+    assert.deepEqual(over(dark, opacity), [71, 72, 73]);
+    assert.deepEqual(over([45, 75, 114], opacity), [78, 86, 95]);
+    assert.deepEqual(over([220, 230, 240], opacity), [122, 124, 127]);
+    assert.deepEqual(over(dark, opacity / 2), [44, 47, 50]);
     assert.deepEqual(over(dark, opacity, .5), over(dark, opacity / 2));
     assert.deepEqual(over(dark, opacity, 0), dark);
     assert.deepEqual(over(dark, 0), dark);
+});
+
+test('the imported rounded arrow stays gray on black and white in both encoded and linear light', async () => {
+    const plan = build([{ ...click(5), showClick: false }], { ...cursor, shape: 'roundedArrow' });
+    let file;
+    await applyEffects({ async ImportFusionComp(path) {
+        file = await readFile(path, 'utf8');
+        return true;
+    } }, plan, plan.picture.segments[0], raster);
+    const lines = file.split('\n');
+    const node = (name) => {
+        const matches = lines.filter(line => line.startsWith(name + ' = '));
+        assert.equal(matches.length, 1);
+        return matches[0];
+    };
+    assert.match(node('MediaOut1'), /SourceOp = "Cursor"/);
+    assert.match(node('Cursor'), /Background = Input \{ SourceOp = "MediaIn1".*Foreground = Input \{ SourceOp = "CursorColor".*Blend = Input \{ SourceOp = "CursorVisibility"/);
+    const color = node('CursorColor');
+    const channels = [...color.matchAll(/TopLeft(Red|Green|Blue|Alpha) = Input \{ Value = ([\d.]+) \}/g)];
+    assert.equal(channels.length, 4);
+    const rgba = Object.fromEntries(channels.map(([, channel, value]) => [channel, Number(value)]));
+    assert.deepEqual(rgba, { Red: .35, Green: .35, Blue: .35, Alpha: 1 });
+    const blend = Number(node('CursorVisibility').match(/\[5\] = \{ ([\d.]+),/)[1]);
+    assert.equal(blend, .75);
+    // Compare the two limiting neutral backgrounds. When Fusion values are linear,
+    // convert the composited result to sRGB for the display comparison.
+    const over = [0, 1].map(bg => bg + (rgba.Red - bg) * blend);
+    assert.deepEqual(over.map(v => Math.round(255 * v)), [67, 131]);
+    assert.deepEqual(over.map(v => Math.round(255 * (1.055 * v ** (1 / 2.4) - .055))), [140, 190]);
 });

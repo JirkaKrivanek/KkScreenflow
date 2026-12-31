@@ -89,7 +89,7 @@ function addCursor(tools, foreground, x, plan, segment, raster, media) {
         arrow: [.12, .9, 1],
         // Keep the fill opaque under the mask. Merge controls translucency and fades
         // together, without relying on how Background handles RGB at partial alpha.
-        roundedArrow: [.98, 1, .53],
+        roundedArrow: [.35, 1, .75],
     }[shape];
     tools.push(background('CursorColor', {
         UseFrameFormatSettings: value(0), Width: value(width), Height: value(height),

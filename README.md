@@ -20,7 +20,7 @@ Kk Screenflow helps you create multilingual video tutorials from screen recordin
 
 Kk Screenflow is a **DaVinci Resolve Studio** plugin for turning screen recordings into video tutorials. Arrange clips, time click highlights, zooms, and voiceovers, then build editable Resolve timelines in multiple languages from the same sequence.
 
-**Version 0.50.0** · [Download as ZIP](https://github.com/JirkaKrivanek/KkScreenflow/archive/refs/heads/main.zip) · [Detailed specification (Czech)](specification.md)
+**Version 0.50.1** · [Download as ZIP](https://github.com/JirkaKrivanek/KkScreenflow/archive/refs/heads/main.zip) · [Detailed specification (Czech)](specification.md)
 
 In **Translations and voiceovers**, place the cursor in the original script and open **Voice instructions** below it to add ElevenLabs delivery cues. Check several options to combine them in one block, such as `[deep voice, pause]`. Place the cursor inside an existing block to edit it. The menu keeps custom wording and normalizes spacing in the edited block. Proofreading and translation keep bracketed text exactly as written.
 
@@ -51,7 +51,7 @@ Media Pool access requires `WorkflowIntegration.node`. The plugin looks for it n
 
 ## Simulated cursor
 
-In the project inspector, open **Interactions** and enable **Simulate cursor**. Choose a translucent gray **Circle** (default), an **Arrow**, or a translucent gray **Rounded arrow**. The project saves this choice and the visibility interval (1, 2, 5 or 10 seconds, or 10 minutes for near-continuous display). Simulation starts off in both new and existing projects. The default interval is 2 seconds.
+In the project inspector, open **Interactions** and enable **Simulate cursor**. Choose a translucent gray **Circle** (default), an **Arrow**, or a translucent **Rounded arrow**. Version 0.50.1 uses a medium-gray fill at 75% opacity for the rounded arrow. Rebuild existing timelines to apply the new shade. The project saves this choice and the visibility interval (1, 2, 5 or 10 seconds, or 10 minutes for near-continuous display). Simulation starts off in both new and existing projects. The default interval is 2 seconds.
 
 Build a new Resolve timeline to see the cursor in Fusion. It appears at the first click, even if there is only one, and glides to each following click on time. The cursor moves in recording coordinates, so it pans and scales with the picture throughout animated zooms.
 
