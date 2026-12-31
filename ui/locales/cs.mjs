@@ -458,7 +458,7 @@ export default {
         emptyEvents: 'Zatím žádné události.',
         clickType: 'Typ kliknutí',
         cursor: {
-            enabled: 'Simulovat kurzor', shape: 'Tvar kurzoru', circle: 'Kolečko', arrow: 'Šipka',
+            enabled: 'Simulovat kurzor', shape: 'Tvar kurzoru', circle: 'Kolečko', arrow: 'Šipka', roundedArrow: 'Zaoblená šipka',
             timeout: 'Viditelnost před kliknutím a po něm', long: '10 minut',
             seconds: (value) => `${value} s`,
         },

@@ -50,7 +50,11 @@ function effectSettings(plan, segment, raster, viewport, media) {
     }) : [];
     const local = crossing.length ? { ...plan, effects: plan.effects.filter((event) => event.clipKey === segment.clipKey) } : plan;
     let { foreground: last, x } = addClickEffects(tools, 'MediaIn1', local, segment, raster);
-    if (!plan.cursor?.enabled && !crossing.length && !fitOutput && !plan.frame?.enabled && scale === 1
+    // Composite at source resolution so every subsequent transform acts on the entire cursor.
+    if (plan.cursor?.enabled) {
+        ({ foreground: last, x } = addCursor(tools, last, x, plan, segment, raster, media));
+    }
+    if (!crossing.length && !fitOutput && !plan.frame?.enabled && scale === 1
         && !zooms.some(({ start }) => start < segment.end) && last === 'MediaIn1') return null;
     let screenSize = scale;
     if (plan.frame?.enabled) {
@@ -96,9 +100,6 @@ function effectSettings(plan, segment, raster, viewport, media) {
     if (crossing.length) {
         const effects = crossing.map((event) => carriedClick(event, plan, media.get(event.clipKey)?.raster ?? raster, viewport ?? raster));
         ({ foreground: last, x } = addClickEffects(tools, last, { ...plan, effects }, segment, viewport ?? raster, x, 'Carry'));
-    }
-    if (plan.cursor?.enabled) {
-        ({ foreground: last, x } = addCursor(tools, last, x, plan, segment, raster, viewport ?? raster, media));
     }
     if (last === 'MediaIn1') return null;
     tools.push(tool('MediaOut1', 'MediaOut', { Input: linked(last), Index: value('"0"') }, x + 140));

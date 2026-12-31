@@ -444,7 +444,7 @@ export default {
         emptyEvents: 'No events yet.',
         clickType: 'Click type',
         cursor: {
-            enabled: 'Simulate cursor', shape: 'Cursor shape', circle: 'Circle', arrow: 'Arrow',
+            enabled: 'Simulate cursor', shape: 'Cursor shape', circle: 'Circle', arrow: 'Arrow', roundedArrow: 'Rounded arrow',
             timeout: 'Visibility before and after clicks', long: '10 minutes',
             seconds: (value) => `${value} s`,
         },

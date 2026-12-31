@@ -1,4 +1,4 @@
-const shapes = Object.freeze(['circle', 'arrow']);
+const shapes = Object.freeze(['circle', 'arrow', 'roundedArrow']);
 const timeouts = Object.freeze([1, 2, 5, 10, 600]);
 
 function readCursor(value) {
