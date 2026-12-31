@@ -20,7 +20,7 @@ Kk Screenflow helps you create multilingual video tutorials from screen recordin
 
 Kk Screenflow is a **DaVinci Resolve Studio** plugin for turning screen recordings into video tutorials. Arrange clips, time click highlights, zooms, and voiceovers, then build editable Resolve timelines in multiple languages from the same sequence.
 
-**Version 0.47.0** · [Download as ZIP](https://github.com/JirkaKrivanek/KkScreenflow/archive/refs/heads/main.zip) · [Detailed specification (Czech)](specification.md)
+**Version 0.48.0** · [Download as ZIP](https://github.com/JirkaKrivanek/KkScreenflow/archive/refs/heads/main.zip) · [Detailed specification (Czech)](specification.md)
 
 In **Translations and voiceovers**, place the cursor in the original script and open **Voice instructions** below it to add ElevenLabs delivery cues. Check several options to combine them in one block, such as `[deep voice, pause]`. Place the cursor inside an existing block to edit it. The menu keeps custom wording and normalizes spacing in the edited block. Proofreading and translation keep bracketed text exactly as written.
 
@@ -48,6 +48,12 @@ Routine successful operations complete without a notification. Notifications pri
 | Windows | `%PROGRAMDATA%\Blackmagic Design\DaVinci Resolve\Support\Workflow Integration Plugins\com.kkscreenflow.resolve` |
 
 Media Pool access requires `WorkflowIntegration.node`. The plugin looks for it next to `main.js` and in `Developer/Workflow Integrations/Examples/SamplePlugin/` within the Resolve Studio installation. Use the module that matches your Resolve version and system architecture.
+
+## Simulated cursor
+
+In the project inspector, open **Interactions** and enable **Simulate cursor**. Choose a translucent gray **Circle** (default) or an **Arrow**. The project saves this choice and the visibility interval (1, 2, 5 or 10 seconds, or 10 minutes for near-continuous display). Simulation starts off in both new and existing projects. The default interval is 2 seconds.
+
+Build a new Resolve timeline to see the cursor in Fusion. It appears at the first click, even if there is only one, and glides to each following click on time. During a long gap it disappears after the selected interval and reappears the same interval before the next click, partway along its path. Overlapping intervals keep it visible. After the last click it stays in place until the interval expires or the recording ends. Click highlights remain independent. When several clicks land on one output frame, the last one sets the cursor position.
 
 ## Click styles
 

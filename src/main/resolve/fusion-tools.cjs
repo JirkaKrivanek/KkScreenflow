@@ -17,4 +17,10 @@ function background(name, inputs, x, y) {
     return tool(name, 'Background', { ...inputs, Depth: value(4) }, x, y);
 }
 
-module.exports = { fixed, value, linked, tool, background, fusionFrame };
+function spline(name, samples) {
+    const keys = [...new Map(samples).entries()].sort(([a], [b]) => a - b);
+    const keyframes = keys.map(([frame, number]) => `[${frame}] = { ${fixed(number)}, Flags = { Linear = true } }`);
+    return `${name} = BezierSpline { KeyFrames = { ${keyframes.join(', ')} } }`;
+}
+
+module.exports = { spline, fixed, value, linked, tool, background, fusionFrame };

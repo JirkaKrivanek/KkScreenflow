@@ -1,3 +1,4 @@
+const { normalizeCursor } = require('../../cursor.cjs');
 const { isCut } = require('../../retime-event.cjs');
 const { resolveClickAppearance } = require('../../click-appearance.cjs');
 const { resolveClickStyle } = require('../../click-event.cjs');
@@ -113,7 +114,7 @@ function planTimelines(data, recordings, properties, base, mode, starts, source 
     const frame = normalizeDeviceFrame(data.frame);
     const projectOutput = normalizeProjectOutput(data.output);
     function output(name, video, tracks) {
-        return { picture, fps, rate: reported, effects, frame: video ? frame : null,
+        return { picture, fps, rate: reported, effects, cursor: normalizeCursor(data.cursor), frame: video ? frame : null,
             output: projectOutput, markers: data.markers,
             count, duration: picture.duration, name, video, tracks, hasCuts: !source.sequence && cuts.length > 0 };
     }

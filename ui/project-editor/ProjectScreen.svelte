@@ -20,6 +20,7 @@
     import FrameColorDialog from './FrameColorDialog.svelte';
     import deviceFrames from '../../src/device-frame.cjs';
     import clickEventModel from '../../src/click-event.cjs';
+    import cursorModel from '../../src/cursor.cjs';
     import clickAppearanceModel from '../../src/click-appearance.cjs';
     import projectMusic from '../../src/project-music.cjs';
     import projectDucking from '../../src/project-ducking.cjs';
@@ -166,6 +167,7 @@
     let outputBin = $state.raw(null);
     let deviceFrame = $state.raw(deviceFrames.normalizeDeviceFrame());
     let clickStyle = $state(clickEventModel.normalizeClickStyle());
+    let cursor = $state.raw(cursorModel.normalizeCursor());
     let clickAppearance = $state.raw(clickAppearanceModel.normalizeClickAppearance());
     let clickInspectorTab = $state('click');
     const clickInspectorTabs = $derived([
@@ -525,6 +527,7 @@
         outputBin = value.outputBin ?? null;
         deviceFrame = deviceFrames.normalizeDeviceFrame(value.frame);
         clickStyle = clickEventModel.normalizeClickStyle(value.clickStyle);
+        cursor = cursorModel.normalizeCursor(value.cursor);
         clickAppearance = clickAppearanceModel.normalizeClickAppearance(value.clickAppearance);
         music = projectMusic.normalizeProjectMusic(value.music);
         sourceAudio = projectDucking.normalizeDucking(value.sourceAudio);
@@ -659,6 +662,15 @@
         fieldWrites = fieldWrites.then(async () => {
             await pendingWrite;
             return value === clickStyle || commitEdit({ kind: 'click-style', expected: clickStyle, clickStyle: value });
+        });
+        return fieldWrites;
+    }
+
+    function editCursor(field, value) {
+        fieldWrites = fieldWrites.then(async () => {
+            await pendingWrite;
+            if (cursor[field] === value) return true;
+            return commitEdit({ kind: 'cursor', expected: cursor, cursor: { ...cursor, [field]: value } });
         });
         return fieldWrites;
     }
@@ -1644,6 +1656,7 @@
                 {deviceFrame} onEditFrame={editDeviceFrame} onChooseFrameColor={(field, trigger) => frameColorField = { field, trigger }}
                 {output} onEditOutput={editOutput}
                 onChooseOutputMedia={(field, trigger) => projectMediaPicker = { mode: 'background', field, trigger }}
+                {cursor} onCursor={editCursor}
                 {clickStyle} {clickAppearance} canApplyClick={events.some(hasClickOverride)}
                 onClickStyle={editClickStyle} onClickAppearance={editClickAppearance} onApplyClick={applyClickToAll}
                 {sourceAudio} onEditSourceAudio={editSourceAudio}

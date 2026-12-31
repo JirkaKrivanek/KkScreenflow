@@ -1,3 +1,4 @@
+const { normalizeCursor, readCursor } = require('../../cursor.cjs');
 const path = require('node:path');
 const { ProjectError, isRecord, replaceManifest } = require('./files.cjs');
 const { readVersion } = require('./versions.cjs');
@@ -55,6 +56,7 @@ function editorData(record) {
         events: editorEvents,
         markers,
         languages,
+        cursor: normalizeCursor(record.data.settings?.cursor),
         clickStyle: normalizeClickStyle(record.data.settings?.clickStyle),
         clickAppearance: normalizeClickAppearance(record.data.settings?.clickAppearance),
         frame: normalizeDeviceFrame(record.data.settings?.frame),
@@ -86,6 +88,15 @@ function applyDeviceFrameEdit(record, { expected, frame }) {
     if (!isDeepStrictEqual(current, base)) throw new ProjectError('device-frame-conflict');
     record.data.settings = { ...record.data.settings, frame: next };
     return { kind: 'device-frame', expected: current, frame: next };
+}
+
+function applyCursorEdit(record, { expected, cursor }) {
+    const current = normalizeCursor(record.data.settings?.cursor);
+    const next = readCursor(cursor);
+    if (!next || !readCursor(expected)) throw new ProjectError('invalid-cursor');
+    if (!isDeepStrictEqual(current, expected)) throw new ProjectError('cursor-conflict');
+    record.data.settings = { ...record.data.settings, cursor: next };
+    return { kind: 'cursor', expected: current, cursor: next };
 }
 
 function applyClickStyleEdit(record, { expected, clickStyle }) {
@@ -279,4 +290,4 @@ function applyEventChange(events, edit, clips) {
 
 module.exports = { editorData, loadEditor, saveSourceClip, saveEvent, applySourceEdit, applyEventEdit, applyVoicesEdit,
     applyInstructionsEdit, applyLanguagesEdit, applyMarkersEdit, applyOutputBinEdit, applyDeviceFrameEdit,
-    applyMusicEdit, applySourceAudioEdit, applyOutputEdit, applyClickStyleEdit, applyClickAppearanceEdit };
+    applyMusicEdit, applySourceAudioEdit, applyOutputEdit, applyCursorEdit, applyClickStyleEdit, applyClickAppearanceEdit };

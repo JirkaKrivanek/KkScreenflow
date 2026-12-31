@@ -443,6 +443,11 @@ export default {
         addClickShort: 'Click',
         emptyEvents: 'No events yet.',
         clickType: 'Click type',
+        cursor: {
+            enabled: 'Simulate cursor', shape: 'Cursor shape', circle: 'Circle', arrow: 'Arrow',
+            timeout: 'Visibility before and after clicks', long: '10 minutes',
+            seconds: (value) => `${value} s`,
+        },
         clickAppearance: {
             click: 'Click',
             effect: 'Click effect',
@@ -571,6 +576,8 @@ export default {
             'invalid-project-name': 'Enter a project name.',
             'project-name-conflict': 'The project name changed. Reopen the project.',
             'invalid-event': 'Check the event type, frame, and values.',
+            'invalid-cursor': 'Check the cursor settings.',
+            'cursor-conflict': 'The cursor settings changed. Reopen the project.',
             'invalid-click-appearance': 'Check the click effect settings.',
             'click-appearance-conflict': 'The click effect settings changed. Reopen the project.',
             'invalid-click-style': 'Select a valid click style.',

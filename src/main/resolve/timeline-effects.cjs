@@ -5,26 +5,14 @@ const { ResolveError } = require('./bridge.cjs');
 const { outputZooms } = require('../../zoom-event.cjs');
 const { clickTiming } = require('../../click-animation.cjs');
 
-const { fixed, value, linked, tool, background, fusionFrame } = require('./fusion-tools.cjs');
+const { spline, fixed, value, linked, tool, background, fusionFrame } = require('./fusion-tools.cjs');
 const { addDeviceFrame } = require('./fusion-device-frame.cjs');
+const { coordinate, zoomSamples } = require('./fusion-zoom.cjs');
+const { addCursor } = require('./fusion-cursor.cjs');
 const { addClickEffects } = require('./fusion-clicks.cjs');
 
 function contentScale(plan) {
     return (plan.frame?.contentScale ?? 100) / 100;
-}
-
-function spline(name, samples) {
-    const keys = [...new Map(samples).entries()].sort(([a], [b]) => a - b);
-    const keyframes = keys.map(([frame, number]) => `[${frame}] = { ${fixed(number)}, Flags = { Linear = true } }`);
-    return `${name} = BezierSpline { KeyFrames = { ${keyframes.join(', ')} } }`;
-}
-
-function coordinate(event, raster, size, screenScale) {
-    const center = (axis, dimension) => {
-        const offset = (.5 - (event.point[axis] + .5) / dimension) * screenScale[axis];
-        return Math.min(size / 2, Math.max(1 - size / 2, .5 + size * offset));
-    };
-    return { x: center('x', raster.width), y: 1 - center('y', raster.height), size };
 }
 
 function needsOutputCanvas(raster, viewport) {
@@ -62,7 +50,7 @@ function effectSettings(plan, segment, raster, viewport, media) {
     }) : [];
     const local = crossing.length ? { ...plan, effects: plan.effects.filter((event) => event.clipKey === segment.clipKey) } : plan;
     let { foreground: last, x } = addClickEffects(tools, 'MediaIn1', local, segment, raster);
-    if (!crossing.length && !fitOutput && !plan.frame?.enabled && scale === 1
+    if (!plan.cursor?.enabled && !crossing.length && !fitOutput && !plan.frame?.enabled && scale === 1
         && !zooms.some(({ start }) => start < segment.end) && last === 'MediaIn1') return null;
     let screenSize = scale;
     if (plan.frame?.enabled) {
@@ -94,21 +82,8 @@ function effectSettings(plan, segment, raster, viewport, media) {
         screenScale.y *= fit * raster.height / height;
     }
     if (zooms.length) {
-        let previous = { x: .5, y: .5, size: 1 };
-        const samples = [[Math.min(0, zooms[0].start), previous]];
-        for (const { event, start, end: boundary } of zooms) {
-            const clipEnd = plan.picture.byKey?.get(segment.clipKey)?.end ?? plan.picture.duration;
-            const end = Math.max(start + 1, Math.min(clipEnd - 1, boundary));
-            const target = coordinate(event, raster, event.scale / 100, screenScale);
-            const steps = Math.min(16, end - start);
-            for (let i = 0; i <= steps; i += 1) {
-                const t = i / steps;
-                const mix = t * t * (3 - 2 * t);
-                const values = Object.fromEntries(['x', 'y', 'size'].map((key) => [key, previous[key] + (target[key] - previous[key]) * mix]));
-                samples.push([start + Math.round((end - start) * t), values]);
-            }
-            previous = target;
-        }
+        const clipEnd = plan.picture.byKey?.get(segment.clipKey)?.end ?? plan.picture.duration;
+        const samples = zoomSamples(zooms, raster, screenScale, clipEnd);
         // Independent, clamped values preserve the same center during a return to 100% as the editor preview.
         for (const key of ['x', 'y', 'size']) {
             tools.push(spline(`Zoom_${key}`, samples.map(([frame, values]) => [fusionFrame(segment, frame), values[key]])));
@@ -121,6 +96,9 @@ function effectSettings(plan, segment, raster, viewport, media) {
     if (crossing.length) {
         const effects = crossing.map((event) => carriedClick(event, plan, media.get(event.clipKey)?.raster ?? raster, viewport ?? raster));
         ({ foreground: last, x } = addClickEffects(tools, last, { ...plan, effects }, segment, viewport ?? raster, x, 'Carry'));
+    }
+    if (plan.cursor?.enabled) {
+        ({ foreground: last, x } = addCursor(tools, last, x, plan, segment, raster, viewport ?? raster, media));
     }
     if (last === 'MediaIn1') return null;
     tools.push(tool('MediaOut1', 'MediaOut', { Input: linked(last), Index: value('"0"') }, x + 140));

@@ -265,3 +265,19 @@ test('moving and deleting an event group each write one history entry and confli
     assert.deepEqual(new Set((await apply('undo')).events), new Set([...moved, untouched]));
     assert.deepEqual((await apply('redo')).events, [untouched]);
 });
+
+test('cursor settings persist, reject invalid and stale edits and support undo and redo', async (t) => {
+    const { directory, id } = await createProject(await temporaryDirectory(t), 'Cursor', 'First version');
+    const apply = (action, edit) => editProject(directory, id, 'v1', action, edit);
+    const expected = { enabled: false, shape: 'circle', timeout: 2 };
+    const cursor = { enabled: true, shape: 'arrow', timeout: 600 };
+    const save = (value) => apply('commit', { kind: 'cursor', expected, cursor: value });
+    for (const invalid of [{ enabled: 1 }, { timeout: 3 }, { shape: 'pointer' }]) {
+        await assert.rejects(save({ ...cursor, ...invalid }), { code: 'invalid-cursor' });
+    }
+    await save(cursor);
+    assert.deepEqual((await readEditor(directory, id, 'v1')).cursor, cursor);
+    await assert.rejects(save(cursor), { code: 'cursor-conflict' });
+    assert.deepEqual((await apply('undo')).cursor, expected);
+    assert.deepEqual((await apply('redo')).cursor, cursor);
+});

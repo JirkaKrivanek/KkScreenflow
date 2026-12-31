@@ -457,6 +457,11 @@ export default {
         addClickShort: 'Kliknutí',
         emptyEvents: 'Zatím žádné události.',
         clickType: 'Typ kliknutí',
+        cursor: {
+            enabled: 'Simulovat kurzor', shape: 'Tvar kurzoru', circle: 'Kolečko', arrow: 'Šipka',
+            timeout: 'Viditelnost před kliknutím a po něm', long: '10 minut',
+            seconds: (value) => `${value} s`,
+        },
         clickAppearance: {
             click: 'Kliknutí',
             effect: 'Efekt kliknutí',
@@ -585,6 +590,8 @@ export default {
             'invalid-project-name': 'Zadej název projektu.',
             'project-name-conflict': 'Název projektu byl mezitím změněn. Otevři projekt znovu.',
             'invalid-event': 'Zkontroluj typ události, snímek a nastavené hodnoty.',
+            'invalid-cursor': 'Zkontroluj nastavení kurzoru.',
+            'cursor-conflict': 'Nastavení kurzoru se mezitím změnilo. Otevři projekt znovu.',
             'invalid-click-appearance': 'Zkontroluj nastavení efektu kliknutí.',
             'click-appearance-conflict': 'Nastavení efektu kliknutí se mezitím změnilo. Otevři projekt znovu.',
             'invalid-click-style': 'Vyber platný styl kliknutí.',

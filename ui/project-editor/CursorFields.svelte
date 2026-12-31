@@ -1,0 +1,49 @@
+<script>
+    import model from '../../src/cursor.cjs';
+
+    let { cursor, text, disabled, onChange } = $props();
+
+    async function change(field, input) {
+        const checkbox = field === 'enabled';
+        await onChange(field, checkbox ? input.checked : field === 'timeout' ? Number(input.value) : input.value);
+        if (checkbox) input.checked = cursor.enabled;
+        else input.value = cursor[field];
+    }
+</script>
+
+<div>
+    <label class="checkbox">
+        <input type="checkbox" checked={cursor.enabled} {disabled}
+            onchange={(event) => change('enabled', event.currentTarget)} />
+        {text.enabled}
+    </label>
+    {#each ['shape', 'timeout'] as field}
+        <label>
+            {text[field]}
+            <select value={cursor[field]} disabled={disabled || !cursor.enabled}
+                onchange={(event) => change(field, event.currentTarget)}>
+                {#each field === 'shape' ? model.shapes : model.timeouts as option}
+                    <option value={option}>{field === 'shape' ? text[option] : option === 600 ? text.long : text.seconds(option)}</option>
+                {/each}
+            </select>
+        </label>
+    {/each}
+</div>
+
+<style>
+    div { display: grid; gap: 8px; }
+    label { display: grid; gap: 3px; color: var(--muted); font-size: 12px; }
+    .checkbox { display: flex; align-items: center; gap: 6px; color: var(--text); font-size: 13px; font-weight: 650; }
+    input { margin: 0; accent-color: var(--accent); }
+    select {
+        min-width: 0;
+        min-height: 29px;
+        padding: 4px 6px;
+        border: 1px solid var(--border-strong);
+        border-radius: var(--radius-control);
+        background: var(--canvas);
+        color: var(--text);
+        font: 13px system-ui, sans-serif;
+    }
+    select:disabled { opacity: .55; }
+</style>

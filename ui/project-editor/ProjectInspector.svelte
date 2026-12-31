@@ -9,6 +9,7 @@
     import InstructionLibrary from '../components/voice-instructions/InstructionLibrary.svelte';
     import MarkdownField from '../components/voice-instructions/MarkdownField.svelte';
     import DeviceFrameFields from './DeviceFrameFields.svelte';
+    import CursorFields from './CursorFields.svelte';
     import ClickAppearanceFields from './ClickAppearanceFields.svelte';
     import ProjectAudioFields from './ProjectAudioFields.svelte';
     import ProjectOutputFields from './ProjectOutputFields.svelte';
@@ -19,7 +20,7 @@
         languages, canAddLanguage, onAddLanguage, onRemoveLanguage,
         glossary, onGlossary, onPrimary, outputBin, onChooseBin, onClearBin, selectedTab, onSelectTab,
         deviceFrame, onEditFrame, onChooseFrameColor, sourceAudio, onEditSourceAudio, music, onEditMusic, onChooseMusic,
-        output, onEditOutput, onChooseOutputMedia, clickStyle, clickAppearance, canApplyClick, onClickStyle, onClickAppearance, onApplyClick,
+        output, onEditOutput, onChooseOutputMedia, cursor, onCursor, clickStyle, clickAppearance, canApplyClick, onClickStyle, onClickAppearance, onApplyClick,
     } = $props();
     const id = $props.id();
     const nameId = `${id}-name`;
@@ -166,6 +167,9 @@
                         </header>
                         <ClickAppearanceFields {text} style={clickStyle} values={clickAppearance}
                             disabled={busy} onStyle={onClickStyle} onChange={onClickAppearance} />
+                    </section>
+                    <section class="divided">
+                        <CursorFields {cursor} text={text.cursor} disabled={busy} onChange={onCursor} />
                     </section>
                 {:else if tab.id === 'music'}
                     <ProjectAudioFields {sourceAudio} {music} text={text.music} disabled={busy}

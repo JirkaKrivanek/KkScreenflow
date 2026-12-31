@@ -7,7 +7,7 @@ const { readProjectLanguages } = require('../../project-languages.cjs');
 const { applyGlossaryEdit, narrationChanges } = require('./narration-text.cjs');
 const { applySourceEdit, applyEventEdit, applyVoicesEdit, applyInstructionsEdit, applyLanguagesEdit, applyMarkersEdit,
     applyOutputBinEdit, applyDeviceFrameEdit, applyMusicEdit, applySourceAudioEdit, applyOutputEdit,
-    applyClickStyleEdit, applyClickAppearanceEdit, editorData } = require('./editor.cjs');
+    applyCursorEdit, applyClickStyleEdit, applyClickAppearanceEdit, editorData } = require('./editor.cjs');
 
 const { migrateRetimeEvents, migrateRetimeHistory } = require('./retime-migration.cjs');
 const { applyClipsEdit } = require('./source-clips.cjs');
@@ -75,6 +75,7 @@ function reverseEdit(edit) {
     if (edit?.kind === 'device-frame') return { ...edit, frame: edit.expected, expected: edit.frame };
     if (edit?.kind === 'music') return { ...edit, music: edit.expected, expected: edit.music };
     if (edit?.kind === 'source-audio') return { ...edit, sourceAudio: edit.expected, expected: edit.sourceAudio };
+    if (edit?.kind === 'cursor') return { ...edit, cursor: edit.expected, expected: edit.cursor };
     if (edit?.kind === 'click-style') return { ...edit, clickStyle: edit.expected, expected: edit.clickStyle };
     if (edit?.kind === 'click-appearance') return { ...edit, clickAppearance: edit.expected, expected: edit.clickAppearance };
     if (edit?.kind === 'output') return { ...edit, output: edit.expected, expected: edit.output };
@@ -112,6 +113,7 @@ async function editProject(directory, id, versionId, action, edit, validate) {
     else if (edit?.kind === 'device-frame') applied = applyDeviceFrameEdit(version, edit);
     else if (edit?.kind === 'music') applied = applyMusicEdit(version, edit);
     else if (edit?.kind === 'source-audio') applied = applySourceAudioEdit(version, edit);
+    else if (edit?.kind === 'cursor') applied = applyCursorEdit(version, edit);
     else if (edit?.kind === 'click-style') applied = applyClickStyleEdit(version, edit);
     else if (edit?.kind === 'click-appearance') applied = applyClickAppearanceEdit(version, edit);
     else if (edit?.kind === 'output') applied = applyOutputEdit(version, edit);
