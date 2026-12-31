@@ -20,7 +20,7 @@ Kk Screenflow helps you create multilingual video tutorials from screen recordin
 
 Kk Screenflow is a **DaVinci Resolve Studio** plugin for turning screen recordings into video tutorials. Arrange clips, time click highlights, zooms, and voiceovers, then build editable Resolve timelines in multiple languages from the same sequence.
 
-**Version 0.50.1** · [Download as ZIP](https://github.com/JirkaKrivanek/KkScreenflow/archive/refs/heads/main.zip) · [Detailed specification (Czech)](specification.md)
+**Version 0.50.2** · [Download as ZIP](https://github.com/JirkaKrivanek/KkScreenflow/archive/refs/heads/main.zip) · [Detailed specification (Czech)](specification.md)
 
 In **Translations and voiceovers**, place the cursor in the original script and open **Voice instructions** below it to add ElevenLabs delivery cues. Check several options to combine them in one block, such as `[deep voice, pause]`. Place the cursor inside an existing block to edit it. The menu keeps custom wording and normalizes spacing in the edited block. Proofreading and translation keep bracketed text exactly as written.
 
@@ -107,7 +107,7 @@ Click markers and collapsed Cuts use larger diamonds and icons for visibility. N
 
 Zoom blocks use their exact start and end as snap points. Both edges stay aligned while moving or resizing a zoom around an expanded Cut.
 
-A recorded voiceover block starts at its playback cue and ends at the end of the longest current recording among the enabled languages. Snapping uses those boundaries, including when a Cut is expanded. Preview playback uses the primary language and can end sooner.
+A recorded voiceover block starts at its playback cue and ends at the end of the longest current recording among the enabled languages. Snapping uses those boundaries, including when a Cut is expanded. When you snap the start of one recorded voiceover to the end of another, or vice versa, the editor chooses the closest frame that avoids overlap. If the audio ends between frames, a short gap can remain. Preview playback uses the primary language and can end sooner.
 
 Duration events in the same track can share a row whenever their time ranges do not overlap, including when a small gap separates them. Drag an event's start or end handle to trim that event. When two events touch, grab the handle just inside the event you want to trim. The timeline updates the rows after you release the handle.
 

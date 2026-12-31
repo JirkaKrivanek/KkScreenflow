@@ -14,7 +14,7 @@
     import { createRetimePlacement, placeRetime, trimRetime } from './retime-placement.mjs';
     import EventIcon from './EventIcon.svelte';
     import ActionIcon from '../components/ActionIcon.svelte';
-    import { nearestBoundary, pickSnap, sourceSnapPoints, snapPointsWithPlayhead } from './timeline-snapping.mjs';
+    import { nearestBoundary, pickSnap, sourceSnapPoints, snapPointsWithPlayhead, voiceoverJoinAnchor } from './timeline-snapping.mjs';
     import { createGroupPlacement, eventTimeRange } from './group-placement.mjs';
 
     const { shiftedFrame, hasSourceRange, sourceRangeLimits, canOffsetEvent } = projectEvents;
@@ -275,7 +275,7 @@
         // Keep the committed playhead as the target while a drag previews a different playhead position.
         const playhead = gesture.item ? { frame, retimeOffset } : null;
         gesture.snap = active ? pickSnap(snapPointsWithPlayhead(points, clock, playhead), anchors, timelineWidth / clock.duration,
-            gesture.snap, gesture.item?.id, resolve) : null;
+            gesture.snap, gesture.item?.id, resolve, gesture.item?.type === 'voiceover' && voiceoverDurations.has(gesture.item.id)) : null;
         snapGuide = gesture.snap?.time ?? null;
         return gesture.snap?.value;
     }
@@ -303,6 +303,9 @@
             anchors.push({ edge: 'end', time: end });
         }
         return snap(anchors, (edge, target, point) => {
+            if (voiceDuration > 0 && point.voiceEdge && point.voiceEdge !== edge) {
+                return voiceoverJoinAnchor(clock, edge, target, voiceDuration);
+            }
             const voiceEnd = edge === 'end' && voiceDuration > 0;
             const outputTime = voiceEnd ? clock.outputTime?.(target) ?? target : target;
             if (voiceEnd && outputTime < voiceDuration) return null;
@@ -499,7 +502,7 @@
         const pixelTime = clock.duration / timelineWidth;
         const anchors = [{ edge: 'start', time }];
         if (end > start) anchors.push({ edge: 'end', time: time + end - start });
-        const snapped = snap(anchors, (edge, point) => group.exact(point, edge), gesture.snapPoints);
+        const snapped = snap(anchors, (edge, target, point) => group.exact(target, edge, point.voiceEdge), gesture.snapPoints);
         if (snapped) {
             gesture.search = null;
             previewGroup(snapped, playhead);

@@ -1,6 +1,6 @@
 import retime from '../../src/retime-event.cjs';
 import projectEvents from '../../src/project-event.cjs';
-import { voiceoverEndTime } from './source-time.mjs';
+import { firstFrame, voiceoverEndTime } from './source-time.mjs';
 
 const { hasSourceRange } = projectEvents;
 const capturePixels = 8;
@@ -12,11 +12,11 @@ export function sourceSnapPoints(clock, markers, events, voiceoverDurations) {
     for (const event of events) {
         if (event.frame >= clock.count) continue;
         const start = clock.eventPosition?.(event) ?? clock.position(event.frame);
-        points.push({ time: start, itemId: event.id });
         const voiceDuration = event.type === 'voiceover' ? voiceoverDurations.get(event.id) : 0;
+        points.push(voiceDuration > 0 ? { time: start, itemId: event.id, voiceEdge: 'start' } : { time: start, itemId: event.id });
         if (voiceDuration > 0) {
             const end = voiceoverEndTime(clock, event, start, voiceDuration);
-            if (end <= clock.duration) points.push({ time: end, itemId: event.id });
+            if (end <= clock.duration) points.push({ time: end, itemId: event.id, voiceEdge: 'end' });
         } else if ((event.type === 'zoom' && clock.picture) || (hasSourceRange(event) && event.frame + event.durationFrames <= clock.count)
             || (retime.isFreeze(event) && clock.picture)) {
             points.push({ time: clock.eventEnd?.(event) ?? clock.boundary(event.frame + event.durationFrames), itemId: event.id });
@@ -34,12 +34,31 @@ export function snapPointsWithPlayhead(points, clock, playhead) {
     return index < 0 ? [...points, point] : [...points.slice(0, index), point, ...points.slice(index)];
 }
 
+// A recording can end between frames. Search in playback time so an expanded
+// cut never counts towards its duration. Keep exact joins stable despite float noise.
+export function voiceoverJoinAnchor(clock, edge, target, duration) {
+    const playback = clock.playback ?? clock;
+    const time = clock.outputTime?.(target) ?? target;
+    const after = edge === 'start';
+    const start = after ? time : time - duration;
+    const epsilon = 1e-8;
+    const { picture, fps, count, position } = playback;
+    if (picture) {
+        const index = after ? Math.ceil((start - epsilon) * fps) : Math.floor((start + epsilon) * fps);
+        return index < 0 || index >= picture.duration ? null : picture.fromOutput(index);
+    }
+    const frame = after
+        ? firstFrame(0, count - 1, (i) => position(i) >= start - epsilon)
+        : firstFrame(0, count - 1, (i) => position(i) > start + epsilon) - 1;
+    return frame < 0 || frame >= count ? null : { frame, retimeOffset: 0 };
+}
+
 export function nearestBoundary(clock, time) {
     const frame = clock.nearestFrame(time);
     return Math.abs(clock.boundary(clock.count) - time) < Math.abs(clock.position(frame) - time) ? clock.count : frame;
 }
 
-export function pickSnap(points, anchors, pixelsPerSecond, previous, itemId, resolve) {
+export function pickSnap(points, anchors, pixelsPerSecond, previous, itemId, resolve, movingVoice = false) {
     if (!(pixelsPerSecond > 0)) return null;
     if (previous) {
         const anchor = anchors.find(({ edge }) => edge === previous.edge);
@@ -56,6 +75,9 @@ export function pickSnap(points, anchors, pixelsPerSecond, previous, itemId, res
             const delta = point.time - anchor.time;
             if (delta > bestDistance) break;
             if (Math.abs(delta) > bestDistance || (itemId && point.itemId === itemId)) continue;
+            // A coincident playhead or marker must not undo the directional rounding.
+            if (movingVoice && best?.time === point.time && best.edge === anchor.edge
+                && best.point.voiceEdge && best.point.voiceEdge !== anchor.edge) continue;
             const value = resolve(anchor.edge, point.time, point);
             if (!value) continue;
             bestDistance = Math.abs(delta);

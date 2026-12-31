@@ -157,3 +157,13 @@ test('when the group cannot fit, no candidate is returned', () => {
     });
     assert.equal(nearest(placement, 8), null);
 });
+
+test('snapping a group by a voiceover keeps both joins clear of the stationary recording', () => {
+    const placement = setup([point('a', 5, 'voiceover'), point('b', 3), point('fixed', 40, 'voiceover')],
+        ['a', 'b'], { durations: new Map([['a', 1.01], ['fixed', 1.01]]) });
+    assert.deepEqual(frames(placement.exact(4, 'end', 'start')), [29, 27]);
+    assert.equal(placement.exact(5.01, 'start', 'end'), null); // The click would land inside fixed.
+    const trailing = setup([point('a', 5, 'voiceover'), point('b', 25), point('fixed', 40, 'voiceover')],
+        ['a', 'b'], { durations: new Map([['a', 1.01], ['fixed', 1.01]]) });
+    assert.deepEqual(frames(trailing.exact(5.01, 'start', 'end')), [51, 71]);
+});

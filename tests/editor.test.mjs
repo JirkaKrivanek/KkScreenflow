@@ -27,7 +27,7 @@ import { retainedBins, visibleRows, scrollAnchors } from '../ui/project-editor/m
 import { shortcutAction, shortcutLabel } from '../ui/shortcuts.mjs';
 import { eventDurationLabel, eventJumpAnchor, eventLanes, eventTracks, fitPicture, longestVoiceovers, markerBox, rasterSize, videoPoint } from '../ui/project-editor/event-layout.mjs';
 import { voiceoverCues } from '../ui/project-editor/preview-audio.mjs';
-import { nearestBoundary, pickSnap, sourceSnapPoints, snapPointsWithPlayhead } from '../ui/project-editor/timeline-snapping.mjs';
+import { nearestBoundary, pickSnap, sourceSnapPoints, snapPointsWithPlayhead, voiceoverJoinAnchor } from '../ui/project-editor/timeline-snapping.mjs';
 import { sequenceSources, sequenceTiming, sequencePlayback, storeSequenceItem } from '../ui/project-editor/sequence-time.mjs';
 
 test('sequence preview and edit coordinates agree on clip boundaries across frame rates', () => {
@@ -479,6 +479,39 @@ test('output bin changes participate in durable undo and redo', async (t) => {
     assert.deepEqual((await edit('redo')).outputBin, bin);
 });
 
+test('voiceover joins round outwards in either direction and preserve exact frame boundaries', () => {
+    const clock = outputClock(sourceClock({ fps: 30, frames: 300 }, null, 10), [], 30);
+    for (const [seconds, frames] of [[1, 30], [1.01, 31], [1.02, 31], [1.1, 33]]) {
+        for (const edge of ['start', 'end']) {
+            const after = edge === 'start';
+            const fixed = { id: 'fixed', type: 'voiceover', frame: 90 };
+            const durations = new Map([['fixed', seconds], ['moving', seconds]]);
+            const points = sourceSnapPoints(clock, [], [fixed], durations);
+            const time = after ? 3 + seconds : 3;
+            const targets = snapPointsWithPlayhead(points, clock, fixed);
+            const snap = pickSnap(targets, [{ edge, time }], 100, null, 'moving', (side, target, point) =>
+                point.voiceEdge && point.voiceEdge !== side ? voiceoverJoinAnchor(clock, side, target, seconds)
+                    : clock.nearestAnchor(target), true);
+            assert.equal(snap.value.frame, 90 + (after ? frames : -frames));
+            const moving = { id: 'moving', type: 'voiceover', ...snap.value };
+            assert.equal(eventLanes([moving, fixed], clock, 1000, durations).lanes, 1);
+        }
+    }
+});
+
+test('voiceover joins respect indexed timestamps, timeline limits and output offsets', () => {
+    const source = sourceClock({ fps: 10, frames: 4 }, { starts: [0, .11, .18, .32], end: .4 }, .4);
+    const clock = outputClock(source, [], 10);
+    assert.equal(voiceoverJoinAnchor(clock, 'start', .19, .1).frame, 3);
+    assert.equal(voiceoverJoinAnchor(clock, 'end', .32, .15).frame, 1);
+    assert.equal(voiceoverJoinAnchor(clock, 'start', .33, .1), null);
+    assert.equal(voiceoverJoinAnchor(clock, 'end', .11, .12), null);
+    const hold = { id: 'hold', type: 'freeze', frame: 1, durationMs: 1000 };
+    const playback = outputClock(source, [hold], 10);
+    assert.deepEqual(voiceoverJoinAnchor(playback, 'start', .21, .1), { frame: 1, retimeOffset: 2 });
+    assert.deepEqual(voiceoverJoinAnchor(playback, 'end', .4, .11), { frame: 1, retimeOffset: 1 });
+});
+
 test('timeline snap points cover event boundaries, reject self targets and stay captured briefly', () => {
     const clock = sourceClock({ fps: 10, frames: 40 }, null, 4);
     const events = [
@@ -909,6 +942,10 @@ test('a voiceover spanning an expanded cut draws and snaps to the same end', () 
     const [start, end] = sourceSnapPoints(clock, [], [voice], durations).map(({ time }) => time);
     assert.equal(start, cue.start);
     assert.equal(end, clock.displayTime(cue.end));
+    const after = voiceoverJoinAnchor(clock, 'start', end, .3);
+    assert.equal(playback.position(after.frame, after.retimeOffset), 2.5);
+    const before = voiceoverJoinAnchor(clock, 'end', 3.5, 1.25);
+    assert.equal(playback.position(before.frame, before.retimeOffset), 1.2);
     assert.ok(Math.abs(box.left + box.width - end / clock.duration * width) < 1e-8);
 });
 

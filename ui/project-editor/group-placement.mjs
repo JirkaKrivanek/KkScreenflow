@@ -4,7 +4,7 @@ import zoomEvents from '../../src/zoom-event.cjs';
 import { firstFrame } from './source-time.mjs';
 import cutPlacement from '../../src/cut-placement.cjs';
 import { createRetimePlacement, placeRetime } from './retime-placement.mjs';
-import { nearestBoundary } from './timeline-snapping.mjs';
+import { nearestBoundary, voiceoverJoinAnchor } from './timeline-snapping.mjs';
 
 const { hasSourceRange, sameEvent } = projectEvents;
 const { isCut, isRetime, retimeSourceEnd } = retimeEvents;
@@ -163,7 +163,15 @@ export function createGroupPlacement({ clock, allEvents, group, grabbed, duratio
         return { value: { index, clock: active, moved, changes, item: moved.get(grabbed.id) } };
     }
 
-    function exact(target, edge) {
+    function exact(target, edge, voiceEdge) {
+        const duration = grabbed.type === 'voiceover' && durations.get(grabbed.id);
+        if (duration > 0 && voiceEdge && voiceEdge !== edge) {
+            const anchor = voiceoverJoinAnchor(clock, edge, target, duration);
+            if (!anchor) return null;
+            const start = clock.position(anchor.frame, anchor.retimeOffset);
+            const result = probe(indexAt(start)).value;
+            return result && Math.abs(result.clock.eventPosition(result.item) - start) <= epsilon ? result : null;
+        }
         const offset = edge === 'end' ? ranges.get(grabbed.id).end - origin : 0;
         const result = probe(indexAt(target - offset)).value;
         if (!result) return null;
