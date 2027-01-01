@@ -6,7 +6,7 @@
     import PointHud from './PointHud.svelte';
     import ClickEffects from './ClickEffects.svelte';
     import { clickPulsesAtFrame } from './click-preview.mjs';
-    import { fitPicture } from './event-layout.mjs';
+    import { fitPicture, previewTarget } from './event-layout.mjs';
     import { formatFrameDuration, formatFrameTime } from './source-time.mjs';
     import { zoomAtFrame, zoomTransform } from './zoom-preview.mjs';
     import { createPreviewAudio, voiceoverCues } from './preview-audio.mjs';
@@ -14,7 +14,7 @@
 
     let {
         clip, media, clock, frame, loading, unavailable, indexPending, text, onDuration, onSeek, onPlaybackFrame,
-        raster, display, selected, editing, onGeometry, onPoint, events, clickStyle, clickAppearance, showEffectsPreview, onTogglePreview, scaleControl, projectName,
+        raster, display, selected, selectedRaster, editing, onGeometry, onPoint, events, clickStyle, clickAppearance, showEffectsPreview, onTogglePreview, scaleControl, projectName,
         shortcuts, platform, recordings, visibleEvents, primaryLanguage, audioSettings, loadAudio, timelineClock, scrubClock = timelineClock, retimeOffset = 0,
         sources,
     } = $props();
@@ -33,11 +33,13 @@
     let wheelStep;
     let retimed;
     const outputPosition = $derived(timelineClock?.position(frame, retimeOffset) ?? 0);
-    let zoomView = $derived(selected && scaleControl?.preview != null && !playing
+    const targetPoint = $derived(previewTarget(selected, playing, unreadable));
+    const previewingScale = $derived(selected && scaleControl?.preview != null && !playing);
+    let zoomView = $derived(previewingScale
         ? { to: { ...selected, scale: scaleControl.preview } }
         : zoomAtFrame(sources ? events.filter((event) => clock.byFrame(event.frame).clipKey === clip.clipKey) : events,
             timelineClock, frame, retimeOffset));
-    let transform = $derived(showEffectsPreview ? zoomTransform(picture, raster, zoomView) : null);
+    let transform = $derived(showEffectsPreview ? zoomTransform(picture, previewingScale ? selectedRaster : raster, zoomView) : null);
     let reduceMotion = $state(false);
     let clicks = $derived((visibleEvents ?? events).filter((event) => event.type === 'click'));
     let clickPulses = $derived(showEffectsPreview && playing
@@ -357,10 +359,10 @@
                 </div>
             {/if}
         {/each}
-        {#if picture && raster && selected?.point && frame === selected.frame && !playing && !unreadable}
+        {#if picture && selectedRaster && targetPoint}
             {#key selected.id}
                 <PointHud bounds={picture} canvasWidth={width} canvasHeight={height} {text}
-                    {raster} point={selected.point} disabled={editing} {transform} {scaleControl}
+                    raster={selectedRaster} point={targetPoint} disabled={editing} {transform} {scaleControl}
                     label={selected.type === 'click' ? text.setClickPoint : text.setZoomPoint} {onPoint} />
             {/key}
         {/if}

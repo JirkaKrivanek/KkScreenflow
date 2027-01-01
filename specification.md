@@ -32,7 +32,9 @@ Po výběru klipu klikni na **Vytvořit časovou osu**. V dialogu zadej základ 
 
 ### Událost kliknutí
 
-V panelu **Události** samostatná ikona **Kliknutí** přidá Single na aktuální snímek doprostřed obrazu. Kliknutí lze vybrat ze seznamu nebo ze značky na časové ose. Při výběru se náhled posune na jeho zdrojový snímek. I kliknutí na stejném snímku mají samostatně volitelné značky. Na snímku vybrané události lze terčík přesunout kliknutím či tažením přímo v obraze. Inspektor umožňuje změnit variantu na Double nebo Long, upravit číslo snímku a souřadnice X a Y nebo kliknutí odstranit.
+Při výběru jediného **Kliknutí** nebo **Zoomu** lze v pozastaveném náhledu přesunout záměrný kříž kliknutím nebo tažením bez ohledu na polohu playheadu. Posun playheadu výběr zachová. Během přehrávání se kříž skryje. Pokud je bod mimo viditelný výřez, kříž u okraje ukáže šipkou jeho směr. I při zobrazení jiného klipu se souřadnice ukládají v rozlišení klipu vybrané události.
+
+V panelu **Události** samostatná ikona **Kliknutí** přidá Single na aktuální snímek doprostřed obrazu. Kliknutí lze vybrat ze seznamu nebo ze značky na časové ose. Výběr ponechá playhead na místě. I kliknutí na stejném snímku mají samostatně volitelné značky. Inspektor umožňuje změnit variantu na Double nebo Long, upravit číslo snímku a souřadnice X a Y nebo kliknutí odstranit.
 
 Každé kliknutí má v `data.events` souboru `version.json` stabilní ID, typ `click`, variantu `single`, `double` nebo `long`, číslo snímku od nuly a bod v pixelech původního obrazu od levého horního rohu. V rozhraní se snímky číslují od jedničky. Při přehrávání se zapnutým náhledem efektů je v obraze vidět jeden puls pro Single, dva pro Double a delší zvýraznění pro Long. Náhled promítá souřadnice přes aktuální výřez zoomu. Sestavení osy vytvoří editovatelnou animaci ve Fusion se světlým středem, rozšiřujícím se tyrkysovým kruhem s tmavým obrysem a doznívajícím vnějším kruhem. Double opakuje puls a Long podrží střed před rozšířením.
 

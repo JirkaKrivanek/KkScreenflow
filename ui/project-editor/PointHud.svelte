@@ -1,6 +1,6 @@
 <script>
     import { onDestroy } from 'svelte';
-    import { displayPoint, videoPoint } from './event-layout.mjs';
+    import { reticlePosition, videoPoint } from './event-layout.mjs';
     import { draggedValue } from './numeric-drag.mjs';
 
     let { bounds, canvasWidth, canvasHeight, text, raster, point, label, disabled, onPoint, transform, scaleControl } = $props();
@@ -9,7 +9,7 @@
     let drag;
     let shown = $derived(draft ?? point);
     let inBounds = $derived(shown.x < raster.width && shown.y < raster.height);
-    let { x, y } = $derived(displayPoint(shown, bounds, raster, transform));
+    let { x, y, angle } = $derived(reticlePosition(shown, bounds, raster, transform));
     let ringDiameter = $derived(feedback ? 64 * Math.sqrt(feedback.scale / scaleControl.min) : 0);
 
     onDestroy(() => {
@@ -126,7 +126,11 @@
                 style:width={`${ringDiameter}px`}></span>
         {/if}
         <span class="reticle" aria-hidden="true"
-            style:left={`${x}px`} style:top={`${y}px`}></span>
+            style:left={`${x}px`} style:top={`${y}px`}>
+            {#if angle !== null}
+                <span class="direction" style:transform={`rotate(${angle}rad)`}></span>
+            {/if}
+        </span>
     {/if}
 </button>
 
@@ -160,6 +164,16 @@
         border-radius: 50%;
         box-shadow: 0 0 0 1px #161229, inset 0 0 0 1px #161229;
         pointer-events: none;
+    }
+    .direction { position: absolute; inset: 0; }
+    .direction::after {
+        position: absolute;
+        left: calc(50% + 11px);
+        top: calc(50% - 5px);
+        border-block: 5px solid transparent;
+        border-left: 8px solid currentColor;
+        filter: drop-shadow(0 0 1px #161229);
+        content: '';
     }
     .reticle::before, .reticle::after { position: absolute; inset: 50% auto auto 50%; background: currentColor; box-shadow: 0 0 2px #161229; content: ''; transform: translate(-50%, -50%); }
     .reticle::before { width: 31px; height: 1px; }

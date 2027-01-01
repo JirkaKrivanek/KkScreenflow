@@ -59,6 +59,21 @@ export function displayPoint(point, bounds, raster, transform) {
     };
 }
 
+export function previewTarget(selected, playing, unreadable) {
+    return playing || unreadable ? null : selected?.point ?? null;
+}
+
+export function reticlePosition(point, bounds, raster, transform) {
+    const { x, y } = displayPoint(point, bounds, raster, transform);
+    if (x >= 0 && x < bounds.width && y >= 0 && y < bounds.height) return { x, y, angle: null };
+
+    // Keep the indicator inside the crop without changing the saved target.
+    const inset = Math.min(20, bounds.width / 2, bounds.height / 2);
+    const left = Math.max(inset, Math.min(bounds.width - inset, x));
+    const top = Math.max(inset, Math.min(bounds.height - inset, y));
+    return { x: left, y: top, angle: Math.atan2(y - top, x - left) };
+}
+
 export function longestVoiceovers(recordings, languages) {
     const enabled = new Set(languages);
     const durations = new Map();

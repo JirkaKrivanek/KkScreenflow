@@ -6,6 +6,7 @@ import { test } from 'node:test';
 import mediaModule from '../src/main/resolve/preview-media.cjs';
 import { sourceClock, formatFrameTime, formatSourceTime, rulerTicks } from '../ui/project-editor/source-time.mjs';
 import { clickPulsesAtFrame } from '../ui/project-editor/click-preview.mjs';
+import { previewTarget, reticlePosition, videoPoint } from '../ui/project-editor/event-layout.mjs';
 import { filmGap, thumbnailSlots } from '../ui/project-editor/thumbnail-layout.mjs';
 import { defaultShortcuts, shortcutAction, shortcutLabel } from '../ui/shortcuts.mjs';
 
@@ -128,4 +129,33 @@ test('hidden clicks produce no preview pulses even for double clicks and reduced
     for (const reduced of [true, false]) {
         assert.deepEqual(clickPulsesAtFrame([click], clock, 35, 0, 'ring', {}, reduced), []);
     }
+});
+
+test('a paused preview uses the selected target independently of event timing', () => {
+    const point = { x: 1500, y: 800 };
+    for (const event of [
+        { type: 'zoom', frame: 100, durationFrames: 30, point },
+        ...['single', 'double', 'long'].map(variant => ({ type: 'click', variant, frame: 250, point })),
+    ]) {
+        assert.equal(previewTarget(event, false, false), point);
+        assert.equal(previewTarget(event, true, false), null);
+        assert.equal(previewTarget(event, false, true), null);
+    }
+    assert.equal(previewTarget(null, false, false), null);
+    assert.equal(previewTarget({ type: 'voiceover', frame: 100 }, false, false), null);
+});
+
+test('the reticle maps back to the event raster and points toward cropped targets', () => {
+    const bounds = { width: 640, height: 360, left: 0, top: 0 };
+    const raster = { width: 1920, height: 1080 };
+    const point = { x: 1500, y: 800 };
+    const { x, y, angle } = reticlePosition(point, bounds, raster, null);
+    assert.equal(angle, null);
+    assert.deepEqual(videoPoint(bounds, raster, x, y), point);
+    const crop = { factor: 2, x: 0, y: 0 };
+    const edge = reticlePosition(point, bounds, raster, crop);
+    assert.equal(edge.x, 620);
+    assert.equal(edge.y, 340);
+    assert.ok(edge.angle > 0 && edge.angle < Math.PI / 2);
+    assert.deepEqual(point, { x: 1500, y: 800 });
 });

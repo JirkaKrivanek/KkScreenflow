@@ -893,7 +893,7 @@
 
     function seek(target, reveal = true, offset = 0) {
         if (!clock) return;
-        if (!containsFrame(inspection, clock.clampFrame(target))) deselect();
+        if (!selected?.point && !containsFrame(inspection, clock.clampFrame(target))) deselect();
         placePlayhead(target, reveal, offset);
     }
 
@@ -979,7 +979,7 @@
     }
 
     function playbackFrame(current, offset = 0) {
-        if (!marqueeSelection && selectedIds.size < 2 && !isCut(inspection) && !containsFrame(inspection, current)) deselect();
+        if (!marqueeSelection && selectedIds.size < 2 && !selected?.point && !isCut(inspection) && !containsFrame(inspection, current)) deselect();
         frame = current;
         retimeOffset = offset;
         void timeline?.reveal();
@@ -1567,7 +1567,7 @@
         <SourcePreview bind:this={preview} projectName={project.name} clip={activeClip ?? clip} media={clipSequence ? activeClip?.media : media}
             sources={sequenceSource?.clips} {clock} timelineClock={playbackClock} scrubClock={timelineClock}
             frame={previewAnchor.frame} retimeOffset={previewAnchor.retimeOffset} {text} indexPending={clipSequence ? clipMediaPending : indexPending}
-            {display} {raster} {platform} {shortcuts} selected={!movePreview && !keyboardPreview ? selected : null}
+            {display} {raster} {selectedRaster} {platform} {shortcuts} selected={!movePreview && !keyboardPreview ? selected : null}
             {events} {visibleEvents} {clickStyle} {clickAppearance} {showEffectsPreview} {onTogglePreview} {scaleControl} editing={Boolean(pending)}
             {recordings} primaryLanguage={languages[0]} audioSettings={aiOptions?.audio} loadAudio={loadNarrationAudio}
             loading={clipSequence ? clipMediaPending : previewLoading} unavailable={previewUnavailable}
