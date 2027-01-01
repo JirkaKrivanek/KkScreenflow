@@ -605,7 +605,7 @@ test('retiming maps markers and voiceovers across a hold and slowdown, and Fusio
     assert.match(settings, /ZoomCenter = XYPath/u);
     assert.match(settings, /Click2DiskMask = EllipseMask/u);
     assert.match(settings, /Click2DiskMask = EllipseMask[^\n]*Width = Input \{ SourceOp = "Click2DiskDiameter", Source = "Value" \}, Height = Input \{ SourceOp = "Click2DiskDiameter", Source = "Value" \}/u);
-    assert.doesNotMatch(settings, /Click1DiskEdgeOpacity/u);
+    assert.match(settings, /Click1DiskEdgeOpacity = BezierSpline/u);
     assert.match(settings, /Click1DiskShape = Merge/u);
     assert.match(settings, /Click2Disk = Merge/u);
     assert.match(settings, /MediaSource = Input \{ Value = FuID \{ "Timeline"/u);
@@ -703,6 +703,26 @@ test('export resolves the project click style and generates all five native Fusi
     assert.doesNotMatch(settings, /Click6CoreMask/u);
 });
 
+test('light click fills cannot cover the dark perimeter on any Fusion style', () => {
+    const events = ['expand', 'pulse', 'ring', 'spark', 'burst'].map((style, i) => ({
+        type: 'click', variant: 'single', frame: 2 + i * 20, point: { x: 700, y: 300 }, style,
+        appearance: { color: '#FFFFFF', softEdge: i === 4 ? 0 : .01 },
+    }));
+    const [plan] = planTimelines({ languages: ['en'], events, markers: [] }, [], video, 'Edges', 'separate');
+    const graph = effectSettings(plan, plan.picture.segments[0], { width: 1920, height: 1080 });
+    const node = name => graph.split('\n').find(line => line.startsWith(name + ' = '));
+    for (const name of ['Click1Disk', 'Click2Core', 'Click3Ring', 'Click4Ray1', 'Click4Diamond', 'Click5Drop7']) {
+        assert.ok(node(name + 'EdgeCutout').includes(`"Subtract" } }, EffectMask = Input { SourceOp = "${name}EdgeMask"`));
+        assert.ok(node(name + 'EdgeColor').includes(`SourceOp = "${name}EdgeCutout"`));
+        assert.ok(node(name).includes(`Foreground = Input { SourceOp = "${name}EdgeColor"`));
+    }
+    assert.match(node('Click5Drop7EdgeMask'), /SoftEdge = Input \{ Value = 0 /);
+    const key = name => Number(node('Click1Disk' + name).match(/\[4\] = \{ ([\d.]+)/)[1]);
+    const thickness = (key('EdgeDiameter') - key('Diameter')) * 1920 / 2;
+    assert.ok(thickness > 4.9 && thickness < 5);
+    assert.ok(key('EdgeOpacity') > .9 && key('Opacity') < .48);
+});
+
 test('click appearance scales the masks and applies opacity after compositing both pulses', () => {
     const clickAppearance = { size: 200, color: '#0040FF', alpha: 35, softEdge: .02 };
     const click = { type: 'click', variant: 'double', style: 'ring', frame: 2, point: { x: 700, y: 300 } };
@@ -715,7 +735,7 @@ test('click appearance scales the masks and applies opacity after compositing bo
     const readNode = (name) => settings.split('\n').find((line) => line.startsWith(`${name} = `));
     const diameter = (name, frame) => Number(readNode(name).split(`[${frame}] = { `)[1].split(',')[0]);
     assert.ok(Math.abs(diameter('Click1RingDiameter', 2) / diameter('Click3RingDiameter', 30) - 20) < .001);
-    for (const mask of ['Click1RingMask', 'Click1RingHole', 'Click1RingEdgeMask', 'Click1RingEdgeHole']) {
+    for (const mask of ['Click1RingMask', 'Click1RingHole']) {
         assert.match(readNode(mask), /SoftEdge = Input \{ Value = 0\.02 \}/u);
     }
     assert.match(readNode('Click1RingColor'), /TopLeftRed = Input \{ Value = 0 \}.*TopLeftGreen = Input \{ Value = 0\.2509804 \}.*TopLeftBlue = Input \{ Value = 1 \}/u);
@@ -724,9 +744,13 @@ test('click appearance scales the masks and applies opacity after compositing bo
     }
     assert.ok(diameter('Click1RingEdgeDiameter', 2) > diameter('Click1RingDiameter', 2));
     assert.ok(diameter('Click1RingEdgeHoleDiameter', 6) < diameter('Click1RingHoleDiameter', 6));
-    assert.match(readNode('Click1RingShape'), /SourceOp = "Click1RingEdgeColor".*SourceOp = "Click1RingColor"/u);
-    assert.match(readNode('Click1Ring'), /SourceOp = "Click1RingShape".*SourceOp = "Click1RingOpacity"/u);
-    assert.match(readNode('Click2Ring'), /Background = Input \{ SourceOp = "Click1Ring"/u);
+    for (const suffix of ['Mask', 'Cutout', 'Hole', 'Inset']) {
+        assert.match(readNode('Click1RingEdge' + suffix), /SoftEdge = Input \{ Value = 0\.0021982 /u);
+    }
+    assert.match(readNode('Click1RingEdgeInset'), /"Subtract".*SourceOp = "Click1RingEdgeHole"/u);
+    assert.match(readNode('Click1RingEdgeInner'), /SourceOp = "Click1RingShape".*SourceOp = "Click1RingEdgeInnerColor".*SourceOp = "Click1RingOpacity"/u);
+    assert.match(readNode('Click1Ring'), /SourceOp = "Click1RingEdgeInner".*SourceOp = "Click1RingEdgeColor".*SourceOp = "Click1RingOpacity"/u);
+    assert.match(readNode('Click2RingShape'), /Background = Input \{ SourceOp = "Click1Ring"/u);
     assert.match(readNode('ClickEvent1'), /Foreground = Input \{ SourceOp = "Click2Ring".*Blend = Input \{ Value = 0\.35 \}/u);
     assert.match(readNode('ClickEvent2'), /Blend = Input \{ Value = 0 \}/u);
 });
