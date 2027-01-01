@@ -47,7 +47,7 @@ export function fitPicture(width, height, display) {
 }
 
 export function videoPoint(bounds, raster, x, y) {
-    const pixel = (offset, displayed, source) => Math.max(0, Math.min(source - 1, Math.floor(offset / displayed * source)));
+    const pixel = (offset, displayed, source) => Math.max(0, Math.min(source - 1, Math.floor(offset * source / displayed)));
     return { x: pixel(x - bounds.left, bounds.width, raster.width), y: pixel(y - bounds.top, bounds.height, raster.height) };
 }
 

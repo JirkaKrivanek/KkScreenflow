@@ -1,5 +1,6 @@
 <script>
     import { onMount, setContext, tick } from 'svelte';
+    import { createPointEdits, samePoint } from './point-edits.mjs';
     import StandardDialog from '../components/dialogs/StandardDialog.svelte';
     import { notify, notifications } from '../components/notifications/notifications.mjs';
     import ProgressDialog from '../components/dialogs/ProgressDialog.svelte';
@@ -229,6 +230,12 @@
     let marqueeSelection = $state.raw(null);
     const selectedIds = $derived(new Set(marqueeSelection ?? eventSelection));
     const selected = $derived(selectedIds.size === 1 ? events.find((event) => selectedIds.has(event.id)) : undefined);
+    const pointEdits = createPointEdits({
+        find: id => events.find(event => event.id === id),
+        commit: commitEvent,
+        failed: () => reportError('point-save-failed'),
+    });
+    const displayedSelection = $derived(pointEdits.display(selected));
     const selectedRaster = $derived(selected && sequenceSource?.byFrame(selected.frame)?.raster || raster);
     let selectedMarkerId = $state(null);
     const selectedMarker = $derived(marqueeSelection ? undefined : markers.find(({ id }) => id === selectedMarkerId));
@@ -473,7 +480,9 @@
         projects?.saveTimelineView?.(project.id, timelineView);
     }
 
-    function leaveProject() {
+    async function leaveProject() {
+        await fieldWrites;
+        if (pending || pointEdits.busy) return;
         timeline?.saveView();
         return onBack();
     }
@@ -545,6 +554,9 @@
     }
 
     async function applyEdit(action, edit, dragPlayhead) {
+        const errorOptions = action === 'commit' && edit?.kind === 'events' && edit.changes.some(({ expected, event }) =>
+            expected?.point && event?.point && !samePoint(expected.point, event.point) && expected.frame === event.frame)
+            ? { title: text.errors['point-save-failed'] } : undefined;
         const selectionAtStart = eventSelection;
         const markerAtStart = selectedMarker;
         const previousEvents = events;
@@ -553,7 +565,7 @@
         try {
             const result = projects?.edit ? await projects.edit(project.id, action, edit) : { error: 'plugin-restart-required' };
             if (result.error) {
-                reportError(result.error);
+                reportError(result.error, 'project-operation-failed', errorOptions);
                 return false;
             }
             syncEditor(result.value);
@@ -599,7 +611,7 @@
             }
             return true;
         } catch (failure) {
-            reportError(requestError(failure, 'project-operation-failed'));
+            reportError(requestError(failure, 'project-operation-failed'), 'project-operation-failed', errorOptions);
             return false;
         }
     }
@@ -1202,7 +1214,18 @@
         return commitChanges([{ id: (next ?? previous).id, expected: previous, event: next }], dragPlayhead);
     }
 
+    function savePoint(id, change) {
+        const previous = fieldWrites;
+        fieldWrites = pointEdits.save(id, change, async () => {
+            await previous;
+            await pendingWrite;
+            return !pending;
+        });
+        return fieldWrites;
+    }
+
     function editFields(id, change, dragPlayhead) {
+        if (change.point && Object.keys(change).length === 1) return savePoint(id, change.point);
         fieldWrites = fieldWrites.then(async () => {
             await pendingWrite;
             const event = events.find((entry) => entry.id === id);
@@ -1522,7 +1545,7 @@
 <main class="editor">
     <header class="editor-header">
         <div class="project-heading">
-            <button bind:this={back} class="button secondary back" type="button" disabled={Boolean(pending)}
+            <button bind:this={back} class="button secondary back" type="button" disabled={Boolean(pending) || pointEdits.busy}
                 onclick={leaveProject} aria-label={backLabel} title={backLabel}>
                 <span aria-hidden="true">←</span> <span class="back-text">{text.projects}</span>
             </button>
@@ -1580,12 +1603,12 @@
         <SourcePreview bind:this={preview} projectName={project.name} clip={activeClip ?? clip} media={clipSequence ? activeClip?.media : media}
             sources={sequenceSource?.clips} {clock} timelineClock={playbackClock} scrubClock={timelineClock}
             frame={previewAnchor.frame} retimeOffset={previewAnchor.retimeOffset} {text} indexPending={clipSequence ? clipMediaPending : indexPending}
-            {display} {raster} {selectedRaster} {platform} {shortcuts} selected={!movePreview && !keyboardPreview ? selected : null}
-            {events} {visibleEvents} {clickStyle} {clickAppearance} {showEffectsPreview} {onTogglePreview} {scaleControl} editing={Boolean(pending)}
+            {display} {raster} {selectedRaster} {platform} {shortcuts} selected={!movePreview && !keyboardPreview ? displayedSelection : null}
+            {events} {visibleEvents} {clickStyle} {clickAppearance} {showEffectsPreview} {onTogglePreview} {scaleControl} editing={Boolean(pending) && !pointEdits.busy}
             {recordings} primaryLanguage={languages[0]} audioSettings={aiOptions?.audio} loadAudio={loadNarrationAudio}
             loading={clipSequence ? clipMediaPending : previewLoading} unavailable={previewUnavailable}
             onDuration={(duration) => mediaDuration = duration} onSeek={seek}
-            onGeometry={(size) => display = size} onPoint={(point) => editFields(selected.id, { point })}
+            onGeometry={(size) => display = size} onPoint={savePoint}
             onPlaybackFrame={playbackFrame} />
     {/snippet}
     {#snippet inspectorPane()}
@@ -1602,7 +1625,7 @@
                 {/key}
             </EventInspectorPanel>
         {:else if selected?.type === 'click'}
-            {@const inspecting = selected}
+            {@const inspecting = displayedSelection}
             <EventInspectorPanel event={inspecting} {neighbors} {text} {platform} {shortcuts} {canReveal} busy={Boolean(pending)}
                 section={clickInspectorTab}
                 onNavigate={navigateEvent} onReveal={revealEvent} onRemove={removeEvents}>
@@ -1637,7 +1660,7 @@
                 {/key}
             </EventInspectorPanel>
         {:else if selected}
-            {@const inspecting = selected}
+            {@const inspecting = displayedSelection}
             <EventInspectorPanel event={inspecting} {neighbors} {text} {platform} {shortcuts} {canReveal} busy={Boolean(pending)}
                 duration={eventDurationLabel(inspecting, isZoom(inspecting) ? timelineClock : clock,
                     playbackClock?.fps ?? media?.fps, voiceoverDurations.get(inspecting.id))}

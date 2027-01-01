@@ -625,6 +625,7 @@ export default {
             'invalid-output-bin': 'Vybraný cílový bin má neplatné údaje.',
             'output-bin-conflict': 'Cílový bin se mezitím změnil. Otevři výběr znovu.',
             'zoom-overlap': 'Zoom se na zvolený snímek nevejde. Vyber místo mezi přechody.',
+            'point-save-failed': 'Polohu záměrného kříže se nepodařilo uložit.',
             'event-edit-conflict': 'Událost už byla změněna. Znovu otevři projekt.',
             'missing-event-source': 'Nejdřív vyber zdrojový klip.',
             'source-changed': 'Zdrojový klip už není dostupný v otevřeném projektu Resolve. Otevři Klip a vyber zdroj znovu.',

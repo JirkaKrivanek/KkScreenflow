@@ -611,6 +611,7 @@ export default {
             'invalid-output-bin': 'The selected output bin is invalid.',
             'output-bin-conflict': 'The output bin changed. Open the picker again.',
             'zoom-overlap': 'The zoom does not fit at this frame. Choose a position between transitions.',
+            'point-save-failed': 'Could not save the crosshair position.',
             'event-edit-conflict': 'The event has changed. Reopen the project.',
             'missing-event-source': 'Choose a source clip first.',
             'source-changed': 'The clip is no longer available in the open Resolve project. Open Clip and choose the source again.',

@@ -361,7 +361,7 @@
         {/each}
         {#if picture && selectedRaster && targetPoint}
             {#key selected.id}
-                <PointHud {video} bounds={picture} canvasWidth={width} canvasHeight={height} {text}
+                <PointHud eventId={selected.id} {video} bounds={picture} canvasWidth={width} canvasHeight={height} {text}
                     raster={selectedRaster} point={targetPoint} disabled={editing} {transform} {scaleControl}
                     label={selected.type === 'click' ? text.setClickPoint : text.setZoomPoint} {onPoint} />
             {/key}

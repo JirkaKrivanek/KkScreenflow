@@ -159,3 +159,8 @@ test('the reticle maps back to the event raster and points toward cropped target
     assert.ok(edge.angle > 0 && edge.angle < Math.PI / 2);
     assert.deepEqual(point, { x: 1500, y: 800 });
 });
+
+test('positioning on an exact pixel boundary does not round down to the previous row', () => {
+    const bounds = { width: 640, height: 360, left: 0, top: 0 };
+    assert.deepEqual(videoPoint(bounds, bounds, 320, 230), { x: 320, y: 230 });
+});

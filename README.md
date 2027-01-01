@@ -20,7 +20,7 @@ Kk Screenflow helps you create multilingual video tutorials from screen recordin
 
 Kk Screenflow is a **DaVinci Resolve Studio** plugin for turning screen recordings into video tutorials. Arrange clips, time click highlights, zooms, and voiceovers, then build editable Resolve timelines in multiple languages from the same sequence.
 
-**Version 0.55.0** · [Download as ZIP](https://github.com/JirkaKrivanek/KkScreenflow/archive/refs/heads/main.zip) · [Detailed specification (Czech)](specification.md)
+**Version 0.55.1** · [Download as ZIP](https://github.com/JirkaKrivanek/KkScreenflow/archive/refs/heads/main.zip) · [Detailed specification (Czech)](specification.md)
 
 In **Translations and voiceovers**, place the cursor in the original script and open **Voice instructions** below it to add ElevenLabs delivery cues. Check several options to combine them in one block, such as `[deep voice, pause]`. Place the cursor inside an existing block to edit it. The menu keeps custom wording and normalizes spacing in the edited block. Proofreading and translation keep bracketed text exactly as written.
 
@@ -105,7 +105,7 @@ Click an event in the event list or on the timeline to select it and open its in
 
 Select a single **Click** or **Zoom** to edit its crosshair anywhere on the timeline. The crosshair and its black outline stay at 65% opacity. While you drag the target, the mouse pointer disappears so you can see the exact position. Moving the playhead keeps the event selected. Playback hides the crosshair until you pause. If the current zoom crops out the target, an arrow at the edge points toward it. Click or drag in the preview to change the selected event’s target, even when viewing another clip.
 
-While you position a **Click** or **Zoom**, a 400% magnifier shows the preview moving under a fixed crosshair. It moves from the upper right to the upper left to stay clear of your target. The enlarged checkerboard marks the area outside the picture. Release the mouse to hide the magnifier. Adjusting the zoom scale with Ctrl or Shift leaves it hidden.
+While you position a **Click** or **Zoom**, a 400% magnifier shows the preview moving under a fixed crosshair. It moves from the upper right to the upper left to stay clear of your target. The enlarged checkerboard marks the area outside the picture. Release the mouse to hide the magnifier and save the position. If the window loses focus or pointer capture during a drag, Screenflow saves the last position shown. The crosshair stays in place while saving, even if you switch events. If saving fails, the editor reports the error and shows the last confirmed coordinates. Adjusting the zoom scale with Ctrl or Shift leaves it hidden.
 
 Drag from an empty area of the timeline tracks, including the recording preview, to draw a selection rectangle. Events enter or leave the selection as the rectangle crosses them. Click empty space to clear the selection, or press **Escape** while drawing to restore the previous selection. To remove the entire selection, press **Delete** or **Backspace**, or click the trash button in the inspector. Undo restores the whole group in one step.
 

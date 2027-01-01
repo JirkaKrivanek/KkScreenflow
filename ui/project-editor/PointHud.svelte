@@ -1,10 +1,11 @@
 <script>
+    import { samePoint } from './point-edits.mjs';
     import PointLoupe from './PointLoupe.svelte';
     import { onDestroy } from 'svelte';
     import { reticlePosition, videoPoint } from './event-layout.mjs';
     import { draggedValue } from './numeric-drag.mjs';
 
-    let { video, bounds, canvasWidth, canvasHeight, text, raster, point, label, disabled, onPoint, transform, scaleControl } = $props();
+    let { eventId, video, bounds, canvasWidth, canvasHeight, text, raster, point, label, disabled, onPoint, transform, scaleControl } = $props();
     let draft = $state.raw(null);
     let feedback = $state.raw(null);
     let drag;
@@ -13,9 +14,7 @@
     let { x, y, angle } = $derived(reticlePosition(shown, bounds, raster, transform));
     let ringDiameter = $derived(feedback ? 64 * Math.sqrt(feedback.scale / scaleControl.min) : 0);
 
-    onDestroy(() => {
-        if (drag?.scale !== undefined) scaleControl?.onPreview(null);
-    });
+    onDestroy(interrupt);
 
     function cursor(event, element) {
         const box = element.getBoundingClientRect();
@@ -27,7 +26,7 @@
 
     function start(event) {
         const scaling = scaleControl && (event.shiftKey || event.ctrlKey);
-        if (disabled || !event.isPrimary || (event.button !== 0 && !(scaling && event.ctrlKey && event.button === 2))) return;
+        if (drag || disabled || !event.isPrimary || (event.button !== 0 && !(scaling && event.ctrlKey && event.button === 2))) return;
         const element = event.currentTarget;
         if (scaling) {
             const box = element.getBoundingClientRect();
@@ -37,7 +36,7 @@
             drag = { id: event.pointerId, x: event.clientX, y: event.clientY, scale: scaleControl.scale };
             showScale(event, drag.scale);
         } else {
-            drag = { id: event.pointerId };
+            drag = { id: event.pointerId, eventId, origin: point };
             draft = cursor(event, element);
         }
         element.setPointerCapture(event.pointerId);
@@ -86,12 +85,24 @@
         showScale(event, drag.next ?? drag.scale);
     }
 
-    function cancel(event) {
-        if (event.pointerId !== drag?.id) return;
-        if (drag.scale !== undefined) scaleControl.onPreview(null);
+    function savePosition() {
+        const { eventId, origin } = drag;
+        const next = draft;
         drag = undefined;
         draft = null;
+        if (next && !samePoint(origin, next)) onPoint(eventId, next);
+    }
+
+    function interrupt(event) {
+        if (!drag || (event?.pointerId != null && event.pointerId !== drag.id)) return;
+        // Interrupted pointer events can carry (0, 0). Keep the last displayed position.
+        if (drag.scale === undefined) {
+            savePosition();
+            return;
+        }
+        drag = undefined;
         feedback = null;
+        scaleControl?.onPreview(null);
     }
 
     async function finish(event) {
@@ -109,11 +120,11 @@
             }
             return;
         }
-        const next = draft;
-        cancel(event);
-        if (next && (next.x !== point.x || next.y !== point.y)) onPoint(next);
+        savePosition();
     }
 </script>
+
+<svelte:window onblur={interrupt} />
 
 {#snippet reticle(left, top, scale, direction)}
     <svg class="reticle" aria-hidden="true" viewBox="-15.5 -15.5 31 31"
@@ -138,7 +149,7 @@
     style:width={`${bounds.width}px`} style:height={`${bounds.height}px`}
     onpointerdown={start} onpointermove={move} onpointerup={finish}
     oncontextmenu={(event) => { if (event.ctrlKey && scaleControl) event.preventDefault(); }}
-    onpointercancel={cancel} onlostpointercapture={cancel}>
+    onpointercancel={interrupt} onlostpointercapture={interrupt}>
     {#if inBounds}
         {#if feedback}
             <span class="scale-ring" aria-hidden="true" style:left={`${x}px`} style:top={`${y}px`}
