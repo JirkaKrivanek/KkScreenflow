@@ -1,5 +1,6 @@
 <script>
     import { onMount, tick, untrack } from 'svelte';
+    import { timelineAxis, trimPointerTime, trimScrollSpace, committedScale } from './timeline-axis.mjs';
     import EditorPanel from './EditorPanel.svelte';
     import SourceThumbnails from './SourceThumbnails.svelte';
     import { draggedPlayheadAnchor, formatFrameDuration, formatFrameTime, rulerTicks, trimSourceRange, voiceoverEndTime } from './source-time.mjs';
@@ -51,13 +52,13 @@
     let scale = $state(1);
     let viewRestored = $state(false);
     let restoringView = false;
-    let position = $derived(clock ? clock.position(frame, retimeOffset) / clock.duration : 0);
-    let timelineWidth = $derived(width * scale);
+    let position = $derived(layoutClock ? layoutClock.position(frame, retimeOffset) / layoutClock.duration : 0);
+
     const { trackHeight, trackHeights } = layoutConfig;
     const recordingTrackHeight = $derived(trackHeight('recordingTrackHeight', editorLayout.recordingTrackHeight));
     const eventLaneHeight = $derived(trackHeight('eventLaneHeight', editorLayout.eventLaneHeight));
-    let ticks = $derived(clock && timelineWidth ? rulerTicks(clock.duration, timelineWidth,
-        (scrollLeft - 70) / timelineWidth * clock.duration, (scrollLeft + width + 70) / timelineWidth * clock.duration) : []);
+    let ticks = $derived(layoutClock && timelineWidth ? rulerTicks(layoutClock.duration, timelineWidth,
+        (scrollLeft - 70) / timelineWidth * layoutClock.duration, (scrollLeft + width + 70) / timelineWidth * layoutClock.duration) : []);
     let secondTicks = $derived(ticks.filter((tick) => tick.second));
     const timeLabel = $derived(clock?.picture ? text.outputTime : text.sourceTime);
     const visibleMarkers = $derived(clock ? markers.filter(({ frame }) => frame < clock.count) : []);
@@ -74,7 +75,11 @@
     const draftRetime = $derived(dragPreview?.retimeEdit ? dragPreview : keyboardPreview?.retimeEdit ? keyboardPreview : null);
     const groupDraft = $derived(dragPreview?.group);
     const draftClock = $derived(groupDraft?.clock ?? draftRetime?.clock);
-    const layoutClock = $derived(draftClock ? { ...draftClock, duration: clock.duration } : clock);
+    const trim = $derived(dragPreview?.trim);
+    const displayAxis = $derived(timelineAxis(clock, draftClock, width, scale, trim));
+    const layoutClock = $derived(displayAxis.shown);
+    const timelineWidth = $derived(displayAxis.pixels);
+    const scrollSpace = $derived(trim ? trimScrollSpace(trim, timelineWidth, width, scrollLeft, dragPreview.shift, clock.fps) : 0);
     const layoutEvents = $derived(groupDraft ? events.map((event) => groupDraft.moved.get(event.id) ?? event) : draftRetime
         ? events.map((event) => event.id === draftRetime.id ? { ...event, ...draftRetime.retimeEdit } : event) : events);
     const tracks = $derived(eventTracks(layoutEvents.filter((event) => !isRetime(event)), layoutClock, timelineWidth, voiceoverDurations));
@@ -89,7 +94,7 @@
     const cutLayout = $derived.by(() => {
         const stacks = new Map();
         if (!clock || !timelineWidth) return { stacks, height: recordingTrackHeight };
-        const toPixels = (time) => time / clock.duration * timelineWidth;
+        const toPixels = (time) => time * displayAxis.pixelsPerSecond;
         const halfWidth = diamondMarkerWidth / 2;
         const markerCenter = (time) => Math.max(halfWidth, Math.min(timelineWidth - halfWidth, toPixels(time)));
         const expanded = retimes.find(({ id }) => id === layoutClock.expandedCutId);
@@ -110,8 +115,8 @@
     let itemPosition = $derived(clock && positionPreview ? clock.position(positionPreview.frame, positionPreview.retimeOffset) / clock.duration : 0);
     let headPreview = $derived(dragHead ?? keyboardPreview);
     let headFrame = $derived(headPreview?.frame ?? frame);
-    let previewPosition = $derived(clock ? (draftClock ?? clock).position(headFrame, headPreview?.retimeOffset ?? (headPreview ? 0 : retimeOffset)) / clock.duration : 0);
-    let headTime = $derived(clock?.picture ? formatFrameDuration(previewPosition * clock.duration, clock.fps) || '00:00.000'
+    let previewPosition = $derived(clock ? layoutClock.position(headFrame, headPreview?.retimeOffset ?? (headPreview ? 0 : retimeOffset)) / layoutClock.duration : 0);
+    let headTime = $derived(clock?.picture ? formatFrameDuration(previewPosition * layoutClock.duration, clock.fps) || '00:00.000'
         : formatFrameTime(clock, headFrame));
     let autoscroll;
     let wheelResize;
@@ -123,7 +128,7 @@
     });
 
     $effect(() => {
-        if (!viewRestored || !clock || !timelineWidth) return;
+        if (!viewRestored || !clock || !timelineWidth || draftClock) return;
         const view = { scale, left: scrollLeft / timelineWidth, top: scrollTop, frame, retimeOffset };
         untrack(() => onSaveView(view));
     });
@@ -155,7 +160,7 @@
     }
 
     export function saveView() {
-        if (viewRestored && clock && timelineWidth && viewport) {
+        if (viewRestored && clock && timelineWidth && viewport && !draftClock) {
             onSaveView({ scale, left: viewport.scrollLeft / timelineWidth, top: viewport.scrollTop, frame, retimeOffset });
         }
     }
@@ -244,7 +249,7 @@
     });
 
     export async function zoom(action) {
-        if (!clock || !viewport) return;
+        if (!clock || !viewport || gesture || dragPreview) return;
         const next = action === 'zoomFit' ? 1 : action === 'zoomIn' ? Math.min(32, scale * 2) : Math.max(1, scale / 2);
         if (next === scale) return;
         const total = viewport.scrollWidth - gutter;
@@ -271,6 +276,7 @@
     }
 
     function pointerTime() {
+        if (gesture.trim) return trimPointerTime(gesture.trim, gesture.x, viewport.scrollLeft);
         const bounds = ruler.getBoundingClientRect();
         const x = gesture.x - gesture.offset;
         const fraction = Math.min(1, Math.max(0, (x - bounds.left) / bounds.width));
@@ -281,7 +287,7 @@
         const active = snapping !== Boolean(heldSnapKey);
         // Keep the committed playhead as the target while a drag previews a different playhead position.
         const playhead = gesture.item ? { frame, retimeOffset } : null;
-        gesture.snap = active ? pickSnap(snapPointsWithPlayhead(points, clock, playhead), anchors, timelineWidth / clock.duration,
+        gesture.snap = active ? pickSnap(snapPointsWithPlayhead(points, clock, playhead), anchors, displayAxis.pixelsPerSecond,
             gesture.snap, gesture.item?.id, resolve, gesture.item?.type === 'voiceover' && voiceoverDurations.has(gesture.item.id)) : null;
         snapGuide = gesture.snap?.time ?? null;
         return gesture.snap?.value;
@@ -356,7 +362,7 @@
             if (edge) return trimSourceRange(clock, item, side, target, rounded,
                 { ...limits, first: Math.max(limits.earliestStart, clip?.source ?? 0) });
             return placeRetime(gesture.cutGaps, rounded ? Math.round(target) : target,
-                item, gesture.gap, 3 * clock.duration / timelineWidth, side)?.edit;
+                item, gesture.gap, 3 / displayAxis.pixelsPerSecond, side)?.edit;
         };
         const anchors = edge ? [{ edge, time }] : [{ edge: 'start', time }];
         const edit = snap(anchors, (side, target) => {
@@ -409,7 +415,7 @@
             }) ?? draft(trimRetime(clock, gesture.base, allEvents, item, edge, time, shift));
         } else {
             const position = shift ? Math.round(time) : time;
-            const placement = placeRetime(gesture.gaps, position, item, gesture.gap, 3 * clock.duration / timelineWidth);
+            const placement = placeRetime(gesture.gaps, position, item, gesture.gap, 3 / displayAxis.pixelsPerSecond);
             if (!placement) return;
             gesture.gap = placement.gap;
             const span = clock.eventEnd(item) - clock.eventPosition(item);
@@ -424,8 +430,8 @@
         if (!candidate) return;
         const { next, edit, proposed } = candidate;
         const previous = dragPreview?.retimeEdit;
-        if (previous && Object.keys(edit).every((key) => previous[key] === edit[key])) return;
-        dragPreview = { id: item.id, frame: next.frame, retimeEdit: edit, clock: proposed };
+        if (previous && dragPreview.shift === shift && Object.keys(edit).every((key) => previous[key] === edit[key])) return;
+        dragPreview = { id: item.id, frame: next.frame, retimeEdit: edit, clock: proposed, trim: gesture.trim, shift };
         dragHead = draggedPlayheadAnchor(proposed, proposed.eventPosition(next), gesture.playhead, dragHead ?? { frame, retimeOffset });
         onMovePreview(dragHead.frame, dragHead.retimeOffset);
         if (edge) durationFeedback = {
@@ -452,7 +458,7 @@
         }
 
         const placement = edge ? trimZoom(axis, item, edge, target)
-            : placeZoom(axis, gesture.gaps, item, target, 'start', gesture.gap, 3 * clock.duration / timelineWidth);
+            : placeZoom(axis, gesture.gaps, item, target, 'start', gesture.gap, 3 / displayAxis.pixelsPerSecond);
         if (!placement) return;
         gesture.gap = placement.gap;
         const proposed = { ...item, ...placement.edit };
@@ -506,7 +512,7 @@
         if (!group) return;
         const { start, end } = group.ranges.get(item.id);
         const target = gesture.shift ? Math.round(time) : time;
-        const pixelTime = clock.duration / timelineWidth;
+        const pixelTime = 1 / displayAxis.pixelsPerSecond;
         const anchors = [{ edge: 'start', time }];
         if (end > start) anchors.push({ edge: 'end', time: time + end - start });
         const snapped = snap(anchors, (edge, target, point) => group.exact(target, edge, point.voiceEdge), gesture.snapPoints);
@@ -685,6 +691,12 @@
         const offset = event.clientX - (bounds.left + ratio * bounds.width);
         gesture = { id: event.pointerId, x: event.clientX, y: event.clientY, startX: event.clientX, offset,
             item, marker, edge, limits, shift: event.shiftKey, groupItems, group };
+        if (!groupItems && edge && (isFreeze(item) || isSpeedChange(item))) {
+            gesture.trim = {
+                x: event.clientX, left: viewport.scrollLeft, top: viewport.scrollTop,
+                time: ratio * clock.duration, pixelsPerSecond: displayAxis.pixelsPerSecond, extend: edge === 'end',
+            };
+        }
         if (groupItems) {
             gesture.original = { allEvents, clock, voiceoverDurations };
             gesture.snapPoints = snapPoints.filter(({ itemId }) => !selectedIds.has(itemId));
@@ -705,7 +717,7 @@
 
     function updateShift(event) {
         if (!gesture) return;
-        if (event.key === 'Escape' && event.type === 'keydown' && (gesture.marquee || gesture.groupItems)) {
+        if (event.key === 'Escape' && event.type === 'keydown' && (gesture.marquee || gesture.groupItems || gesture.trim)) {
             event.preventDefault();
             cancelGesture();
             return;
@@ -740,6 +752,8 @@
     async function finish(commit) {
         const { item: original, marker, marquee, hits, groupItems, dragging, original: originalGroup } = gesture;
         const target = dragPreview;
+        const initial = gesture.trim;
+        let saved = false;
         const playhead = gesture.playhead;
         gesture = undefined;
         snapGuide = null;
@@ -759,15 +773,24 @@
                     else onSelect(original);
                 }
                 else if (marker) await onMoveMarker(original, target.frame);
-                else if (target.retimeEdit) await onResize(original, target.retimeEdit, playhead);
+                else if (target.retimeEdit) saved = await onResize(original, target.retimeEdit, playhead);
                 else if (target.durationFrames !== undefined) await onResize(original, { frame: target.frame, durationFrames: target.durationFrames,
                     ...(target.retimeOffset !== undefined ? { retimeOffset: target.retimeOffset || undefined } : {}) }, playhead);
                 else await onMove(original, target.frame, target.retimeOffset, playhead);
             }
         } finally {
+            if (initial && saved) scale = committedScale(timelineWidth, width);
             dragPreview = null;
             dragHead = null;
             if (target) onMovePreview(null);
+            if (initial && dragging && !saved) {
+                await tick();
+                if (viewport) {
+                    viewport.scrollLeft = initial.left;
+                    viewport.scrollTop = initial.top;
+                    readScroll();
+                }
+            }
         }
     }
 
@@ -781,7 +804,7 @@
 </script>
 
 <svelte:window onkeydown={updateShift} onkeyup={updateShift} onblur={() => {
-    if (gesture?.marquee || gesture?.groupItems) cancelGesture();
+    if (gesture?.marquee || gesture?.groupItems || gesture?.trim) cancelGesture();
     releaseSnap();
 }} />
 
@@ -834,19 +857,19 @@
         }} onpointercancel={stop} onlostpointercapture={stop}>
         <div class="timeline" style:--recording-height={`${cutLayout.height}px`} style:--event-height={`${eventLaneHeight}px`}
             style:--diamond-marker-width={`${diamondMarkerWidth}px`} style:--cut-row-height={`${cutRowHeight}px`}
-            style:--track-gap={`${trackGap}px`} style:width={width ? `${timelineWidth + gutter}px` : '100%'}>
+            style:padding-right={`${scrollSpace}px`} style:--track-gap={`${trackGap}px`} style:width={width ? `${timelineWidth + gutter}px` : '100%'}>
             <div class="time-strip">
                 <span class="time-label">{timeLabel}</span>
                 <div class="ruler-area">
                   <div class="ruler" bind:this={ruler} class:interactive={clock}
                     role="slider" tabindex={clock ? 0 : -1} aria-label={timeLabel}
-                    aria-disabled={!clock} aria-valuemin="0" aria-valuemax={clock ? (clock.picture?.duration ?? clock.count) - 1 : 0}
-                    aria-valuenow={clock?.picture ? Math.round(previewPosition * clock.picture.duration) : headFrame} aria-valuetext={headTime}
+                    aria-disabled={!clock} aria-valuemin="0" aria-valuemax={clock ? (layoutClock.picture?.duration ?? layoutClock.count) - 1 : 0}
+                    aria-valuenow={layoutClock?.picture ? Math.round(previewPosition * layoutClock.picture.duration) : headFrame} aria-valuetext={headTime}
                     onpointerdown={start}>
                     <div class="ruler-ticks" aria-hidden="true">
                         {#each ticks as tick (tick.time)}
                             <span class="tick" class:second={tick.second} class:major={tick.label}
-                                style:left={`${tick.time / clock.duration * 100}%`}>{tick.label}</span>
+                                style:left={`${tick.time / layoutClock.duration * 100}%`}>{tick.label}</span>
                         {/each}
                         {#if !clock}<span class="tick major">00:00</span>{/if}
                     </div>
@@ -861,7 +884,7 @@
                             {@const moving = positionPreview?.id === marker.id}
                             {@const picked = moving || selectedMarker?.id === marker.id}
                             {@const markerFrame = moving ? positionPreview.frame : marker.frame}
-                            {@const position = (groupDraft?.clock ?? clock).position(marker.frame) / clock.duration}
+                            {@const position = layoutClock.position(marker.frame) / layoutClock.duration}
                             {@const note = marker.note.trim()}
                             {@const label = `${text.markerTitle} · ${text.eventFrame(markerFrame + 1)}${note ? ` · ${note}` : ''}`}
                             <button type="button" class="ruler-marker" class:highlighted={marker.highlighted}
@@ -898,8 +921,8 @@
                             {#if sources && clock}
                                 {#each sources as source (source.clipKey)}
                                     {@const film = filmstrip(source, layoutClock)}
-                                    {@const left = film.start / clock.duration * timelineWidth}
-                                    {@const span = film.duration / clock.duration * timelineWidth}
+                                    {@const left = film.start / layoutClock.duration * timelineWidth}
+                                    {@const span = film.duration / layoutClock.duration * timelineWidth}
                                     {#if span > 0}
                                         <div class="recording-clip" style:left={`${left}px`} style:width={`${span}px`} title={source.name}>
                                             {#if source.raster && left < scrollLeft + width && left + span > scrollLeft}
@@ -912,7 +935,7 @@
                                     {/if}
                                 {/each}
                             {:else if media && clock && display}
-                                <SourceThumbnails url={media.url} {clock} pixels={timelineWidth} {scrollLeft} {width}
+                                <SourceThumbnails url={media.url} clock={layoutClock} pixels={timelineWidth} {scrollLeft} {width}
                                     rowHeight={cutLayout.height} {display} />
                             {/if}
                             {#each retimes as event (event.id)}
@@ -925,11 +948,11 @@
                                 {@const label = `${text.eventTypes[appearance]} · ${isSpeedChange(event) ? `${event.speed}% · ` : ''}${text.eventFrame(event.frame + 1)}${length > 0 ? ` · ${text.durationValue(length)}` : ''}`}
                                 <button type="button" class="event-marker retime-region" data-type={appearance} class:cut-diamond={collapsed}
                                     data-timeline-event={event.id} class:chosen={picked} aria-pressed={picked}
-                                    style:left={collapsed ? `clamp(0px, ${start / clock.duration * 100}% - var(--diamond-marker-width) / 2, 100% - var(--diamond-marker-width))` : `${start / clock.duration * 100}%`}
-                                    style:width={collapsed ? 'var(--diamond-marker-width)' : `${length / clock.duration * 100}%`}
+                                    style:left={collapsed ? `clamp(0px, ${start / layoutClock.duration * 100}% - var(--diamond-marker-width) / 2, 100% - var(--diamond-marker-width))` : `${start / layoutClock.duration * 100}%`}
+                                    style:width={collapsed ? 'var(--diamond-marker-width)' : `${length / layoutClock.duration * 100}%`}
                                     style:--cut-stack={stack}
                                     title={label} aria-label={label}
-                                    onpointerdown={(pointer) => startItem(pointer, event, start / clock.duration)}
+                                    onpointerdown={(pointer) => startItem(pointer, event, start / layoutClock.duration)}
                                     onclick={(pointer) => { if (pointer.detail === 0) onSelect(event); }}>
                                     {#if collapsed}<span class="click-diamond" aria-hidden="true"></span>{/if}
                                     <span class="retime-badge" aria-hidden="true">
@@ -956,10 +979,10 @@
                                 {@const voiceDuration = marker.voiceoverDuration}
                                 {@const previewEvent = moving && !draftRetime ? { ...marker.event, ...positionPreview } : null}
                                 {@const previewStart = previewEvent && durationBlock ? clock.eventPosition(previewEvent) : null}
-                                {@const markerPosition = previewStart !== null ? previewStart / clock.duration
+                                {@const markerPosition = previewStart !== null ? previewStart / layoutClock.duration
                                     : previewEvent ? itemPosition : marker.position}
                                 {@const span = previewStart === null ? marker.span : Math.max(0,
-                                    (eventEndTime(previewEvent, clock, previewStart, voiceDuration) / clock.duration - markerPosition) * timelineWidth)}
+                                    (eventEndTime(previewEvent, clock, previewStart, voiceDuration) / layoutClock.duration - markerPosition) * timelineWidth)}
                                 {@const box = markerBox(markerPosition, span, timelineWidth, appearance, marker.compactStart, marker.compactEnd)}
                                 {@const warning = warnings.get(marker.event.id)}
                                 {@const invalid = Boolean(warning)}
@@ -993,11 +1016,11 @@
                             style:width={`${selectionRectangle.width}px`} style:height={`${selectionRectangle.height}px`}></div>
                     {/if}
                     {#if snapGuide !== null}
-                        <div class="snap-guide" aria-hidden="true" style:left={`${snapGuide / clock.duration * 100}%`}></div>
+                        <div class="snap-guide" aria-hidden="true" style:left={`${snapGuide / layoutClock.duration * 100}%`}></div>
                     {/if}
                     <div class="second-lines" aria-hidden="true">
                         {#each secondTicks as tick (tick.time)}
-                            <span style:left={`${tick.time / clock.duration * 100}%`}></span>
+                            <span style:left={`${tick.time / layoutClock.duration * 100}%`}></span>
                         {/each}
                     </div>
                     <div class="playhead" aria-hidden="true" style:left={`${position * 100}%`}
@@ -1023,6 +1046,7 @@
     .zoom .mode[aria-pressed='true'] { color: var(--accent-text); border-color: var(--accent-text); background: var(--selection); }
     .tool-divider { height: 23px; margin-inline: 3px; border-inline-start: 1px solid var(--border-strong); }
     .timeline {
+        box-sizing: content-box;
         --scrub-cursor: ew-resize;
         --ruler-height: 50px;
         --row-gap: 6px;
