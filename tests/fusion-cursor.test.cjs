@@ -61,7 +61,7 @@ test('one frame below threshold stays visible, equality permits fades and zero d
     const keys = (time, settings = cursor, fps = 30) => cursorKeys(targets(time), settings, fps, full);
     assert.deepEqual(keys(209).visibility, [[-1, 0], [0, 1], [239, 1], [254, 0]]);
     assert.ok(keys(209).positions[1].x > 0);
-    assert.ok(keys(209).positions.at(-2).x < 1);
+    assert.deepEqual(keys(209).positions.at(-2), { time: 179, x: 1, y: 1 });
     assert.deepEqual(keys(210).visibility, [[-1, 0], [0, 1], [30, 1], [45, 0], [105, 0], [120, 1], [240, 1], [255, 0]]);
     assert.equal(keys(209, cursor, 30000 / 1001).visibility.length, 4);
     assert.equal(keys(210, cursor, 30000 / 1001).visibility.length, 8);
@@ -75,6 +75,30 @@ test('one frame below threshold stays visible, equality permits fades and zero d
     assert.ok(zeroKeys.positions.find(p => p.time === 121).x > 0);
     assert.ok(zeroKeys.positions.find(p => p.time === 149).x < 1);
     assert.deepEqual(zeroKeys.positions.at(-1), targets(150)[1]);
+});
+
+test('short gaps hold both cursor coordinates before the click regardless of visibility settings', () => {
+    const events = [click(0, 100), { ...click(150), point: { x: 800, y: 375 } }];
+    for (const hideBetweenClicks of [true, false]) {
+        for (const timeout of [2, 600]) {
+            const graph = comp(build(events, { ...cursor, timeout, hideBetweenClicks }));
+            assert.match(graph, /Cursor_x = BezierSpline .*\[120\] = \{ 0.8005,.*\[150\] = \{ 0.8005,/);
+            assert.match(graph, /Cursor_y = BezierSpline .*\[120\] = \{ 0.249,.*\[150\] = \{ 0.249,/);
+        }
+    }
+});
+
+test('short moves reserve time for motion and keep the requested wait when possible', () => {
+    for (const [gap, moveDelay, fps, arrival] of [
+        [1, 1, 30, 1], [2, 1, 30, 1], [9, 1, 30, 5], [30, 1, 30, 8],
+        [150, 3, 30, 60], [150, 0, 30, 150], [150, 1, 30000 / 1001, 150 - 30000 / 1001],
+    ]) {
+        const targets = [{ time: 0, x: 0, y: 1 }, { time: gap, x: 1, y: 0 }];
+        const { positions } = cursorKeys(targets, { ...cursor, moveDelay }, fps, segment);
+        assert.equal(positions.find(p => p.x === 1).time, arrival);
+        assert.ok(positions.every((p, i) => !i || p.time > positions[i - 1].time));
+        assert.deepEqual(positions.at(-1), targets[1]);
+    }
 });
 
 test('keeping the cursor visible removes only the fades between clicks', () => {
@@ -120,15 +144,16 @@ test('a long move crosses a source clip boundary with the same curve and short g
         assert.equal(graph.match(/ClickEvent\d+ = Merge/g).length, 1);
     }
     assert.match(earlier, /CursorVisibility = BezierSpline .*\[80\] = \{ 1,.*\[95\] = \{ 0,.*\[165\] = \{ 0,.*\[180\] = \{ 1,/);
-    assert.match(later, /Cursor_x = BezierSpline .*\[90\] = \{ 0.8005,.*\[105\] = \{ 0.8505,.*\[120\] = \{ 0.9005,/);
+    assert.match(later, /Cursor_x = BezierSpline .*\[90\] = \{ 0.8005,.*\[98\] = \{ 0.9005,.*\[120\] = \{ 0.9005,/);
 });
 
 test('source cursor and highlights share all animated pan and zoom transforms including midpoints', () => {
+    const noDelay = { ...cursor, moveDelay: 0 };
     const events = [click(0, 300), click(10, 500), click(10, 600)];
-    const plan = build([{ type: 'zoom', frame: 0, durationFrames: 10, scale: 200, point: { x: 600, y: 260 } }, ...events], cursor);
+    const plan = build([{ type: 'zoom', frame: 0, durationFrames: 10, scale: 200, point: { x: 600, y: 260 } }, ...events], noDelay);
     const targets = cursorTargets(plan, raster);
     assert.deepEqual(targets.map(p => p.time), [0, 10]);
-    const mid = cursorKeys(targets, cursor, 30, segment).positions.find(p => p.time === 5);
+    const mid = cursorKeys(targets, noDelay, 30, segment).positions.find(p => p.time === 5);
     assert.equal(mid.x, .4505);
     assert.equal(mid.y, .749);
     const settings = comp(plan);
@@ -140,7 +165,7 @@ test('source cursor and highlights share all animated pan and zoom transforms in
     const fitted = effectSettings(plan, segment, raster, { width: 1080, height: 1920 });
     assert.match(fitted, /FitOutput = Merge .*Foreground = Input \{ SourceOp = "Cursor"/);
     assert.match(fitted, /Zoom = Transform .*SourceOp = "FitOutput"/);
-    for (const graph of [settings, fitted, comp(build(events, cursor))]) {
+    for (const graph of [settings, fitted, comp(build(events, noDelay))]) {
         assert.match(graph, /Cursor_x = BezierSpline .*\[5\] = \{ 0.4505,.*\[10\] = \{ 0.6005,/);
         assert.match(graph, /CursorMask = EllipseMask .*MaskWidth = Input \{ Value = 1000 .*Width = Input \{ Value = 0.017 /);
     }

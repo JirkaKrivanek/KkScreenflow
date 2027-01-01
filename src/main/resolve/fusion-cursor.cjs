@@ -34,8 +34,11 @@ function cursorKeys(targets, { timeout: timeoutSeconds, moveDelay, hideBetweenCl
         if (!to) continue;
 
         const moveStart = longGap ? to.time - timeout - delay : from.time;
-        const moveEnd = longGap ? to.time - delay : to.time;
-        const duration = longGap ? timeout : to.time - from.time;
+        // Reserve a quarter second for motion, or half the gap for very close clicks.
+        const gap = to.time - from.time;
+        const minimumMove = Math.ceil(Math.min(fps / 4, gap / 2));
+        const moveEnd = longGap ? to.time - delay : Math.max(from.time + minimumMove, to.time - delay);
+        const duration = longGap ? timeout : moveEnd - moveStart;
         const steps = Math.min(32, Math.ceil(duration));
         if (longGap) positions.push({ ...from, time: moveStart });
         for (let j = 1; j < steps; j++) {
