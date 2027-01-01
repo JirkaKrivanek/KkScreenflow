@@ -114,7 +114,7 @@
     }
 </script>
 
-<button type="button" class="hud" {disabled} aria-label={label} title={label}
+<button type="button" class="hud" class:positioning={draft !== null} {disabled} aria-label={label} title={label}
     style:left={`${bounds.left}px`} style:top={`${bounds.top}px`}
     style:width={`${bounds.width}px`} style:height={`${bounds.height}px`}
     onpointerdown={start} onpointermove={move} onpointerup={finish}
@@ -125,12 +125,21 @@
             <span class="scale-ring" aria-hidden="true" style:left={`${x}px`} style:top={`${y}px`}
                 style:width={`${ringDiameter}px`}></span>
         {/if}
-        <span class="reticle" aria-hidden="true"
+        <svg class="reticle" aria-hidden="true" viewBox="-15.5 -15.5 31 31"
             style:left={`${x}px`} style:top={`${y}px`}>
+            <g stroke="black">
+                <circle r="10.5" stroke-width="4" />
+                <path d="M-16.5 0H16.5 M0 -16.5V16.5" stroke-width="3" />
+            </g>
+            <g stroke="currentColor">
+                <circle r="10.5" stroke-width="2" />
+                <path d="M-15.5 0H15.5 M0 -15.5V15.5" />
+            </g>
             {#if angle !== null}
-                <span class="direction" style:transform={`rotate(${angle}rad)`}></span>
+                <path d="M11 -5L19 0L11 5Z" transform={`rotate(${angle * 180 / Math.PI})`}
+                    fill="currentColor" stroke="black" stroke-linejoin="round" />
             {/if}
-        </span>
+        </svg>
     {/if}
 </button>
 
@@ -146,6 +155,7 @@
     .hud { position: absolute; padding: 0; border: 0; overflow: hidden; background: transparent; color: #eeeaff; cursor: crosshair; touch-action: none; }
     .hud:focus-visible { outline-offset: -2px; }
     .hud:disabled { cursor: default; }
+    .hud.positioning { cursor: none; }
     .scale-ring {
         position: absolute;
         aspect-ratio: 1;
@@ -157,27 +167,14 @@
     }
     .reticle {
         position: absolute;
-        width: 23px;
-        height: 23px;
+        width: 31px;
+        height: 31px;
         transform: translate(-50%, -50%);
-        border: 2px solid currentColor;
-        border-radius: 50%;
-        box-shadow: 0 0 0 1px #161229, inset 0 0 0 1px #161229;
+        overflow: visible;
+        fill: none;
+        opacity: .65;
         pointer-events: none;
     }
-    .direction { position: absolute; inset: 0; }
-    .direction::after {
-        position: absolute;
-        left: calc(50% + 11px);
-        top: calc(50% - 5px);
-        border-block: 5px solid transparent;
-        border-left: 8px solid currentColor;
-        filter: drop-shadow(0 0 1px #161229);
-        content: '';
-    }
-    .reticle::before, .reticle::after { position: absolute; inset: 50% auto auto 50%; background: currentColor; box-shadow: 0 0 2px #161229; content: ''; transform: translate(-50%, -50%); }
-    .reticle::before { width: 31px; height: 1px; }
-    .reticle::after { width: 1px; height: 31px; }
     .scale-feedback {
         position: absolute;
         z-index: 1;
