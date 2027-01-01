@@ -6,7 +6,7 @@ const { effectSettings, applyEffects } = require('../src/main/resolve/timeline-e
 const { planTimelines, sequencePicture } = require('../src/main/resolve/timeline-plan.cjs');
 
 const raster = { width: 1000, height: 500 };
-const cursor = { enabled: true, shape: 'circle', timeout: 1, moveDelay: 1 };
+const cursor = { enabled: true, shape: 'circle', timeout: 1, moveDelay: 1, hideBetweenClicks: true };
 const click = (frame, x = 200) => ({ type: 'click', variant: 'single', frame, point: { x, y: 125 } });
 const build = (events, settings) => planTimelines({ languages: ['en'], events, markers: [], cursor: settings },
     [], { FPS: '30', Frames: '300' }, 'Cursor', 'separate')[0];
@@ -75,6 +75,25 @@ test('one frame below threshold stays visible, equality permits fades and zero d
     assert.ok(zeroKeys.positions.find(p => p.time === 121).x > 0);
     assert.ok(zeroKeys.positions.find(p => p.time === 149).x < 1);
     assert.deepEqual(zeroKeys.positions.at(-1), targets(150)[1]);
+});
+
+test('keeping the cursor visible removes only the fades between clicks', () => {
+    const events = [click(5, 100), { ...click(220, 800), showClick: false }, click(240, 450)];
+    const visible = comp(build(events, { ...cursor, hideBetweenClicks: false }));
+    const hidden = comp(build(events, cursor));
+    const legacy = comp(build(events, { enabled: true, shape: 'circle', timeout: 1, moveDelay: 1 }));
+    const lines = (graph, prefix) => graph.split('\n').filter(line => line.startsWith(prefix));
+    assert.deepEqual(lines(visible, 'Cursor_'), lines(hidden, 'Cursor_'));
+    assert.equal(legacy, hidden);
+    const visibility = (graph) => [...lines(graph, 'CursorVisibility')[0].matchAll(/\[(\d+)\] = \{ (\d),/g)]
+        .map(([, time, blend]) => [Number(time), Number(blend)]);
+    assert.deepEqual(visibility(visible), [[4, 0], [5, 1], [270, 1], [285, 0]]);
+    assert.deepEqual(visibility(hidden), [[4, 0], [5, 1], [35, 1], [50, 0], [115, 0], [130, 1], [270, 1], [285, 0]]);
+    assert.equal(lines(visible, 'ClickEvent').length, lines(hidden, 'ClickEvent').length);
+    const gap = { start: 60, end: 100 };
+    const targets = cursorTargets(build(events, cursor), raster);
+    assert.equal(cursorKeys(targets, cursor, 30, gap), null);
+    assert.deepEqual(cursorKeys(targets, { ...cursor, hideBetweenClicks: false }, 30, gap).positions[0], targets[0]);
 });
 
 test('a long move crosses a source clip boundary with the same curve and short gaps on either side', async () => {

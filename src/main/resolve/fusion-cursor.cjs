@@ -12,7 +12,7 @@ function cursorTargets(plan, raster, media) {
     return [...targets.values()].sort((a, b) => a.time - b.time);
 }
 
-function cursorKeys(targets, { timeout: timeoutSeconds, moveDelay }, fps, segment) {
+function cursorKeys(targets, { timeout: timeoutSeconds, moveDelay, hideBetweenClicks }, fps, segment) {
     if (!targets.length) return null;
     const timeout = timeoutSeconds * fps;
     const delay = moveDelay * fps;
@@ -24,8 +24,8 @@ function cursorKeys(targets, { timeout: timeoutSeconds, moveDelay }, fps, segmen
     // Use output times for both fades and motion so cuts never restart either curve.
     for (const [i, from] of targets.entries()) {
         const to = targets[i + 1];
-        const hides = to && to.time - from.time >= hideThreshold;
-        if (!to || hides) {
+        const longGap = to && to.time - from.time >= hideThreshold;
+        if (!to || (longGap && hideBetweenClicks)) {
             windows.push({ start: visibleFrom, end: from.time + timeout });
             if (to) visibleFrom = to.time - timeout - 2 * delay;
         }
@@ -33,11 +33,11 @@ function cursorKeys(targets, { timeout: timeoutSeconds, moveDelay }, fps, segmen
         if (positions.at(-1)?.time !== from.time) positions.push(from);
         if (!to) continue;
 
-        const moveStart = hides ? to.time - timeout - delay : from.time;
-        const moveEnd = hides ? to.time - delay : to.time;
-        const duration = hides ? timeout : to.time - from.time;
+        const moveStart = longGap ? to.time - timeout - delay : from.time;
+        const moveEnd = longGap ? to.time - delay : to.time;
+        const duration = longGap ? timeout : to.time - from.time;
         const steps = Math.min(32, Math.ceil(duration));
-        if (hides) positions.push({ ...from, time: moveStart });
+        if (longGap) positions.push({ ...from, time: moveStart });
         for (let j = 1; j < steps; j++) {
             const step = j * duration / steps;
             const offset = Number.isInteger(duration) ? Math.round(step) : step;

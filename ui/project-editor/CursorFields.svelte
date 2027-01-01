@@ -5,9 +5,9 @@
     const options = { shape: model.shapes, timeout: model.timeouts, moveDelay: model.moveDelays };
 
     async function change(field, input) {
-        const checkbox = field === 'enabled';
+        const checkbox = input.type === 'checkbox';
         await onChange(field, checkbox ? input.checked : field === 'shape' ? input.value : Number(input.value));
-        if (checkbox) input.checked = cursor.enabled;
+        if (checkbox) input.checked = cursor[field];
         else input.value = cursor[field];
     }
 </script>
@@ -29,6 +29,11 @@
             </select>
         </label>
     {/each}
+    <label class="checkbox">
+        <input type="checkbox" checked={cursor.hideBetweenClicks} disabled={disabled || !cursor.enabled}
+            onchange={(event) => change('hideBetweenClicks', event.currentTarget)} />
+        {text.hideBetweenClicks}
+    </label>
 </div>
 
 <style>

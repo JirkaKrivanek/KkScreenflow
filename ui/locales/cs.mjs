@@ -464,6 +464,7 @@ export default {
             enabled: 'Simulovat kurzor', shape: 'Tvar kurzoru', circle: 'Kolečko', arrow: 'Šipka', roundedArrow: 'Zaoblená šipka',
             timeout: 'Viditelnost před kliknutím a po něm', long: '10 minut',
             moveDelay: 'Prodleva pohybu kurzoru',
+            hideBetweenClicks: 'Skrývat kurzor mezi kliknutími',
             seconds: (value) => `${value} s`,
         },
         clickAppearance: {

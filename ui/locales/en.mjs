@@ -450,6 +450,7 @@ export default {
             enabled: 'Simulate cursor', shape: 'Cursor shape', circle: 'Circle', arrow: 'Arrow', roundedArrow: 'Rounded arrow',
             timeout: 'Visibility before and after clicks', long: '10 minutes',
             moveDelay: 'Cursor movement delay',
+            hideBetweenClicks: 'Hide cursor between clicks',
             seconds: (value) => `${value} s`,
         },
         clickAppearance: {

@@ -269,11 +269,12 @@ test('moving and deleting an event group each write one history entry and confli
 test('cursor settings persist, reject invalid and stale edits and support undo and redo', async (t) => {
     const { directory, id } = await createProject(await temporaryDirectory(t), 'Cursor', 'First version');
     const apply = (action, edit) => editProject(directory, id, 'v1', action, edit);
-    const expected = { enabled: false, shape: 'circle', timeout: 2, moveDelay: 1 };
-    const cursor = { enabled: true, shape: 'arrow', timeout: 600, moveDelay: 0 };
+    const expected = { enabled: false, shape: 'circle', timeout: 2, moveDelay: 1, hideBetweenClicks: true };
+    const cursor = { enabled: true, shape: 'arrow', timeout: 600, moveDelay: 0, hideBetweenClicks: true };
     const save = (value) => apply('commit', { kind: 'cursor', expected, cursor: value });
     for (const invalid of [{ enabled: 1 }, { timeout: 3 }, { shape: 'pointer' },
-        { moveDelay: -1 }, { moveDelay: 6 }, { moveDelay: 1.5 }, { moveDelay: '2' }, { moveDelay: null }]) {
+        { moveDelay: -1 }, { moveDelay: 6 }, { moveDelay: 1.5 }, { moveDelay: '2' }, { moveDelay: null },
+        { hideBetweenClicks: 0 }, { hideBetweenClicks: 'false' }, { hideBetweenClicks: null }]) {
         await assert.rejects(save({ ...cursor, ...invalid }), { code: 'invalid-cursor' });
     }
     await save(cursor);
@@ -287,9 +288,16 @@ test('cursor settings persist, reject invalid and stale edits and support undo a
     assert.deepEqual((await readEditor(directory, id, 'v1')).cursor, delayed);
     assert.deepEqual((await apply('undo')).cursor, cursor);
     assert.deepEqual((await apply('redo')).cursor, delayed);
+
+    const alwaysVisible = { ...delayed, hideBetweenClicks: false };
+    await apply('commit', { kind: 'cursor', expected: delayed, cursor: alwaysVisible });
+    await assert.rejects(apply('commit', { kind: 'cursor', expected: delayed, cursor: alwaysVisible }), { code: 'cursor-conflict' });
+    assert.deepEqual((await readEditor(directory, id, 'v1')).cursor, alwaysVisible);
+    assert.deepEqual((await apply('undo')).cursor, delayed);
+    assert.deepEqual((await apply('redo')).cursor, alwaysVisible);
 });
 
-test('older projects and their saved cursor undo history default to a one-second movement delay', async (t) => {
+test('older projects and their saved cursor undo history use the default delay and hiding', async (t) => {
     const { directory, id } = await createProject(await temporaryDirectory(t), 'Legacy cursor', 'First version');
     const cursor = { enabled: true, shape: 'arrow', timeout: 5 };
     const expected = { enabled: false, shape: 'circle', timeout: 2 };
@@ -302,9 +310,10 @@ test('older projects and their saved cursor undo history default to a one-second
     project.editHistory = { v1: { entries: [{ kind: 'cursor', expected, cursor }], cursor: 1 } };
     await fs.writeFile(manifestFile, JSON.stringify(project));
 
-    assert.deepEqual((await readEditor(directory, id, 'v1')).cursor, { ...cursor, moveDelay: 1 });
-    assert.deepEqual((await editProject(directory, id, 'v1', 'undo')).cursor, { ...expected, moveDelay: 1 });
-    assert.deepEqual((await editProject(directory, id, 'v1', 'redo')).cursor, { ...cursor, moveDelay: 1 });
+    const defaults = { moveDelay: 1, hideBetweenClicks: true };
+    assert.deepEqual((await readEditor(directory, id, 'v1')).cursor, { ...cursor, ...defaults });
+    assert.deepEqual((await editProject(directory, id, 'v1', 'undo')).cursor, { ...expected, ...defaults });
+    assert.deepEqual((await editProject(directory, id, 'v1', 'redo')).cursor, { ...cursor, ...defaults });
 });
 
 test('show click defaults to yes, persists no and restores the default on undo or explicit yes', async (t) => {

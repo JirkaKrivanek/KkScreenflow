@@ -71,7 +71,7 @@ test('allows an approved source change, keeps existing events, and rejects stale
     assert.equal(sourceAudio.duckedVolume, projectMusic.normalizeProjectMusic().duckedVolume);
     assert.deepEqual(await editor.loadEditor(directory, 'v1'), {
         source: null, hasEvents: true, events: [], markers: [], languages: ['en', 'cs'], clickStyle: 'expand',
-        cursor: { enabled: false, shape: 'circle', timeout: 2, moveDelay: 1 },
+        cursor: { enabled: false, shape: 'circle', timeout: 2, moveDelay: 1, hideBetweenClicks: true },
         clickAppearance: { size: 100, color: '#C0C0C0', alpha: 80, softEdge: .01 },
         frame: deviceFrames.normalizeDeviceFrame(),
         music: projectMusic.normalizeProjectMusic(),

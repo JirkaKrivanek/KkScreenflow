@@ -20,7 +20,7 @@ Kk Screenflow helps you create multilingual video tutorials from screen recordin
 
 Kk Screenflow is a **DaVinci Resolve Studio** plugin for turning screen recordings into video tutorials. Arrange clips, time click highlights, zooms, and voiceovers, then build editable Resolve timelines in multiple languages from the same sequence.
 
-**Version 0.52.0** · [Download as ZIP](https://github.com/JirkaKrivanek/KkScreenflow/archive/refs/heads/main.zip) · [Detailed specification (Czech)](specification.md)
+**Version 0.53.0** · [Download as ZIP](https://github.com/JirkaKrivanek/KkScreenflow/archive/refs/heads/main.zip) · [Detailed specification (Czech)](specification.md)
 
 In **Translations and voiceovers**, place the cursor in the original script and open **Voice instructions** below it to add ElevenLabs delivery cues. Check several options to combine them in one block, such as `[deep voice, pause]`. Place the cursor inside an existing block to edit it. The menu keeps custom wording and normalizes spacing in the edited block. Proofreading and translation keep bracketed text exactly as written.
 
@@ -55,7 +55,9 @@ In the project inspector, open **Interactions** and enable **Simulate cursor**. 
 
 Build a new Resolve timeline to see the cursor in Fusion. It appears at the first click, even if there is only one, and glides to each following click on time. The cursor moves in recording coordinates, so it pans and scales with the picture throughout animated zooms.
 
-Between two clicks, let N be the visibility interval and M the movement delay. When the gap on the Resolve timeline is at least 2 × N + 3 + 2 × M seconds, the cursor waits at the first click for N seconds, fades out over 0.5 seconds, stays hidden there for at least 2 seconds, and fades back in over 0.5 seconds at the same spot. It then waits M seconds, eases to the next click over N seconds, and waits there for the final M seconds before the click. In shorter gaps, it stays visible and eases between the points over the full gap. After the last click, it stays in place for N seconds and fades out if the recording lasts long enough.
+Between two clicks, let N be the visibility interval and M the movement delay. When the gap on the Resolve timeline is at least 2 × N + 3 + 2 × M seconds, the cursor waits at the first click for N seconds, fades out over 0.5 seconds, stays hidden there for at least 2 seconds, and fades back in over 0.5 seconds at the same spot. It then waits M seconds, eases to the next click over N seconds, and waits there for the final M seconds before the click. In shorter gaps, it stays visible and eases between the points over the full gap.
+
+**Hide cursor between clicks** is enabled by default, including in older projects. Turn it off to keep the cursor visible throughout the gap with the same motion and waits. The cursor appears at the first click. After the last click, it stays in place for N seconds and fades out if the recording lasts long enough.
 
 Click highlights remain independent. When several clicks land on one output frame, the last one sets the cursor position. Rebuild existing timelines to apply the new motion to their Fusion compositions.
 
