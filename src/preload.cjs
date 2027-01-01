@@ -68,6 +68,7 @@ contextBridge.exposeInMainWorld('kkProjects', {
     pickAndOpen: (title) => ipcRenderer.invoke('kk:projects:pick-and-open', title),
     openRecent: (directory) => ipcRenderer.invoke('kk:projects:open-recent', directory),
     readEditor: (projectId) => ipcRenderer.invoke('kk:projects:read-editor', projectId),
+    saveVoicePickerModel: (projectId, modelId) => ipcRenderer.invoke('kk:projects:voice-picker', projectId, modelId),
     saveTimelineView: (projectId, view) => ipcRenderer.send('kk:projects:timeline-view', projectId, view),
     edit: (projectId, action, edit) => ipcRenderer.invoke('kk:projects:edit', projectId, action, edit),
     narrationPlan: (projectId, target) => ipcRenderer.invoke('kk:projects:narration-plan', projectId, target),

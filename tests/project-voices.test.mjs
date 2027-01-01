@@ -8,7 +8,7 @@ import projects from '../src/main/projects/projects.cjs';
 import versions from '../src/main/projects/versions.cjs';
 import history from '../src/main/projects/edit-history.cjs';
 import projectVoices from '../src/project-voices.cjs';
-import { availableProjectVoices, voiceoverHasVoice } from '../ui/project-editor/voice-availability.mjs';
+import { availableProjectVoices, pickerModelId, prioritizeVoice, voiceoverHasVoice } from '../ui/project-editor/voice-availability.mjs';
 
 const { readVoiceRef, voiceKey } = projectVoices;
 const google = { modelId: 'gemini-3.8-flash-tts', voiceId: 'Kore', label: 'Kore', modelLabel: 'Gemini Flash' };
@@ -58,4 +58,39 @@ test('default selection skips missing keys, removed models and catalog entries, 
     assert.equal(voiceoverHasVoice({ type: 'voiceover', voice: eleven }, keys), false);
     assert.equal(voiceoverHasVoice({ type: 'voiceover', voice: google }, keys), true);
     assert.equal(voiceoverHasVoice({ type: 'voiceover' }, keys), false);
+});
+
+const arthur = { ...eleven, label: 'Arthur' };
+const higgsfield = { modelId: 'elevenlabs_v4', voiceId: 'preset_30fc8796-ceb6-4a66-b3a7-4a145ef7f346',
+    label: 'Arthur', modelLabel: 'Higgsfield · Eleven v4' };
+
+test('picker prefers the remembered project model, then the available default, then app settings', () => {
+    const models = [google, arthur, higgsfield].map(({ modelId }) => ({ id: modelId }));
+    assert.equal(pickerModelId(models, higgsfield.modelId, google, arthur.modelId), higgsfield.modelId);
+    assert.equal(pickerModelId(models.slice(0, 2), higgsfield.modelId, google, arthur.modelId), google.modelId);
+    assert.equal(pickerModelId(models, undefined, undefined, arthur.modelId), arthur.modelId);
+    assert.equal(pickerModelId([], higgsfield.modelId, google, arthur.modelId), undefined);
+});
+
+test('both Arthurs persist and changing the default leaves existing assignments intact', async (t) => {
+    const parent = await mkdtemp(path.join(tmpdir(), 'screenflow-arthur-'));
+    t.after(() => rm(parent, { recursive: true, force: true }));
+    const project = await projects.createProject(parent, 'Example', 'First');
+    const edit = (operation, payload) => history.editProject(project.directory, project.id, 'v1', operation, payload);
+    const voices = [arthur, higgsfield];
+    assert.equal(new Set(voices.map(voiceKey)).size, 2);
+    assert.notEqual(voiceKey(arthur), voiceKey({ ...arthur, modelId: higgsfield.modelId }));
+    await edit('commit', { kind: 'source', expected: null, source: { poolId: 'pool', id: 'clip', name: 'Capture.mov' } });
+    await edit('commit', { kind: 'voices', expected: [], voices });
+    const event = { id: randomUUID(), type: 'voiceover', frame: 3, text: 'First', voice: readVoiceRef(arthur) };
+    await edit('commit', { kind: 'events', changes: [{ id: event.id, expected: null, event }] });
+    await edit('commit', { kind: 'voices', expected: voices, voices: prioritizeVoice(voices, higgsfield) });
+    const saved = await history.readEditor(project.directory, project.id, 'v1');
+    assert.deepEqual(saved.preferredVoices, [higgsfield, arthur]);
+    assert.deepEqual(saved.events, [event]);
+    const available = (connected) => availableProjectVoices(saved.preferredVoices, { elevenlabs: true, higgsfield: connected }, {});
+    assert.deepEqual(available(true)[0], higgsfield);
+    assert.deepEqual(available(false)[0], arthur);
+    assert.deepEqual((await edit('undo')).preferredVoices, voices);
+    assert.deepEqual((await edit('redo')).preferredVoices, [higgsfield, arthur]);
 });

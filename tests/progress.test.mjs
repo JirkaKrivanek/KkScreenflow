@@ -8,7 +8,7 @@ test('AI progress localizes valid reasoning levels and omits them for voice mode
         'Gemini 4 Hydrogen · velmi vysoká úroveň přemýšlení');
     assert.equal(aiProgressLabel({ modelId: 'gpt-6-luna', effort: 'none' }, 'en'), 'GPT-6 Luna · reasoning off');
     assert.equal(aiProgressLabel({ modelId: 'gpt-6.2-sol', effort: 'high' }, 'en'), 'GPT-6.2 Sol · high reasoning effort');
-    assert.equal(aiProgressLabel({ modelId: 'eleven_v4', effort: 'high' }, 'cs'), 'Eleven v4');
+    assert.equal(aiProgressLabel({ modelId: 'eleven_v4', effort: 'high' }, 'cs'), 'ElevenLabs · Eleven v4');
     assert.equal(aiProgressLabel(null, 'cs'), '');
 });
 

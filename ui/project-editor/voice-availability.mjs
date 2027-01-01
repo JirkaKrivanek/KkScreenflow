@@ -11,6 +11,16 @@ export function availableProjectVoices(voices, hasKey, confirmedCatalogs) {
     });
 }
 
+export function pickerModelId(models, remembered, defaultVoice, globalModelId) {
+    return [remembered, defaultVoice?.modelId, globalModelId].find((id) => models.some((model) => model.id === id))
+        ?? models[0]?.id;
+}
+
+export function prioritizeVoice(voices, voice) {
+    const key = voiceKey(voice);
+    return [voice, ...voices.filter((item) => voiceKey(item) !== key)];
+}
+
 export function voiceoverHasVoice(event, keys) {
     return event.type !== 'voiceover' || keys.has(voiceKey(event.voice));
 }

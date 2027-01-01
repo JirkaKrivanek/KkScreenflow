@@ -4,7 +4,7 @@
     import DialogFrame from '../components/dialogs/DialogFrame.svelte';
     import { aiProgressLabel } from '../ai-progress.mjs';
 
-    let { api, models, initialModelId, selectedVoice, language, audioSettings, text, closeLabel, onResult } = $props();
+    let { api, models, initialModelId, onModelChange, isAdded, selectedVoice, language, audioSettings, text, closeLabel, onResult } = $props();
     const groups = ['male', 'female', 'other'];
     const previewMediaErrors = { 1: 'ai-cancelled', 2: 'ai-network-failed', 3: 'ai-preview-decode', 4: 'ai-preview-format' };
     let frame;
@@ -146,7 +146,11 @@
         <label class="model-picker">
             <span>{text.model}</span>
             <select value={modelId} disabled={!models.length} data-dialog-autofocus
-                onchange={(event) => load(event.currentTarget.value)}>
+                onchange={(event) => {
+                    const id = event.currentTarget.value;
+                    onModelChange?.(id);
+                    void load(id);
+                }}>
                 {#if !models.length}<option value="">{text.noVoiceModels}</option>{/if}
                 {#each models as model (model.id)}<option value={model.id}>{model.label}</option>{/each}
             </select>
@@ -164,10 +168,14 @@
                     <h3>{text.voiceGroups[group]}</h3>
                     <ul>
                         {#each options as voice (voice.id)}
-                            {@const chosen = selectedVoice?.(modelId) === voice.id}
+                            {@const added = isAdded?.(modelId, voice.id) ?? false}
+                            {@const chosen = added || selectedVoice?.(modelId) === voice.id}
                             <li class:chosen>
                                 <button class="voice-choice" type="button" aria-pressed={chosen}
-                                    onclick={() => finish(voice)}>{voice.label}</button>
+                                    disabled={added} onclick={() => finish(voice)}>
+                                    {voice.label}
+                                    {#if added}<small>✓ {text.voiceInProject}</small>{/if}
+                                </button>
                                 {#if active === voice.id && previewModel}
                                     <span class="preview-model" role="status">{aiProgressLabel(previewModel, language)}</span>
                                 {/if}
@@ -234,6 +242,8 @@
         overflow-wrap: anywhere;
         cursor: pointer;
     }
+    .voice-choice:disabled { cursor: default; }
+    .voice-choice small { display: block; color: var(--accent-text); }
     .chosen .voice-choice { font-weight: 650; }
     .preview-model { max-width: 24ch; font-size: 12px; color: var(--muted); overflow-wrap: anywhere; }
     .audition { grid-column: -2; display: grid; place-items: center; width: 31px; min-height: 29px; padding: 0; }

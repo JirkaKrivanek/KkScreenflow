@@ -1,16 +1,20 @@
 <script>
     import VoiceActionIcon from '../components/ActionIcon.svelte';
+    import catalog from '../../src/main/ai/model-catalog.cjs';
     import projectVoices from '../../src/project-voices.cjs';
 
     const { voiceKey } = projectVoices;
-    let { voices, availableKeys, text, actions, selected = null, onSelect, busy = false } = $props();
+    let { voices, availableKeys, text, actions, defaultVoice, selected = null, onSelect, busy = false } = $props();
     let selectionKey = $derived(voiceKey(selected));
     let invalid = $derived(Boolean(onSelect) && !availableKeys.has(selectionKey));
 </script>
 
 {#snippet names(voice)}
     <strong>{voice.label}</strong>
-    <small>{voice.modelLabel}</small>
+    <small>{catalog.findModel(voice.modelId, 'speech')?.label ?? voice.modelLabel}</small>
+    {#if voiceKey(voice) === voiceKey(defaultVoice)}
+        <small class="default">{voice === voices[0] ? text.defaultVoice : text.fallbackVoice}</small>
+    {/if}
 {/snippet}
 
 {#if invalid}<p class="missing" role="status">{text.voiceNotAssigned}</p>{/if}
@@ -70,5 +74,6 @@
     li.unavailable small, .invalid li small, .missing { color: var(--error-text); }
     p { margin: 0; }
     .missing { margin-block-end: 5px; }
+    small.default { color: var(--accent-text); }
     .check { color: var(--accent-text); }
 </style>

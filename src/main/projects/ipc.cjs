@@ -7,6 +7,7 @@ const { recentProjects, rememberProject, forgetProject } = require('./recents.cj
 const { readEditor, editProject } = require('./edit-history.cjs');
 const { createNarrationGeneration } = require('./narration-generation.cjs');
 const { createTimingValidation } = require('./timing-validation.cjs');
+const { findModel } = require('../ai/model-catalog.cjs');
 const { createTimelineViewStore } = require('./timeline-view.cjs');
 
 function registerProjects(mainWindow, settings, isMainFrame, ai, sourceProperties) {
@@ -120,7 +121,16 @@ function registerProjects(mainWindow, settings, isMainFrame, ai, sourcePropertie
     handle('kk:projects:read-editor', async (id) => {
         const { directory, versionId } = editorProject(id);
         const project = activeProject;
-        return { ...editorResult(project, await readEditor(directory, id, versionId)), timelineView: timelineViews.read(id) };
+        return {
+            ...editorResult(project, await readEditor(directory, id, versionId)),
+            timelineView: timelineViews.read(id),
+            voicePickerModel: findModel(settings.read(`voice-picker-${id}`), 'speech')?.id,
+        };
+    });
+    handle('kk:projects:voice-picker', (id, modelId) => {
+        editorProject(id);
+        if (!findModel(modelId, 'speech')) throw new ProjectError('invalid-project-voices');
+        settings.write(`voice-picker-${id}`, modelId);
     });
     ipcMain.on('kk:projects:timeline-view', (event, id, view) => {
         if (isMainFrame(event) && activeProject && activeProject.id === id) timelineViews.save(id, view);

@@ -37,7 +37,7 @@ const models = [
         voices: geminiVoices, defaultVoice: 'Kore' },
     { id: 'gemini-3.8-flash-lite-tts', label: 'Gemini 3.8 Flash-Lite TTS', provider: 'google', kind: 'speech',
         voices: geminiVoices, defaultVoice: 'Kore' },
-    { id: 'eleven_v4', label: 'Eleven v4', provider: 'elevenlabs', kind: 'speech' },
+    { id: 'eleven_v4', label: 'ElevenLabs · Eleven v4', provider: 'elevenlabs', kind: 'speech' },
     { id: 'eleven_multilingual_v2', label: 'Eleven Multilingual v2', provider: 'elevenlabs', kind: 'speech' },
     { id: 'elevenlabs_v4', label: 'Higgsfield · Eleven v4', provider: 'higgsfield', kind: 'speech', auth: 'oauth', catalogPreview: true },
     { id: 'gpt-live-1.1', label: 'GPT-Live-1.1', provider: 'openai', kind: 'live',

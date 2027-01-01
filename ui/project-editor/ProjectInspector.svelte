@@ -15,7 +15,7 @@
     import ProjectOutputFields from './ProjectOutputFields.svelte';
     import MediaPickerButton from '../components/MediaPickerButton.svelte';
 
-    let { name, voices, availableKeys, text, busy, onRename, onAdd, onApply, onRemove,
+    let { name, voices, availableKeys, text, busy, onRename, onAdd, defaultVoice, onDefault, onApply, onRemove,
         instructions, instructionText, canApplyInstruction, instructionActions,
         languages, canAddLanguage, onAddLanguage, onRemoveLanguage,
         glossary, onGlossary, onPrimary, outputBin, onChooseBin, onClearBin, selectedTab, onSelectTab,
@@ -67,6 +67,11 @@
 </script>
 
 {#snippet voiceActions(voice, available)}
+    <button class="icon" type="button" disabled={busy || !available || voice === voices[0]}
+        aria-pressed={voice === voices[0]} aria-label={text.makeDefaultVoice} title={text.makeDefaultVoice}
+        onclick={() => onDefault(voice)}>
+        <VoiceActionIcon type={voice === voices[0] ? 'starred' : 'star'} />
+    </button>
     <button class="icon" type="button" disabled={busy || !available} onclick={() => onApply(voice)}
         aria-label={text.assignAllVoices} title={text.assignAllVoices}><VoiceActionIcon type="all" /></button>
     {#if !available}
@@ -102,7 +107,7 @@
             <button class="icon" type="button" aria-haspopup="dialog" disabled={busy} onclick={onAdd}
                 aria-label={text.addPreferredVoice} title={text.addPreferredVoice}><VoiceActionIcon type="plus" /></button>
         </header>
-        <ProjectVoiceList {voices} {availableKeys} {text} actions={voiceActions} />
+        <ProjectVoiceList {voices} {availableKeys} {defaultVoice} {text} actions={voiceActions} />
     </section>
     {@render voiceInstructions()}
 {/snippet}

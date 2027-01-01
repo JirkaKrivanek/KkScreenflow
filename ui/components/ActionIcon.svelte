@@ -6,6 +6,8 @@
     stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
     {#if type === 'plus'}
         <path d="M12 5v14M5 12h14" />
+    {:else if type === 'star' || type === 'starred'}
+        <path fill={type === 'starred' ? 'currentColor' : 'none'} d="m12 2 3 6.4 7 1-5 5 1.2 7-6.2-3.3-6.2 3.3 1.2-7-5-5 7-1Z" />
     {:else if type === 'all'}
         <path d="m2 12 4 4 8-8m-3 7 1 1 8-8" />
     {:else if type === 'trash'}

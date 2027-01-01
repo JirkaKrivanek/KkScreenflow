@@ -53,7 +53,7 @@
     import projectLanguages from '../../src/project-languages.cjs';
     import timelineOutput from '../../src/timeline-output.cjs';
     import catalog from '../../src/main/ai/model-catalog.cjs';
-    import { availableProjectVoices, voiceoverWarnings } from './voice-availability.mjs';
+    import { availableProjectVoices, pickerModelId, prioritizeVoice, voiceoverWarnings } from './voice-availability.mjs';
     import { recordingStatus } from './recording-status.mjs';
     import { detectScenes } from './video-worker.mjs';
 
@@ -97,6 +97,7 @@
     let sceneProgress = $state();
     let showTranslations = $state.raw(null);
     let generation = $state.raw(null);
+    let voicePickerModel = $state();
     let showVoicePicker = $state(false);
     let showLanguagePicker = $state(false);
     let instructionEditor = $state.raw(null);
@@ -202,6 +203,7 @@
     let confirmedCatalogs = $state.raw({});
     const voiceModels = $derived(catalog.availableVoiceModels('speech', aiOptions?.hasKeyByProvider));
     const availableVoices = $derived(availableProjectVoices(voices, aiOptions?.hasKeyByProvider, confirmedCatalogs));
+    const projectVoiceKeys = $derived(new Set(voices.map(voiceKey)));
     const availableKeys = $derived(new Set(availableVoices.map(voiceKey)));
     const warnings = $derived(new Map(narrationEventsInOrder
         .map((event) => [event.id, voiceoverWarnings(event, availableKeys, instructionIds, text, instructionText)])));
@@ -499,6 +501,7 @@
                 reportError(result.error);
                 return;
             }
+            voicePickerModel = result.value.voicePickerModel;
             timelineView = result.value.timelineView ?? null;
             syncEditor(result.value);
         } catch (failure) {
@@ -1359,13 +1362,23 @@
         return commitEdit({ kind: 'voices', expected: voices, voices: next });
     }
 
+    async function rememberVoiceModel(modelId) {
+        voicePickerModel = modelId;
+        try {
+            const result = await projects.saveVoicePickerModel(project.id, modelId);
+            if (result.error) reportError(result.error);
+        } catch (failure) {
+            reportError(requestError(failure, 'project-operation-failed'));
+        }
+    }
+
     function addPreferredVoice(selection) {
         showVoicePicker = false;
         if (!selection) return;
         const model = voiceModels.find(({ id }) => id === selection.modelId);
         if (!model) return;
         const voice = { modelId: model.id, voiceId: selection.voice.id, label: selection.voice.label, modelLabel: model.label };
-        if (voices.some((item) => voiceKey(item) === voiceKey(voice))) return;
+        if (projectVoiceKeys.has(voiceKey(voice))) return;
         if (confirmedCatalogs[model.id]) {
             confirmedCatalogs = { ...confirmedCatalogs, [model.id]: new Set([...confirmedCatalogs[model.id], voice.voiceId]) };
         }
@@ -1669,6 +1682,7 @@
                 onRename={renameProject} onAdd={() => showVoicePicker = true}
                 {outputBin} onChooseBin={(trigger) => projectMediaPicker = { mode: 'bins', trigger }}
                 onClearBin={() => changeOutputBin(null)}
+                defaultVoice={availableVoices[0]} onDefault={(voice) => saveVoices(prioritizeVoice(voices, voice))}
                 onApply={assignAllVoices} onRemove={removePreferredVoice}
                 instructions={projectInstructions} {instructionText} {instructionActions}
                 {glossary} onGlossary={changeGlossary} onPrimary={makePrimary}
@@ -1759,7 +1773,8 @@
         {/snippet}
     </StandardDialog>
 {:else if showVoicePicker}
-    <VoicePicker api={ai} models={voiceModels} initialModelId={aiOptions?.speechModelId} {language}
+    <VoicePicker api={ai} models={voiceModels} initialModelId={pickerModelId(voiceModels, voicePickerModel, availableVoices[0], aiOptions?.speechModelId)}
+        onModelChange={rememberVoiceModel} {language} isAdded={(modelId, voiceId) => projectVoiceKeys.has(voiceKey({ modelId, voiceId }))}
         audioSettings={aiOptions?.audio} text={aiText} closeLabel={dialogs.close} onResult={addPreferredVoice} />
 {:else if instructionEditor}
     <InstructionEditor entry={instructionEditor.entry} text={instructionText} labels={dialogs}
