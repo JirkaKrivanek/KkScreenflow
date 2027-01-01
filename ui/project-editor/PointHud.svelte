@@ -1,9 +1,10 @@
 <script>
+    import PointLoupe from './PointLoupe.svelte';
     import { onDestroy } from 'svelte';
     import { reticlePosition, videoPoint } from './event-layout.mjs';
     import { draggedValue } from './numeric-drag.mjs';
 
-    let { bounds, canvasWidth, canvasHeight, text, raster, point, label, disabled, onPoint, transform, scaleControl } = $props();
+    let { video, bounds, canvasWidth, canvasHeight, text, raster, point, label, disabled, onPoint, transform, scaleControl } = $props();
     let draft = $state.raw(null);
     let feedback = $state.raw(null);
     let drag;
@@ -114,6 +115,24 @@
     }
 </script>
 
+{#snippet reticle(left, top, scale, direction)}
+    <svg class="reticle" aria-hidden="true" viewBox="-15.5 -15.5 31 31"
+        style:left={left} style:top={top} style:width={`${31 * scale}px`}>
+        <g stroke="black">
+            <circle r="10.5" stroke-width="4" />
+            <path d="M-16.5 0H16.5 M0 -16.5V16.5" stroke-width="3" />
+        </g>
+        <g stroke="currentColor">
+            <circle r="10.5" stroke-width="2" />
+            <path d="M-15.5 0H15.5 M0 -15.5V15.5" />
+        </g>
+        {#if direction !== null}
+            <path d="M11 -5L19 0L11 5Z" transform={`rotate(${direction * 180 / Math.PI})`}
+                fill="currentColor" stroke="black" stroke-linejoin="round" />
+        {/if}
+    </svg>
+{/snippet}
+
 <button type="button" class="hud" class:positioning={draft !== null} {disabled} aria-label={label} title={label}
     style:left={`${bounds.left}px`} style:top={`${bounds.top}px`}
     style:width={`${bounds.width}px`} style:height={`${bounds.height}px`}
@@ -125,23 +144,17 @@
             <span class="scale-ring" aria-hidden="true" style:left={`${x}px`} style:top={`${y}px`}
                 style:width={`${ringDiameter}px`}></span>
         {/if}
-        <svg class="reticle" aria-hidden="true" viewBox="-15.5 -15.5 31 31"
-            style:left={`${x}px`} style:top={`${y}px`}>
-            <g stroke="black">
-                <circle r="10.5" stroke-width="4" />
-                <path d="M-16.5 0H16.5 M0 -16.5V16.5" stroke-width="3" />
-            </g>
-            <g stroke="currentColor">
-                <circle r="10.5" stroke-width="2" />
-                <path d="M-15.5 0H15.5 M0 -15.5V15.5" />
-            </g>
-            {#if angle !== null}
-                <path d="M11 -5L19 0L11 5Z" transform={`rotate(${angle * 180 / Math.PI})`}
-                    fill="currentColor" stroke="black" stroke-linejoin="round" />
-            {/if}
-        </svg>
+        {@render reticle(`${x}px`, `${y}px`, 1, angle)}
     {/if}
 </button>
+
+{#if draft && video}
+    <PointLoupe {video} {bounds} {canvasWidth} {canvasHeight} {x} {y} {transform}>
+        {#snippet children(scale)}
+            {@render reticle('50%', '50%', scale, null)}
+        {/snippet}
+    </PointLoupe>
+{/if}
 
 {#if feedback}
     <div class="drag-value scale-feedback" aria-hidden="true" style:left={`${feedback.left}px`} style:top={`${feedback.top}px`}>
@@ -152,7 +165,7 @@
 {/if}
 
 <style>
-    .hud { position: absolute; padding: 0; border: 0; overflow: hidden; background: transparent; color: #eeeaff; cursor: crosshair; touch-action: none; }
+    .hud { position: absolute; padding: 0; border: 0; overflow: hidden; background: transparent; cursor: crosshair; touch-action: none; }
     .hud:focus-visible { outline-offset: -2px; }
     .hud:disabled { cursor: default; }
     .hud.positioning { cursor: none; }
@@ -167,8 +180,8 @@
     }
     .reticle {
         position: absolute;
-        width: 31px;
-        height: 31px;
+        aspect-ratio: 1;
+        color: #eeeaff;
         transform: translate(-50%, -50%);
         overflow: visible;
         fill: none;

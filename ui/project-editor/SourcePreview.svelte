@@ -361,7 +361,7 @@
         {/each}
         {#if picture && selectedRaster && targetPoint}
             {#key selected.id}
-                <PointHud bounds={picture} canvasWidth={width} canvasHeight={height} {text}
+                <PointHud {video} bounds={picture} canvasWidth={width} canvasHeight={height} {text}
                     raster={selectedRaster} point={targetPoint} disabled={editing} {transform} {scaleControl}
                     label={selected.type === 'click' ? text.setClickPoint : text.setZoomPoint} {onPoint} />
             {/key}
@@ -421,8 +421,10 @@
         min-height: 0;
         border: 1px solid var(--border);
         border-radius: var(--radius-control);
-        background: conic-gradient(var(--preview-checker-a) 25%, var(--preview-checker-b) 0 50%,
-            var(--preview-checker-a) 0 75%, var(--preview-checker-b) 0) 0 0 / 24px 24px;
+        --checker: conic-gradient(var(--preview-checker-a) 25%, var(--preview-checker-b) 0 50%,
+            var(--preview-checker-a) 0 75%, var(--preview-checker-b) 0);
+        --checker-size: 24px;
+        background: var(--checker) 0 0 / var(--checker-size) var(--checker-size);
         overflow: hidden;
     }
     .video-viewport { position: absolute; inset: 0; overflow: hidden; }
