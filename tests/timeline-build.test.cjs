@@ -605,7 +605,8 @@ test('retiming maps markers and voiceovers across a hold and slowdown, and Fusio
     assert.match(settings, /ZoomCenter = XYPath/u);
     assert.match(settings, /Click2DiskMask = EllipseMask/u);
     assert.match(settings, /Click2DiskMask = EllipseMask[^\n]*Width = Input \{ SourceOp = "Click2DiskDiameter", Source = "Value" \}, Height = Input \{ SourceOp = "Click2DiskDiameter", Source = "Value" \}/u);
-    assert.match(settings, /Click1DiskEdgeOpacity = BezierSpline/u);
+    assert.doesNotMatch(settings, /Click1DiskEdgeOpacity/u);
+    assert.match(settings, /Click1DiskShape = Merge/u);
     assert.match(settings, /Click2Disk = Merge/u);
     assert.match(settings, /MediaSource = Input \{ Value = FuID \{ "Timeline"/u);
     assert.match(settings, /MediaOut1 = MediaOut/u);
@@ -714,14 +715,18 @@ test('click appearance scales the masks and applies opacity after compositing bo
     const readNode = (name) => settings.split('\n').find((line) => line.startsWith(`${name} = `));
     const diameter = (name, frame) => Number(readNode(name).split(`[${frame}] = { `)[1].split(',')[0]);
     assert.ok(Math.abs(diameter('Click1RingDiameter', 2) / diameter('Click3RingDiameter', 30) - 20) < .001);
-    for (const mask of ['Click1RingMask', 'Click1RingHole']) {
+    for (const mask of ['Click1RingMask', 'Click1RingHole', 'Click1RingEdgeMask', 'Click1RingEdgeHole']) {
         assert.match(readNode(mask), /SoftEdge = Input \{ Value = 0\.02 \}/u);
     }
     assert.match(readNode('Click1RingColor'), /TopLeftRed = Input \{ Value = 0 \}.*TopLeftGreen = Input \{ Value = 0\.2509804 \}.*TopLeftBlue = Input \{ Value = 1 \}/u);
     for (const name of ['Click1RingColor', 'ClickEvent1Canvas']) {
         assert.match(readNode(name), /Depth = Input \{ Value = 4 \}/u);
     }
-    assert.match(readNode('Click2RingEdge'), /Background = Input \{ SourceOp = "Click1Ring"/u);
+    assert.ok(diameter('Click1RingEdgeDiameter', 2) > diameter('Click1RingDiameter', 2));
+    assert.ok(diameter('Click1RingEdgeHoleDiameter', 6) < diameter('Click1RingHoleDiameter', 6));
+    assert.match(readNode('Click1RingShape'), /SourceOp = "Click1RingEdgeColor".*SourceOp = "Click1RingColor"/u);
+    assert.match(readNode('Click1Ring'), /SourceOp = "Click1RingShape".*SourceOp = "Click1RingOpacity"/u);
+    assert.match(readNode('Click2Ring'), /Background = Input \{ SourceOp = "Click1Ring"/u);
     assert.match(readNode('ClickEvent1'), /Foreground = Input \{ SourceOp = "Click2Ring".*Blend = Input \{ Value = 0\.35 \}/u);
     assert.match(readNode('ClickEvent2'), /Blend = Input \{ Value = 0 \}/u);
 });

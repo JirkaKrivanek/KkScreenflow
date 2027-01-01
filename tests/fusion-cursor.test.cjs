@@ -21,7 +21,7 @@ test('no cursor without clicks or opt-in, single click keeps its animation and s
     assert.match(settings, /CursorMask = EllipseMask/);
     assert.match(settings, /Cursor_x = BezierSpline .*\[40\] = \{ 0.2005,/);
     assert.match(settings, /Cursor_y = BezierSpline .*\[40\] = \{ 0.749,/);
-    assert.match(settings, /CursorVisibility = BezierSpline .*\[39\] = \{ 0,.*\[40\] = \{ 1,.*\[70\] = \{ 1,.*\[85\] = \{ 0,/);
+    assert.match(settings, /CursorVisibility = BezierSpline .*\[39\] = \{ 0,.*\[40\] = \{ 0.55,.*\[70\] = \{ 0.55,.*\[85\] = \{ 0,/);
     assert.match(settings, /Cursor = Merge .*SourceOp = "ClickEvent1"/);
     assert.match(settings, /MediaOut1 = MediaOut .*SourceOp = "Cursor"/);
     const arrow = comp(build(events, { ...cursor, shape: 'arrow' }));
@@ -109,10 +109,10 @@ test('keeping the cursor visible removes only the fades between clicks', () => {
     const lines = (graph, prefix) => graph.split('\n').filter(line => line.startsWith(prefix));
     assert.deepEqual(lines(visible, 'Cursor_'), lines(hidden, 'Cursor_'));
     assert.equal(legacy, hidden);
-    const visibility = (graph) => [...lines(graph, 'CursorVisibility')[0].matchAll(/\[(\d+)\] = \{ (\d),/g)]
+    const visibility = (graph) => [...lines(graph, 'CursorVisibility')[0].matchAll(/\[(\d+)\] = \{ ([\d.]+),/g)]
         .map(([, time, blend]) => [Number(time), Number(blend)]);
-    assert.deepEqual(visibility(visible), [[4, 0], [5, 1], [270, 1], [285, 0]]);
-    assert.deepEqual(visibility(hidden), [[4, 0], [5, 1], [35, 1], [50, 0], [115, 0], [130, 1], [270, 1], [285, 0]]);
+    assert.deepEqual(visibility(visible), [[4, 0], [5, .55], [270, .55], [285, 0]]);
+    assert.deepEqual(visibility(hidden), [[4, 0], [5, .55], [35, .55], [50, 0], [115, 0], [130, .55], [270, .55], [285, 0]]);
     assert.equal(lines(visible, 'ClickEvent').length, lines(hidden, 'ClickEvent').length);
     const gap = { start: 60, end: 100 };
     const targets = cursorTargets(build(events, cursor), raster);
@@ -143,7 +143,7 @@ test('a long move crosses a source clip boundary with the same curve and short g
         }
         assert.equal(graph.match(/ClickEvent\d+ = Merge/g).length, 1);
     }
-    assert.match(earlier, /CursorVisibility = BezierSpline .*\[80\] = \{ 1,.*\[95\] = \{ 0,.*\[165\] = \{ 0,.*\[180\] = \{ 1,/);
+    assert.match(earlier, /CursorVisibility = BezierSpline .*\[80\] = \{ 0.55,.*\[95\] = \{ 0,.*\[165\] = \{ 0,.*\[180\] = \{ 0.55,/);
     assert.match(later, /Cursor_x = BezierSpline .*\[90\] = \{ 0.8005,.*\[98\] = \{ 0.9005,.*\[120\] = \{ 0.9005,/);
 });
 
@@ -193,10 +193,10 @@ test('cursor uses output time including hold offsets and the local Fusion clock 
         { ...click(10), retimeOffset: 3 }, click(30, 800)], cursor);
     assert.deepEqual(cursorTargets(plan, raster).map(p => p.time), [13, 46]);
     const [, hold, middle, slow, tail] = plan.picture.segments;
-    assert.match(effectSettings(plan, hold, raster), /CursorVisibility = BezierSpline .*\[3\] = \{ 1,/);
+    assert.match(effectSettings(plan, hold, raster), /CursorVisibility = BezierSpline .*\[3\] = \{ 0.55,/);
     assert.match(effectSettings(plan, middle, raster), /Cursor = Merge/);
     assert.match(effectSettings(plan, slow, raster), /Cursor_x = BezierSpline .*\[10\] = \{ 0.8005,/);
-    assert.match(effectSettings(plan, tail, raster), /CursorVisibility = BezierSpline .*\[10\] = \{ 1,.*\[25\] = \{ 0,/);
+    assert.match(effectSettings(plan, tail, raster), /CursorVisibility = BezierSpline .*\[10\] = \{ 0.55,.*\[25\] = \{ 0,/);
 });
 
 test('hidden click waypoints retain timing, trajectory and visibility with any combination of highlights', () => {
@@ -215,7 +215,7 @@ test('hidden click waypoints retain timing, trajectory and visibility with any c
     assert.doesNotMatch(onlyCursor, /ClickEvent/);
     assert.match(onlyCursor, /Cursor = Merge .*SourceOp = "MediaIn1"/);
     assert.equal(comp(build(hidden)), null);
-    assert.match(comp(build([hidden[0]], cursor)), /CursorVisibility = BezierSpline .*\[5\] = \{ 1,.*\[35\] = \{ 1,.*\[50\] = \{ 0,/);
+    assert.match(comp(build([hidden[0]], cursor)), /CursorVisibility = BezierSpline .*\[5\] = \{ 0.55,.*\[35\] = \{ 0.55,.*\[50\] = \{ 0,/);
 });
 
 test('hidden animation never spills into the next clip', () => {
@@ -228,12 +228,40 @@ test('hidden animation never spills into the next clip', () => {
     assert.match(graph, /Cursor = Merge/);
 });
 
+test('all cursor outlines share the fill motion, opacity and fade', () => {
+    for (const [shape, opacity] of [['circle', .55], ['arrow', .9], ['roundedArrow', .75]]) {
+        const graph = comp(build([click(5)], { ...cursor, shape }));
+        const node = name => graph.split('\n').find(line => line.startsWith(name + ' = '));
+        assert.match(node('CursorEdgeColor'), /TopLeftRed = Input \{ Value = 0.025 .*SourceOp = "CursorEdgeMask"/);
+        assert.match(node('CursorShape'), /Background = Input \{ SourceOp = "CursorEdgeColor".*Foreground = Input \{ SourceOp = "CursorColor"/);
+        assert.match(node('Cursor'), /SourceOp = "CursorShape".*SourceOp = "CursorCenter".*SourceOp = "CursorVisibility"/);
+        assert.ok(node('CursorVisibility').includes(`[35] = { ${opacity},`));
+        assert.ok(node('CursorVisibility').includes('[50] = { 0,'));
+        if (shape === 'circle') {
+            assert.match(node('CursorEdgeMask'), /Width = Input \{ Value = 0.01853 /);
+        } else {
+            const vertices = name => [...node(name).matchAll(/X = ([-.\d]+), Y = ([-.\d]+)/g)]
+                .map(([, x, y]) => [x * raster.width, y * raster.height]);
+            const fill = vertices('CursorMask');
+            const edge = vertices('CursorEdgeMask');
+            assert.equal(edge.length, fill.length);
+            assert.ok(edge[0][1] > fill[0][1]);
+            for (const [i, [x, y]] of fill.entries()) {
+                const [u, v] = fill[(i + 1) % fill.length];
+                const [a, b] = edge[i];
+                const distance = Math.abs((a - x) * (v - y) - (b - y) * (u - x)) / Math.hypot(u - x, v - y);
+                assert.ok(Math.abs(distance - 17 * .045) < .001);
+            }
+        }
+    }
+});
+
 test('rounded arrow uses a masked opaque fill and a single Merge opacity envelope over different backgrounds', () => {
     const settings = comp(build([click(5), click(200)], { ...cursor, shape: 'roundedArrow', moveDelay: 0 }));
     const node = name => settings.split('\n').find(line => line.startsWith(name + ' = '));
     const fill = node('CursorColor');
     assert.match(fill, /TopLeftAlpha = Input \{ Value = 1 \}, EffectMask = Input \{ SourceOp = "CursorMask", Source = "Mask"/);
-    assert.match(node('Cursor'), /Foreground = Input \{ SourceOp = "CursorColor".*Blend = Input \{ SourceOp = "CursorVisibility"/);
+    assert.match(node('Cursor'), /Foreground = Input \{ SourceOp = "CursorShape".*Blend = Input \{ SourceOp = "CursorVisibility"/);
     const rgb = [...fill.matchAll(/TopLeft(?:Red|Green|Blue) = Input \{ Value = ([\d.]+)/g)].map(m => Number(m[1]));
     assert.deepEqual(rgb, [.35, .35, .35]);
     const keys = [...node('CursorVisibility').matchAll(/\[(\d+)\] = \{ ([\d.]+), Flags = \{ Linear = true/g)]
@@ -266,7 +294,7 @@ test('the imported rounded arrow stays gray on black and white in both encoded a
         return matches[0];
     };
     assert.match(node('MediaOut1'), /SourceOp = "Cursor"/);
-    assert.match(node('Cursor'), /Background = Input \{ SourceOp = "MediaIn1".*Foreground = Input \{ SourceOp = "CursorColor".*Blend = Input \{ SourceOp = "CursorVisibility"/);
+    assert.match(node('Cursor'), /Background = Input \{ SourceOp = "MediaIn1".*Foreground = Input \{ SourceOp = "CursorShape".*Blend = Input \{ SourceOp = "CursorVisibility"/);
     const color = node('CursorColor');
     const channels = [...color.matchAll(/TopLeft(Red|Green|Blue|Alpha) = Input \{ Value = ([\d.]+) \}/g)];
     assert.equal(channels.length, 4);

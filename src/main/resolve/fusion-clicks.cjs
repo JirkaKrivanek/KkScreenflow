@@ -31,7 +31,8 @@ function createPulse(tools, foreground, event, segment, start, length, raster, i
         Solid: value(1), SoftEdge: value(fixed(softEdge)),
     };
 
-    for (const [i, layer] of poses[0].entries()) {
+    function addLayer(i) {
+        const layer = poses[0][i];
         const node = `Click${index}${layer.name}`;
         const samples = (read) => poses.map((pose) => read(pose[i]));
         const control = (key, read) => curve(tools, node + key, frames, samples(read));
@@ -67,13 +68,25 @@ function createPulse(tools, foreground, event, segment, start, length, raster, i
         }
 
         const [red, green, blue] = layer.color.map((part) => fixed(part / 255));
-        const blend = curve(tools, `${node}Opacity`, [fusionFrame(segment, start - 1), ...frames], [0, ...samples((shape) => shape.alpha)]);
         tools.push(background(`${node}Color`, {
             UseFrameFormatSettings: value(0), Width: value(width), Height: value(height),
             TopLeftRed: value(red), TopLeftGreen: value(green), TopLeftBlue: value(blue),
             EffectMask: linked(maskOutput, 'Mask'),
         }, x, -55));
-        tools.push(tool(node, 'Merge', { Background: linked(foreground), Foreground: linked(`${node}Color`), Blend: blend }, x));
+        return node;
+    }
+
+    // clickLayers emits an expanded dark silhouette followed by its fill.
+    // Fade the pair once so the dark layer cannot tint a translucent interior.
+    for (let i = 0; i < poses[0].length; i += 2) {
+        const edge = addLayer(i);
+        const node = addLayer(i + 1);
+        const blend = curve(tools, `${node}Opacity`, [fusionFrame(segment, start - 1), ...frames],
+            [0, ...poses.map((pose) => pose[i + 1].alpha)]);
+        tools.push(tool(node + 'Shape', 'Merge', {
+            Background: linked(edge + 'Color'), Foreground: linked(node + 'Color'),
+        }, x - layerSpacing, 0));
+        tools.push(tool(node, 'Merge', { Background: linked(foreground), Foreground: linked(node + 'Shape'), Blend: blend }, x));
         foreground = node;
     }
     return { foreground, x };

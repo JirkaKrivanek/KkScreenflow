@@ -69,6 +69,24 @@ const roundedArrow = [
     [111.5, 98], [113, 96.5], [115, 95.5],
 ].map(([x, y]) => [(x - 117) / 89, (y - 95) / 89]);
 
+const sharpArrow = [[0, 0], [.05, .86], [.25, .66], [.42, 1], [.59, .92], [.42, .58], [.71, .55]];
+
+// Offset adjacent sides in square-pixel space before normalizing for the raster.
+// The two arrow paths wind in opposite directions in screen coordinates.
+function outline(points, distance) {
+    const normals = points.map(([x, y], i) => {
+        const [u, v] = points[(i + 1) % points.length];
+        const length = Math.hypot(u - x, v - y);
+        return [(v - y) / length, (x - u) / length];
+    });
+    return points.map(([x, y], i) => {
+        const [a, b] = normals.at(i - 1);
+        const [c, d] = normals[i];
+        const scale = distance / (1 + a * c + b * d);
+        return [x + (a + c) * scale, y + (b + d) * scale];
+    });
+}
+
 function addCursor(tools, foreground, x, plan, segment, raster, media) {
     const targets = cursorTargets(plan, raster, media);
     const keys = cursorKeys(targets, plan.cursor, plan.fps, segment);
@@ -76,37 +94,39 @@ function addCursor(tools, foreground, x, plan, segment, raster, media) {
     const { width, height } = raster;
     const size = .034 * Math.min(width, height);
     const { shape } = plan.cursor;
-    const arrow = shape !== 'circle';
-    const mask = { UseFrameFormatSettings: value(0), MaskWidth: value(width), MaskHeight: value(height), Solid: value(1) };
-    if (arrow) {
-        // The tip sits at the center of the transparent foreground.
-        const points = shape === 'roundedArrow' ? roundedArrow : [[0, 0], [.05, .86], [.25, .66], [.42, 1], [.59, .92], [.42, .58], [.71, .55]];
-        const vertices = points.map(([u, v]) =>
-            `{ Linear = true, X = ${fixed(u * size / width)}, Y = ${fixed(-v * size / height)} }`);
-        mask.Polyline = value(`Polyline { Closed = true, Points = { ${vertices.join(', ')} } }`);
-    } else {
-        mask.Width = mask.Height = value(fixed(size / width));
+    const [gray, opacity] = { circle: [.35, .55], arrow: [.12, .9], roundedArrow: [.35, .75] }[shape];
+    const points = shape === 'roundedArrow' ? roundedArrow : sharpArrow;
+    const stroke = .045;
+    function addLayer(name, shade, border) {
+        const mask = { UseFrameFormatSettings: value(0), MaskWidth: value(width), MaskHeight: value(height), Solid: value(1) };
+        if (shape === 'circle') {
+            mask.Width = mask.Height = value(fixed(size * (1 + 2 * border) / width));
+        } else {
+            const path = border ? outline(points, shape === 'arrow' ? -border : border) : points;
+            const vertices = path.map(([u, v]) =>
+                `{ Linear = true, X = ${fixed(u * size / width)}, Y = ${fixed(-v * size / height)} }`);
+            mask.Polyline = value(`Polyline { Closed = true, Points = { ${vertices.join(', ')} } }`);
+        }
+        x += 140;
+        tools.push(tool(name + 'Mask', shape === 'circle' ? 'EllipseMask' : 'PolylineMask', mask, x, -165));
+        tools.push(background(name + 'Color', {
+            UseFrameFormatSettings: value(0), Width: value(width), Height: value(height),
+            TopLeftRed: value(shade), TopLeftGreen: value(shade), TopLeftBlue: value(shade), TopLeftAlpha: value(1),
+            EffectMask: linked(name + 'Mask', 'Mask'),
+        }, x, -110));
     }
-    x += 140;
-    tools.push(tool('CursorMask', arrow ? 'PolylineMask' : 'EllipseMask', mask, x, -110));
-    const [gray, alpha, opacity] = {
-        circle: [.35, .55, 1],
-        arrow: [.12, .9, 1],
-        // Keep the fill opaque under the mask. Merge controls translucency and fades
-        // together, without relying on how Background handles RGB at partial alpha.
-        roundedArrow: [.35, 1, .75],
-    }[shape];
-    tools.push(background('CursorColor', {
-        UseFrameFormatSettings: value(0), Width: value(width), Height: value(height),
-        TopLeftRed: value(gray), TopLeftGreen: value(gray), TopLeftBlue: value(gray), TopLeftAlpha: value(alpha),
-        EffectMask: linked('CursorMask', 'Mask'),
+    addLayer('CursorEdge', .025, stroke);
+    addLayer('Cursor', gray, 0);
+    // Apply opacity and movement once to the complete silhouette.
+    tools.push(tool('CursorShape', 'Merge', {
+        Background: linked('CursorEdgeColor'), Foreground: linked('CursorColor'),
     }, x, -55));
     for (const axis of ['x', 'y']) {
         tools.push(spline('Cursor_' + axis, keys.positions.map((p) => [fusionFrame(segment, p.time), p[axis]])));
     }
     tools.push(tool('CursorCenter', 'XYPath', { X: linked('Cursor_x', 'Value'), Y: linked('Cursor_y', 'Value') }));
     tools.push(spline('CursorVisibility', keys.visibility.map(([time, level]) => [fusionFrame(segment, time), level * opacity])));
-    tools.push(tool('Cursor', 'Merge', { Background: linked(foreground), Foreground: linked('CursorColor'),
+    tools.push(tool('Cursor', 'Merge', { Background: linked(foreground), Foreground: linked('CursorShape'),
         Center: linked('CursorCenter', 'Value'), Blend: linked('CursorVisibility', 'Value') }, x));
     return { foreground: 'Cursor', x };
 }
