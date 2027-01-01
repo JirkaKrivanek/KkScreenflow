@@ -12,46 +12,48 @@ function cursorTargets(plan, raster, media) {
     return [...targets.values()].sort((a, b) => a.time - b.time);
 }
 
-function cursorKeys(targets, timeoutSeconds, fps, segment) {
+function cursorKeys(targets, { timeout: timeoutSeconds, moveDelay }, fps, segment) {
+    if (!targets.length) return null;
     const timeout = timeoutSeconds * fps;
+    const delay = moveDelay * fps;
     const fade = .5 * fps;
-    const minimumHidden = 2 * fps;
-    // Merge on the full timeline before selecting segments. A cut must never restart a fade.
+    const hideThreshold = (2 * timeoutSeconds + 3 + 2 * moveDelay) * fps;
     const windows = [];
-    for (const { time } of targets) {
-        const previous = windows.at(-1);
-        const start = time - timeout;
-        const end = time + timeout;
-        if (previous && start - previous.end < 2 * fade + minimumHidden) previous.end = end;
-        else windows.push({ start: previous ? start : time, end });
+    const positions = [];
+    let visibleFrom = targets[0].time;
+    // Use output times for both fades and motion so cuts never restart either curve.
+    for (const [i, from] of targets.entries()) {
+        const to = targets[i + 1];
+        const hides = to && to.time - from.time >= hideThreshold;
+        if (!to || hides) {
+            windows.push({ start: visibleFrom, end: from.time + timeout });
+            if (to) visibleFrom = to.time - timeout - 2 * delay;
+        }
+        if (from.time >= segment.end || (to && to.time < segment.start)) continue;
+        if (positions.at(-1)?.time !== from.time) positions.push(from);
+        if (!to) continue;
+
+        const moveStart = hides ? to.time - timeout - delay : from.time;
+        const moveEnd = hides ? to.time - delay : to.time;
+        const duration = hides ? timeout : to.time - from.time;
+        const steps = Math.min(32, Math.ceil(duration));
+        if (hides) positions.push({ ...from, time: moveStart });
+        for (let j = 1; j < steps; j++) {
+            const step = j * duration / steps;
+            const offset = Number.isInteger(duration) ? Math.round(step) : step;
+            const t = offset / duration;
+            const mix = t * t * (3 - 2 * t);
+            positions.push({ time: moveStart + offset, x: from.x + (to.x - from.x) * mix, y: from.y + (to.y - from.y) * mix });
+        }
+        if (moveEnd < to.time) positions.push({ ...to, time: moveEnd });
+        positions.push(to);
     }
     const visibility = windows.flatMap(({ start, end }, i) => {
         const onset = i ? start - fade : start - 1;
-        if (start - (i ? fade : 0) >= segment.end || end + fade <= segment.start) return [];
+        if ((i ? onset : start) >= segment.end || end + fade <= segment.start) return [];
         return [[onset, 0], [start, 1], [end, 1], [end + fade, 0]];
     });
-    if (!visibility.length) return null;
-    // Keep motion independent from visibility. Sample the same global curve on both sides of cuts.
-    const positions = [];
-    for (const [i, from] of targets.entries()) {
-        const to = targets[i + 1];
-        if (!to) {
-            if (from.time < segment.end) positions.push(from);
-            break;
-        }
-        if (to.time < segment.start) continue;
-        if (from.time >= segment.end) break;
-        const duration = to.time - from.time;
-        const steps = Math.min(32, duration);
-        for (let j = 0; j < steps; j++) {
-            const offset = Math.round(j * duration / steps);
-            const t = offset / duration;
-            const mix = t * t * (3 - 2 * t);
-            positions.push({ time: from.time + offset, x: from.x + (to.x - from.x) * mix, y: from.y + (to.y - from.y) * mix });
-        }
-        positions.push(to);
-    }
-    return { positions, visibility };
+    return visibility.length ? { positions, visibility } : null;
 }
 
 // Trace the rounded silhouette relative to its top hotspot (117, 95) in the 196 x 212 reference.
@@ -66,7 +68,7 @@ const roundedArrow = [
 
 function addCursor(tools, foreground, x, plan, segment, raster, media) {
     const targets = cursorTargets(plan, raster, media);
-    const keys = cursorKeys(targets, plan.cursor.timeout, plan.fps, segment);
+    const keys = cursorKeys(targets, plan.cursor, plan.fps, segment);
     if (!keys) return { foreground, x };
     const { width, height } = raster;
     const size = .034 * Math.min(width, height);

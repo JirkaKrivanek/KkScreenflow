@@ -93,8 +93,9 @@ function applyDeviceFrameEdit(record, { expected, frame }) {
 function applyCursorEdit(record, { expected, cursor }) {
     const current = normalizeCursor(record.data.settings?.cursor);
     const next = readCursor(cursor);
-    if (!next || !readCursor(expected)) throw new ProjectError('invalid-cursor');
-    if (!isDeepStrictEqual(current, expected)) throw new ProjectError('cursor-conflict');
+    const previous = readCursor(expected);
+    if (!next || !previous) throw new ProjectError('invalid-cursor');
+    if (!isDeepStrictEqual(current, previous)) throw new ProjectError('cursor-conflict');
     record.data.settings = { ...record.data.settings, cursor: next };
     return { kind: 'cursor', expected: current, cursor: next };
 }

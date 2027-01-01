@@ -2,10 +2,11 @@
     import model from '../../src/cursor.cjs';
 
     let { cursor, text, disabled, onChange } = $props();
+    const options = { shape: model.shapes, timeout: model.timeouts, moveDelay: model.moveDelays };
 
     async function change(field, input) {
         const checkbox = field === 'enabled';
-        await onChange(field, checkbox ? input.checked : field === 'timeout' ? Number(input.value) : input.value);
+        await onChange(field, checkbox ? input.checked : field === 'shape' ? input.value : Number(input.value));
         if (checkbox) input.checked = cursor.enabled;
         else input.value = cursor[field];
     }
@@ -17,12 +18,12 @@
             onchange={(event) => change('enabled', event.currentTarget)} />
         {text.enabled}
     </label>
-    {#each ['shape', 'timeout'] as field}
+    {#each Object.entries(options) as [field, values]}
         <label>
             {text[field]}
             <select value={cursor[field]} disabled={disabled || !cursor.enabled}
                 onchange={(event) => change(field, event.currentTarget)}>
-                {#each field === 'shape' ? model.shapes : model.timeouts as option}
+                {#each values as option}
                     <option value={option}>{field === 'shape' ? text[option] : option === 600 ? text.long : text.seconds(option)}</option>
                 {/each}
             </select>

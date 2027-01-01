@@ -463,6 +463,7 @@ export default {
         cursor: {
             enabled: 'Simulovat kurzor', shape: 'Tvar kurzoru', circle: 'Kolečko', arrow: 'Šipka', roundedArrow: 'Zaoblená šipka',
             timeout: 'Viditelnost před kliknutím a po něm', long: '10 minut',
+            moveDelay: 'Prodleva pohybu kurzoru',
             seconds: (value) => `${value} s`,
         },
         clickAppearance: {

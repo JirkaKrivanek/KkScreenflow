@@ -3,10 +3,10 @@ const assert = require('node:assert/strict');
 const { cursorTargets, cursorKeys } = require('../src/main/resolve/fusion-cursor.cjs');
 const { readFile } = require('node:fs/promises');
 const { effectSettings, applyEffects } = require('../src/main/resolve/timeline-effects.cjs');
-const { planTimelines } = require('../src/main/resolve/timeline-plan.cjs');
+const { planTimelines, sequencePicture } = require('../src/main/resolve/timeline-plan.cjs');
 
 const raster = { width: 1000, height: 500 };
-const cursor = { enabled: true, shape: 'circle', timeout: 1 };
+const cursor = { enabled: true, shape: 'circle', timeout: 1, moveDelay: 1 };
 const click = (frame, x = 200) => ({ type: 'click', variant: 'single', frame, point: { x, y: 125 } });
 const build = (events, settings) => planTimelines({ languages: ['en'], events, markers: [], cursor: settings },
     [], { FPS: '30', Frames: '300' }, 'Cursor', 'separate')[0];
@@ -28,28 +28,80 @@ test('no cursor without clicks or opt-in, single click keeps its animation and s
     assert.match(arrow, /CursorMask = PolylineMask .*Closed = true.*X = 0, Y = 0/);
 });
 
-test('half-second fades leave at least two seconds fully hidden and never interrupt motion', () => {
-    const targets = [{ time: 20, x: 0, y: 1 }, { time: 180, x: 1, y: 0 }];
-    const keys = cursorKeys(targets, 1, 30, segment);
-    assert.deepEqual(keys.visibility, [[19, 0], [20, 1], [50, 1], [65, 0], [135, 0], [150, 1], [210, 1], [225, 0]]);
-    assert.deepEqual(keys.positions.find(p => p.time === 100), { time: 100, x: .5, y: .5 });
-    assert.equal(keys.positions.find(p => p.time === 140).x, .84375);
+test('long gaps fade at the first hotspot and ease between the two waits', () => {
+    const targets = [{ time: 0, x: 0, y: 1 }, { time: 360, x: 1, y: 0 }];
+    const settings = { ...cursor, timeout: 2 };
+    const full = { start: 0, end: 500 };
+    const keys = cursorKeys(targets, settings, 30, full);
+    assert.deepEqual(keys.visibility, [[-1, 0], [0, 1], [60, 1], [75, 0], [225, 0], [240, 1], [420, 1], [435, 0]]);
+    assert.deepEqual(keys.positions.find(p => p.time === 270), { time: 270, x: 0, y: 1 });
+    assert.deepEqual(keys.positions.find(p => p.time === 300), { time: 300, x: .5, y: .5 });
+    assert.equal(keys.positions.find(p => p.time === 285).x, .15625);
+    assert.deepEqual(keys.positions.find(p => p.time === 330), { time: 330, x: 1, y: 0 });
     assert.deepEqual(keys.positions.at(-1), targets[1]);
-    assert.equal(cursorKeys(targets, 1, 30, { start: 65, end: 135 }), null);
-    assert.deepEqual(cursorKeys(targets, 1, 30, { start: 55, end: 57 }).visibility, keys.visibility.slice(0, 4));
-    assert.deepEqual(cursorKeys(targets, 1, 30, { start: 136, end: 140 }).visibility, keys.visibility.slice(4));
-    assert.equal(cursorKeys(targets, 600, 30, { start: 0, end: 20 }), null);
-    assert.deepEqual(cursorKeys(targets, 600, 30, segment).visibility, [[19, 0], [20, 1], [18180, 1], [18195, 0]]);
-    assert.deepEqual(cursorKeys([{ time: 299 }], 1, 25, segment).visibility, [[298, 0], [299, 1], [324, 1], [336.5, 0]]);
+    assert.ok(keys.positions.filter(p => p.time < 270).every(p => p.x === 0 && p.y === 1));
+    assert.ok(keys.positions.filter(p => p.time > 330).every(p => p.x === 1 && p.y === 0));
+
+    const slice = (start, end) => cursorKeys(targets, settings, 30, { start, end });
+    assert.equal(slice(75, 225), null);
+    assert.deepEqual(slice(65, 70).visibility, keys.visibility.slice(0, 4));
+    assert.deepEqual(slice(226, 230).visibility, keys.visibility.slice(4));
+    for (const [start, end] of [[226, 230], [250, 260], [290, 300], [300, 310], [340, 350]]) {
+        assert.deepEqual(slice(start, end).positions, keys.positions);
+    }
+    const longTimeout = { ...settings, timeout: 600 };
+    assert.deepEqual(cursorKeys(targets, longTimeout, 30, full).visibility, [[-1, 0], [0, 1], [18360, 1], [18375, 0]]);
+    assert.deepEqual(cursorKeys([{ time: 299 }], cursor, 25, segment).visibility, [[298, 0], [299, 1], [324, 1], [336.5, 0]]);
+    assert.equal(cursorKeys([{ time: 20 }], cursor, 30, { start: 0, end: 20 }), null);
 });
 
-test('one frame below threshold suppresses both fades, equality permits them even across a cut', () => {
-    const keys = (time, fps = 30) => cursorKeys([{ time: 0 }, { time }], 1, fps, segment).visibility;
-    assert.deepEqual(keys(149), [[-1, 0], [0, 1], [179, 1], [194, 0]]);
-    assert.deepEqual(keys(150), [[-1, 0], [0, 1], [30, 1], [45, 0], [105, 0], [120, 1], [180, 1], [195, 0]]);
-    assert.equal(keys(149, 30000 / 1001).length, 4);
-    assert.equal(keys(150, 30000 / 1001).length, 8);
-    assert.deepEqual(cursorKeys([{ time: 0 }, { time: 149 }], 1, 30, { start: 70, end: 80 }).visibility, keys(149));
+test('one frame below threshold stays visible, equality permits fades and zero delay removes both waits', () => {
+    const targets = (time) => [{ time: 0, x: 0, y: 0 }, { time, x: 1, y: 1 }];
+    const full = { start: 0, end: 400 };
+    const keys = (time, settings = cursor, fps = 30) => cursorKeys(targets(time), settings, fps, full);
+    assert.deepEqual(keys(209).visibility, [[-1, 0], [0, 1], [239, 1], [254, 0]]);
+    assert.ok(keys(209).positions[1].x > 0);
+    assert.ok(keys(209).positions.at(-2).x < 1);
+    assert.deepEqual(keys(210).visibility, [[-1, 0], [0, 1], [30, 1], [45, 0], [105, 0], [120, 1], [240, 1], [255, 0]]);
+    assert.equal(keys(209, cursor, 30000 / 1001).visibility.length, 4);
+    assert.equal(keys(210, cursor, 30000 / 1001).visibility.length, 8);
+    assert.deepEqual(cursorKeys(targets(209), cursor, 30, { start: 70, end: 80 }).visibility, keys(209).visibility);
+
+    const zero = { ...cursor, moveDelay: 0 };
+    assert.equal(keys(149, zero).visibility.length, 4);
+    const zeroKeys = keys(150, zero);
+    assert.deepEqual(zeroKeys.visibility, [[-1, 0], [0, 1], [30, 1], [45, 0], [105, 0], [120, 1], [180, 1], [195, 0]]);
+    assert.deepEqual(zeroKeys.positions[1], { time: 120, x: 0, y: 0 });
+    assert.ok(zeroKeys.positions.find(p => p.time === 121).x > 0);
+    assert.ok(zeroKeys.positions.find(p => p.time === 149).x < 1);
+    assert.deepEqual(zeroKeys.positions.at(-1), targets(150)[1]);
+});
+
+test('a long move crosses a source clip boundary with the same curve and short gaps on either side', async () => {
+    const clips = [{ clipKey: 'first' }, { clipKey: 'second' }];
+    const events = [
+        { ...click(0, 100), clipKey: 'first' },
+        { ...click(20, 200), clipKey: 'first', showClick: false },
+        { ...click(90, 800), clipKey: 'second', showClick: false },
+        { ...click(120, 900), clipKey: 'second' },
+    ];
+    const data = { languages: ['en'], events, markers: [], clips, cursor: { ...cursor, timeout: 2, moveDelay: 2 } };
+    const properties = { FPS: '30', Frames: '270' };
+    const source = await sequencePicture(data, clips.map(() => ({ properties })));
+    const [plan] = planTimelines(source.data, [], properties, 'Cursor', 'separate', undefined, source);
+    assert.deepEqual(cursorTargets(plan, raster).map(p => p.time), [0, 20, 360, 390]);
+    const [first, second] = plan.picture.segments;
+    const earlier = effectSettings(plan, first, raster);
+    const later = effectSettings(plan, second, raster);
+    for (const [graph, start] of [[earlier, 0], [later, 270]]) {
+        const x = graph.split('\n').find(line => line.startsWith('Cursor_x = '));
+        for (const [time, value] of [[240, '0.2005'], [270, '0.5005'], [300, '0.8005']]) {
+            assert.ok(x.includes(`[${time - start}] = { ${value},`), x);
+        }
+        assert.equal(graph.match(/ClickEvent\d+ = Merge/g).length, 1);
+    }
+    assert.match(earlier, /CursorVisibility = BezierSpline .*\[80\] = \{ 1,.*\[95\] = \{ 0,.*\[165\] = \{ 0,.*\[180\] = \{ 1,/);
+    assert.match(later, /Cursor_x = BezierSpline .*\[90\] = \{ 0.8005,.*\[105\] = \{ 0.8505,.*\[120\] = \{ 0.9005,/);
 });
 
 test('source cursor and highlights share all animated pan and zoom transforms including midpoints', () => {
@@ -57,7 +109,7 @@ test('source cursor and highlights share all animated pan and zoom transforms in
     const plan = build([{ type: 'zoom', frame: 0, durationFrames: 10, scale: 200, point: { x: 600, y: 260 } }, ...events], cursor);
     const targets = cursorTargets(plan, raster);
     assert.deepEqual(targets.map(p => p.time), [0, 10]);
-    const mid = cursorKeys(targets, 1, 30, segment).positions.find(p => p.time === 5);
+    const mid = cursorKeys(targets, cursor, 30, segment).positions.find(p => p.time === 5);
     assert.equal(mid.x, .4505);
     assert.equal(mid.y, .749);
     const settings = comp(plan);
@@ -133,7 +185,7 @@ test('hidden animation never spills into the next clip', () => {
 });
 
 test('rounded arrow uses a masked opaque fill and a single Merge opacity envelope over different backgrounds', () => {
-    const settings = comp(build([click(5), click(200)], { ...cursor, shape: 'roundedArrow' }));
+    const settings = comp(build([click(5), click(200)], { ...cursor, shape: 'roundedArrow', moveDelay: 0 }));
     const node = name => settings.split('\n').find(line => line.startsWith(name + ' = '));
     const fill = node('CursorColor');
     assert.match(fill, /TopLeftAlpha = Input \{ Value = 1 \}, EffectMask = Input \{ SourceOp = "CursorMask", Source = "Mask"/);

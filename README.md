@@ -20,7 +20,7 @@ Kk Screenflow helps you create multilingual video tutorials from screen recordin
 
 Kk Screenflow is a **DaVinci Resolve Studio** plugin for turning screen recordings into video tutorials. Arrange clips, time click highlights, zooms, and voiceovers, then build editable Resolve timelines in multiple languages from the same sequence.
 
-**Version 0.51.0** · [Download as ZIP](https://github.com/JirkaKrivanek/KkScreenflow/archive/refs/heads/main.zip) · [Detailed specification (Czech)](specification.md)
+**Version 0.52.0** · [Download as ZIP](https://github.com/JirkaKrivanek/KkScreenflow/archive/refs/heads/main.zip) · [Detailed specification (Czech)](specification.md)
 
 In **Translations and voiceovers**, place the cursor in the original script and open **Voice instructions** below it to add ElevenLabs delivery cues. Check several options to combine them in one block, such as `[deep voice, pause]`. Place the cursor inside an existing block to edit it. The menu keeps custom wording and normalizes spacing in the edited block. Proofreading and translation keep bracketed text exactly as written.
 
@@ -51,11 +51,13 @@ Media Pool access requires `WorkflowIntegration.node`. The plugin looks for it n
 
 ## Simulated cursor
 
-In the project inspector, open **Interactions** and enable **Simulate cursor**. Choose a translucent gray **Circle** (default), an **Arrow**, or a translucent **Rounded arrow**. Version 0.50.1 uses a medium-gray fill at 75% opacity for the rounded arrow. Rebuild existing timelines to apply the new shade. The project saves this choice and the visibility interval (1, 2, 5 or 10 seconds, or 10 minutes for near-continuous display). Simulation starts off in both new and existing projects. The default interval is 2 seconds.
+In the project inspector, open **Interactions** and enable **Simulate cursor**. Choose a translucent gray **Circle** (default), an **Arrow**, or a medium-gray **Rounded arrow** at 75% opacity. The project saves the shape, visibility interval (1, 2, 5 or 10 seconds, or 10 minutes for near-continuous display), and **Cursor movement delay** (0–5 seconds). Simulation is off by default. The visibility interval defaults to 2 seconds and the movement delay defaults to 1 second, including in older projects. Select 0 seconds to remove both waits around movement.
 
 Build a new Resolve timeline to see the cursor in Fusion. It appears at the first click, even if there is only one, and glides to each following click on time. The cursor moves in recording coordinates, so it pans and scales with the picture throughout animated zooms.
 
-The cursor stays fully visible for the selected interval after each click. It then fades out over 0.5 seconds and keeps moving while hidden. A 0.5-second fade-in ends one full interval before the next click. If less than 2 seconds of complete invisibility would remain between fades, the cursor stays fully visible throughout the gap. After the last click it stays in place for the selected interval and fades out if the recording lasts long enough. Click highlights remain independent. When several clicks land on one output frame, the last one sets the cursor position.
+Between two clicks, let N be the visibility interval and M the movement delay. When the gap on the Resolve timeline is at least 2 × N + 3 + 2 × M seconds, the cursor waits at the first click for N seconds, fades out over 0.5 seconds, stays hidden there for at least 2 seconds, and fades back in over 0.5 seconds at the same spot. It then waits M seconds, eases to the next click over N seconds, and waits there for the final M seconds before the click. In shorter gaps, it stays visible and eases between the points over the full gap. After the last click, it stays in place for N seconds and fades out if the recording lasts long enough.
+
+Click highlights remain independent. When several clicks land on one output frame, the last one sets the cursor position. Rebuild existing timelines to apply the new motion to their Fusion compositions.
 
 ### Hide individual click highlights
 
