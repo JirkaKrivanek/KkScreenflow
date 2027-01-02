@@ -6,7 +6,8 @@ import { sequenceSources, sequencePlayback, sequenceRetimePicture } from '../ui/
 import { eventLanes, markerBox, nextEventAtPlayhead } from '../ui/project-editor/event-layout.mjs';
 import { trimRetime } from '../ui/project-editor/retime-placement.mjs';
 import { expandCut } from '../ui/project-editor/cut-clock.mjs';
-import { pickSnap, sourceSnapPoints } from '../ui/project-editor/timeline-snapping.mjs';
+import { timelineStops } from '../ui/project-editor/timeline-navigation.mjs';
+import { draftVoiceoverEndAnchor, draftVoiceoverSpan, pickSnap, sourceSnapPoints } from '../ui/project-editor/timeline-snapping.mjs';
 
 const source = sourceClock({ fps: 10, frames: 100 }, null, 10);
 const freeze = { id: 'hold', type: 'retime', mode: 'freeze', frame: 20, durationMs: 1000 };
@@ -169,4 +170,36 @@ test('selection distinguishes offsets within a freeze and cycles past an expande
     const collapsed = playback(cut);
     assert.equal(nextEventAtPlayhead([after, cut], collapsed, 60, 0, null, after), cut);
     assert.equal(nextEventAtPlayhead([after, cut], expandCut(collapsed, source, cut), 60, 0, null, cut), after);
+});
+
+test('draft voiceovers start at the cue and expose both visible edges at each scale', () => {
+    const axis = playback();
+    const voice = { id: 'draft', type: 'voiceover', frame: 50, text: '' };
+    const durations = new Map();
+    for (const rate of [100, 210, 420]) {
+        const width = axis.duration * rate;
+        const [{ position, span }] = eventLanes([voice], axis, width, durations).markers;
+        const box = markerBox(position, span, width, voice.type);
+        assert.deepEqual(box, { left: 5 * rate, width: 42 });
+        const points = sourceSnapPoints(axis, [], [voice], durations, rate);
+        assert.equal(points.length, 2);
+        close(points[0].time * rate, box.left);
+        close(points[1].time * rate, box.left + box.width);
+        assert.deepEqual(timelineStops(axis, points), timelineStops(axis, points.slice(0, 1)));
+        const seconds = draftVoiceoverSpan(voice, durations, rate);
+        const anchor = draftVoiceoverEndAnchor(axis, 5, seconds);
+        close(axis.position(anchor.frame), rate === 100 ? 4.6 : 5 - seconds);
+        assert.equal(draftVoiceoverEndAnchor(axis, seconds / 2, seconds), null);
+    }
+    durations.set(voice.id, 1);
+    assert.equal(draftVoiceoverSpan(voice, durations, 100), 0);
+    assert.deepEqual(sourceSnapPoints(axis, [], [voice], durations, 100).map(p => p.time), [5, 6]);
+});
+
+test('the last draft is clipped at the timeline end without shifting its cue', () => {
+    const axis = playback();
+    const voice = { id: 'last', type: 'voiceover', frame: 99, text: 'Script' };
+    const points = sourceSnapPoints(axis, [], [voice], new Map(), 100);
+    assert.deepEqual(points.map(p => p.time), [9.9, 10]);
+    assert.deepEqual(markerBox(.99, 0, 1000, voice.type), { left: 990, width: 10 });
 });

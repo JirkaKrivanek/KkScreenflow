@@ -2,7 +2,7 @@
 // several events or clip edges can resolve to the same output frame.
 export function timelineStops(clock, points) {
     if (!clock) return [];
-    const times = [0, clock.duration, ...points.map(({ time }) => time)];
+    const times = [0, clock.duration, ...points.filter((point) => !point.visualOnly).map(({ time }) => time)];
     for (const clip of clock.clips ?? []) times.push(clock.position(clip.source));
     const stops = new Map();
     for (const time of times) {

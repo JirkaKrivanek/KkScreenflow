@@ -4,6 +4,7 @@ import { formatFrameDuration, voiceoverEndTime } from './source-time.mjs';
 const { isRetime, isFreeze, compareRetimes, retimeMode } = retime;
 const { trackOf, trackOrder, sourceSpan, hasSourceRange } = projectEvents;
 
+export const draftVoiceoverWidth = 42;
 export const diamondMarkerWidth = 26;
 
 export function compareEvents(left, right) {
@@ -20,6 +21,9 @@ export function neighboringEvents(events, selected) {
 
 export function markerBox(position, span, trackWidth, type, compactStart = false, compactEnd = false) {
     const start = position * trackWidth;
+    if (type === 'voiceover' && span === 0) {
+        return { left: start, width: Math.min(draftVoiceoverWidth, Math.max(0, trackWidth - start)) };
+    }
     if ((type === 'zoom' || type === 'voiceover') && span > 0) return { left: start, width: span };
     if (type === 'click') return { left: start - diamondMarkerWidth / 2, width: diamondMarkerWidth };
     const padding = 7;

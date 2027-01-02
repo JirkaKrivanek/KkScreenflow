@@ -20,7 +20,7 @@ Kk Screenflow helps you create multilingual video tutorials from screen recordin
 
 Kk Screenflow is a **DaVinci Resolve Studio** plugin for turning screen recordings into video tutorials. Arrange clips, time click highlights, zooms, and voiceovers, then build editable Resolve timelines in multiple languages from the same sequence.
 
-**Version 0.57.0** · [Download as ZIP](https://github.com/JirkaKrivanek/KkScreenflow/archive/refs/heads/main.zip) · [Detailed specification (Czech)](specification.md)
+**Version 0.57.1** · [Download as ZIP](https://github.com/JirkaKrivanek/KkScreenflow/archive/refs/heads/main.zip) · [Detailed specification (Czech)](specification.md)
 
 In **Translations and voiceovers**, place the cursor in the original script and open **Voice instructions** below it to add ElevenLabs delivery cues. Check several options to combine them in one block, such as `[deep voice, pause]`. Place the cursor inside an existing block to edit it. The menu keeps custom wording and normalizes spacing in the edited block. Proofreading and translation keep bracketed text exactly as written.
 
@@ -122,6 +122,8 @@ From top to bottom, the source timeline shows clicks, zooms, the recording, and 
 Click markers and collapsed Cuts use larger diamonds and icons for visibility. Nearby Cuts stack within the recording track.
 
 Zoom blocks use their exact start and end as snap points. Both edges stay aligned while moving or resizing a zoom around an expanded Cut.
+
+Until a current recording is available, a voiceover starts at its cue and occupies 42 pixels at any zoom level, clipped at the end of the timeline. Both visible edges support snapping to the nearest available frame. Generating audio keeps the start in place and replaces the temporary width with the recorded duration.
 
 A recorded voiceover block starts at its playback cue and ends at the end of the longest current recording among the enabled languages. Snapping uses those boundaries, including when a Cut is expanded. When you snap the start of one recorded voiceover to the end of another, or vice versa, the editor chooses the closest frame that avoids overlap. If the audio ends between frames, a short gap can remain. Preview playback uses the primary language and can end sooner.
 

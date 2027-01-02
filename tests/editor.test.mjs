@@ -211,7 +211,8 @@ test('voiceover markers and preview use current recordings in the selected langu
         for (const { event, position, span, compactStart, compactEnd } of markers) {
             const box = markerBox(position, span, width, event.type, compactStart, compactEnd);
             if (event.id === 'draft') {
-                assert.equal(box.width, 42);
+                assert.equal(box.left, width * .75);
+                assert.equal(box.width, Math.min(42, width - box.left));
                 continue;
             }
             const [start, end] = snapPoints.filter(({ itemId }) => itemId === event.id).map(({ time }) => time);

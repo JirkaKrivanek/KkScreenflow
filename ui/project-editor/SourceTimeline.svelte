@@ -16,7 +16,7 @@
     import EventIcon from './EventIcon.svelte';
     import ActionIcon from '../components/ActionIcon.svelte';
     import { timelineStops, neighboringStop } from './timeline-navigation.mjs';
-    import { nearestBoundary, pickSnap, sourceSnapPoints, snapPointsWithPlayhead, voiceoverJoinAnchor } from './timeline-snapping.mjs';
+    import { draftVoiceoverEndAnchor, draftVoiceoverSpan, nearestBoundary, pickSnap, sourceSnapPoints, snapPointsWithPlayhead, voiceoverJoinAnchor } from './timeline-snapping.mjs';
     import { createGroupPlacement, eventTimeRange } from './group-placement.mjs';
 
     const { shiftedFrame, hasSourceRange, sourceRangeLimits, canOffsetEvent } = projectEvents;
@@ -62,7 +62,7 @@
     let secondTicks = $derived(ticks.filter((tick) => tick.second));
     const timeLabel = $derived(clock?.picture ? text.outputTime : text.sourceTime);
     const visibleMarkers = $derived(clock ? markers.filter(({ frame }) => frame < clock.count) : []);
-    const snapPoints = $derived(sourceSnapPoints(clock, visibleMarkers, events, voiceoverDurations));
+    const snapPoints = $derived(sourceSnapPoints(clock, visibleMarkers, events, voiceoverDurations, displayAxis.pixelsPerSecond));
     let snapGuide = $state(null);
     let heldSnapKey;
     let canceledPointer;
@@ -306,16 +306,23 @@
         const event = gesture.item;
         const anchors = [{ edge: 'start', time }];
         const voiceDuration = event.type === 'voiceover' ? voiceoverDurations.get(event.id) : 0;
+        const draftSpan = draftVoiceoverSpan(event, voiceoverDurations, displayAxis.pixelsPerSecond);
         const durationFrames = hasSourceRange(event) ? event.durationFrames : 0;
         if (durationFrames) {
             const start = clock.nearestFrame(time);
             const duration = clock.boundary(start + durationFrames) - clock.position(start);
             anchors.push({ edge: 'end', time: time + duration });
+        } else if (draftSpan) {
+            anchors.push({ edge: 'end', time: time + draftSpan });
         } else if (voiceDuration) {
             const end = voiceoverEndTime(clock, { ...event, ...clock.nearestAnchor(time) }, time, voiceDuration);
             anchors.push({ edge: 'end', time: end });
         }
         return snap(anchors, (edge, target, point) => {
+            if (draftSpan && edge === 'end') {
+                const anchor = draftVoiceoverEndAnchor(clock, target, draftSpan);
+                return anchor && moveTarget(anchor.frame) === anchor.frame ? anchor : null;
+            }
             if (voiceDuration > 0 && point.voiceEdge && point.voiceEdge !== edge) {
                 return voiceoverJoinAnchor(clock, edge, target, voiceDuration);
             }
@@ -392,7 +399,7 @@
             gesture.base = makeRetimeClock(others);
             if (!gesture.base) return;
             gesture.gaps = createRetimePlacement(gesture.base, others, item);
-            gesture.snapPoints = sourceSnapPoints(gesture.base, visibleMarkers, events.filter((event) => event.id !== item.id), voiceoverDurations);
+            gesture.snapPoints = sourceSnapPoints(gesture.base, visibleMarkers, events.filter((event) => event.id !== item.id), voiceoverDurations, displayAxis.pixelsPerSecond);
         }
         if (!gesture.base) return;
         const draft = (edit) => {
@@ -514,8 +521,13 @@
         const target = gesture.shift ? Math.round(time) : time;
         const pixelTime = 1 / displayAxis.pixelsPerSecond;
         const anchors = [{ edge: 'start', time }];
-        if (end > start) anchors.push({ edge: 'end', time: time + end - start });
-        const snapped = snap(anchors, (edge, target, point) => group.exact(target, edge, point.voiceEdge), gesture.snapPoints);
+        const draftSpan = draftVoiceoverSpan(item, voiceoverDurations, displayAxis.pixelsPerSecond);
+        const span = draftSpan || end - start;
+        if (span > 0) anchors.push({ edge: 'end', time: time + span });
+        const snapped = snap(anchors, (edge, target, point) => {
+            if (draftSpan && edge === 'end') return target < draftSpan ? null : group.exact(target - draftSpan, 'start');
+            return group.exact(target, edge, point.voiceEdge);
+        }, gesture.snapPoints);
         if (snapped) {
             gesture.search = null;
             previewGroup(snapped, playhead);

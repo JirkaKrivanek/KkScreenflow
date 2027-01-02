@@ -1,12 +1,26 @@
 import retime from '../../src/retime-event.cjs';
 import projectEvents from '../../src/project-event.cjs';
 import { firstFrame, voiceoverEndTime } from './source-time.mjs';
+import { draftVoiceoverWidth } from './event-layout.mjs';
 
 const { hasSourceRange } = projectEvents;
 const capturePixels = 8;
 const releasePixels = 13;
 
-export function sourceSnapPoints(clock, markers, events, voiceoverDurations) {
+// A draft occupies display time only, even across an expanded cut.
+export function draftVoiceoverSpan(event, durations, pixelsPerSecond) {
+    return event.type === 'voiceover' && !(durations.get(event.id) > 0) && pixelsPerSecond > 0
+        ? draftVoiceoverWidth / pixelsPerSecond : 0;
+}
+
+export function draftVoiceoverEndAnchor(clock, target, span) {
+    if (target < span) return null;
+    const anchor = clock.nearestAnchor(target - span);
+    const end = clock.position(anchor.frame, anchor.retimeOffset) + span;
+    return Math.abs(end - target) <= .51 / clock.fps ? anchor : null;
+}
+
+export function sourceSnapPoints(clock, markers, events, voiceoverDurations, pixelsPerSecond) {
     if (!clock) return [];
     const points = markers.filter(({ frame }) => frame < clock.count).map(({ id, frame }) => ({ time: clock.position(frame), itemId: id }));
     for (const event of events) {
@@ -17,6 +31,9 @@ export function sourceSnapPoints(clock, markers, events, voiceoverDurations) {
         if (voiceDuration > 0) {
             const end = voiceoverEndTime(clock, event, start, voiceDuration);
             if (end <= clock.duration) points.push({ time: end, itemId: event.id, voiceEdge: 'end' });
+        } else if (event.type === 'voiceover') {
+            const span = draftVoiceoverSpan(event, voiceoverDurations, pixelsPerSecond);
+            if (span) points.push({ time: Math.min(clock.duration, start + span), itemId: event.id, visualOnly: true });
         } else if ((event.type === 'zoom' && clock.picture) || (hasSourceRange(event) && event.frame + event.durationFrames <= clock.count)
             || (retime.isFreeze(event) && clock.picture)) {
             points.push({ time: clock.eventEnd?.(event) ?? clock.boundary(event.frame + event.durationFrames), itemId: event.id });
