@@ -11,6 +11,7 @@ const defaultShortcuts = Object.freeze({
     lastFrame: { key: 'end' },
     previousEvent: { key: 'arrowleft', primary: true },
     nextEvent: { key: 'arrowright', primary: true },
+    selectAtPlayhead: { key: 'r' },
     revealEvent: { key: 'e' },
     zoomIn: { key: 'i' },
     zoomOut: { key: 'o' },
@@ -98,7 +99,7 @@ function replaceBinding(overrides, action, index, candidate) {
     return changed;
 }
 
-const updatedDefaults = ['previousStop', 'nextStop', 'undo', 'redo', 'revealEvent', 'zoomIn', 'zoomOut', 'zoomFit', 'toggleMarker', 'toggleSnap', 'holdSnap'];
+const updatedDefaults = ['previousStop', 'nextStop', 'undo', 'redo', 'selectAtPlayhead', 'revealEvent', 'zoomIn', 'zoomOut', 'zoomFit', 'toggleMarker', 'toggleSnap', 'holdSnap'];
 
 function readOverrides(value, { preservePrevious = false } = {}) {
     if (!value || typeof value !== 'object' || Array.isArray(value)) return null;

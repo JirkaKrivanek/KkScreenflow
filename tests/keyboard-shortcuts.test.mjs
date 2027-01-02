@@ -76,3 +76,12 @@ test('timeline arrows repeat, respect edit focus and preserve older custom assig
         assert.equal(shortcutAction({ key }, 'win32', overrides), 'zoomFit');
     }
 });
+
+test('R cycles once per press and respects existing assignments', () => {
+    const input = { key: 'r' };
+    assert.equal(shortcutAction(input, 'darwin'), 'selectAtPlayhead');
+    assert.equal(shortcutAction({ ...input, repeat: true }, 'win32'), undefined);
+    const saved = readOverrides({ zoomFit: [{ key: 'r' }] }, { preservePrevious: true });
+    assert.equal(shortcutAction(input, 'win32', saved), 'zoomFit');
+    assert.deepEqual(saved.selectAtPlayhead, []);
+});

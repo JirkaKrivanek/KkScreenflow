@@ -127,6 +127,7 @@ export default {
                 lastFrame: 'Last frame',
                 previousEvent: 'Previous event of the same type or marker',
                 nextEvent: 'Next event of the same type or marker',
+                selectAtPlayhead: 'Select an event at the playhead and cycle through overlapping events',
                 revealEvent: 'Jump to the event or marker. Hold while dragging to move the playhead with the event',
                 zoomIn: 'Zoom in on the timeline',
                 zoomOut: 'Zoom out on the timeline',

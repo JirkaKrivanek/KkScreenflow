@@ -38,7 +38,7 @@
     import SourceTimeline from './SourceTimeline.svelte';
     import ShortcutHelpDialog from './ShortcutHelpDialog.svelte';
     import EditorWorkspace from './EditorWorkspace.svelte';
-    import { compareEvents, eventDurationLabel, eventJumpAnchor, longestVoiceovers, neighboringEvents, rasterSize } from './event-layout.mjs';
+    import { compareEvents, eventDurationLabel, eventJumpAnchor, longestVoiceovers, neighboringEvents, nextEventAtPlayhead, rasterSize } from './event-layout.mjs';
     import { sourceClock, outputGrid, outputClock, framesForDuration, editOutputZoom, draggedPlayheadAnchor } from './source-time.mjs';
     import { hasEditFocus, shortcutAction, shortcutTitle, shortcutAria, shortcutContextKey } from '../shortcuts.mjs';
     import { expandCut } from './cut-clock.mjs';
@@ -792,6 +792,14 @@
             event.preventDefault();
             await finishKeyboardStep();
             await applyHistory(action);
+            return;
+        }
+        if (action === 'selectAtPlayhead') {
+            event.preventDefault();
+            if (pending || marqueeSelection) return;
+            await finishKeyboardStep();
+            const match = nextEventAtPlayhead(visibleEvents, timelineClock, frame, retimeOffset, voiceoverDurations, selected);
+            if (match) selectEvent(match);
             return;
         }
         if (action === 'removeEvent') {

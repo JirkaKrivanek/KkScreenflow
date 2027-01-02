@@ -127,6 +127,7 @@ export default {
                 lastFrame: 'Poslední snímek',
                 previousEvent: 'Předchozí událost stejného typu nebo značka',
                 nextEvent: 'Následující událost stejného typu nebo značka',
+                selectAtPlayhead: 'Vybrat událost pod přehrávací hlavou a cyklicky procházet překryté události',
                 revealEvent: 'Přejít k události nebo značce. Podržením při tažení posouvat hlavu s událostí',
                 zoomIn: 'Přiblížit časovou osu',
                 zoomOut: 'Oddálit časovou osu',

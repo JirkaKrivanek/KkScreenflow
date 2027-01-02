@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { timelineAxis, trimPointerTime, trimScrollSpace, committedScale } from '../ui/project-editor/timeline-axis.mjs';
 import { outputClock, sourceClock, rulerTicks } from '../ui/project-editor/source-time.mjs';
 import { sequenceSources, sequencePlayback, sequenceRetimePicture } from '../ui/project-editor/sequence-time.mjs';
-import { eventLanes, markerBox } from '../ui/project-editor/event-layout.mjs';
+import { eventLanes, markerBox, nextEventAtPlayhead } from '../ui/project-editor/event-layout.mjs';
 import { trimRetime } from '../ui/project-editor/retime-placement.mjs';
 import { expandCut } from '../ui/project-editor/cut-clock.mjs';
 import { pickSnap, sourceSnapPoints } from '../ui/project-editor/timeline-snapping.mjs';
@@ -135,4 +135,38 @@ test('a freeze in the first clip shifts the second clip and its events at mixed 
     assert.equal(axis.shown.position(50), 9);
     assert.equal(axis.shown.position(130), 13);
     assert.equal(axis.shown.frameAt(13), 130);
+});
+
+test('click diamonds stay centered even where the track clips them', () => {
+    for (const position of [0, .005, .5, .995, 1]) {
+        const box = markerBox(position, 0, 100, 'click');
+        assert.equal(box.width, 26);
+        close(box.left + box.width / 2, position * 100);
+    }
+});
+
+test('selection cycles through point and duration events at the playhead', () => {
+    const click = clicks[0];
+    const zoom = { type: 'zoom', id: 'zoom', frame: 5, durationFrames: 10 };
+    const voice = { type: 'voiceover', id: 'voice', frame: 9 };
+    const durations = new Map([[voice.id, 1]]);
+    const next = (frame, selected) => nextEventAtPlayhead([voice, zoom, click], playback(), frame, 0, durations, selected);
+    assert.equal(next(10), click);
+    assert.equal(next(10, click), zoom);
+    assert.equal(next(10, zoom), voice);
+    assert.equal(next(10, voice), click);
+    assert.equal(next(11), zoom);
+    assert.equal(next(15), voice);
+    assert.equal(next(19), undefined);
+});
+
+test('selection distinguishes offsets within a freeze and cycles past an expanded cut', () => {
+    const click = { type: 'click', id: 'click', frame: 20, retimeOffset: 3 };
+    assert.equal(nextEventAtPlayhead([freeze, click], clock, 20, 2), freeze);
+    assert.equal(nextEventAtPlayhead([freeze, click], clock, 20, 3), click);
+    const cut = { type: 'retime', mode: 'cut', id: 'cut', frame: 50, durationFrames: 10 };
+    const after = { ...click, frame: 60, retimeOffset: 0 };
+    const collapsed = playback(cut);
+    assert.equal(nextEventAtPlayhead([after, cut], collapsed, 60, 0, null, after), cut);
+    assert.equal(nextEventAtPlayhead([after, cut], expandCut(collapsed, source, cut), 60, 0, null, cut), after);
 });

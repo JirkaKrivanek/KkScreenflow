@@ -1177,7 +1177,7 @@
     }
     .has-clip { border-color: var(--accent-text); background-color: var(--selection); }
     .marker-track { display: block; position: relative; overflow: hidden; }
-    .marker-track:is([data-track='zooms'], [data-track='voiceovers']) {
+    .marker-track:is([data-track='clicks'], [data-track='zooms'], [data-track='voiceovers']) {
         border-inline: 0;
         box-shadow: inset 1px 0 var(--border), inset -1px 0 var(--border);
     }

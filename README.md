@@ -20,7 +20,7 @@ Kk Screenflow helps you create multilingual video tutorials from screen recordin
 
 Kk Screenflow is a **DaVinci Resolve Studio** plugin for turning screen recordings into video tutorials. Arrange clips, time click highlights, zooms, and voiceovers, then build editable Resolve timelines in multiple languages from the same sequence.
 
-**Version 0.56.2** · [Download as ZIP](https://github.com/JirkaKrivanek/KkScreenflow/archive/refs/heads/main.zip) · [Detailed specification (Czech)](specification.md)
+**Version 0.57.0** · [Download as ZIP](https://github.com/JirkaKrivanek/KkScreenflow/archive/refs/heads/main.zip) · [Detailed specification (Czech)](specification.md)
 
 In **Translations and voiceovers**, place the cursor in the original script and open **Voice instructions** below it to add ElevenLabs delivery cues. Check several options to combine them in one block, such as `[deep voice, pause]`. Place the cursor inside an existing block to edit it. The menu keeps custom wording and normalizes spacing in the edited block. Proofreading and translation keep bracketed text exactly as written.
 
@@ -102,6 +102,8 @@ Deselect the current event to open the project inspector. From left to right its
 Under **Voices**, use **+** to add a voice. The picker remembers the last model you browsed for each project on this computer, independently of the app’s speech settings. **ElevenLabs · Eleven v4** and **Higgsfield · Eleven v4** have separate catalogs. Voices marked **In project** can still be previewed, but cannot be added twice.
 
 Click the star beside a voice to move it to the top and make it the default for new voiceovers. Existing voiceovers keep their assignments. If the default is unavailable, the first available voice is marked as the fallback. Use the double check mark to assign a voice to all existing voiceovers.
+
+Press **R** to select an event at the playhead without moving it. Press again to cycle through overlapping events and wrap back to the first. If no event is there, the selection stays unchanged. Click diamonds stay centered on their exact time, even when the timeline edge clips part of the diamond.
 
 Click an event in the event list or on the timeline to select it and open its inspector while keeping the playhead in place. Tap **E** or click the eye in the inspector to jump to the selected event. For an event with a duration, the playhead jumps to its nearer boundary and then alternates between its start and end. If both boundaries are equally close, it jumps to the start first.
 

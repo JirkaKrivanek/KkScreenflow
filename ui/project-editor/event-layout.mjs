@@ -21,8 +21,9 @@ export function neighboringEvents(events, selected) {
 export function markerBox(position, span, trackWidth, type, compactStart = false, compactEnd = false) {
     const start = position * trackWidth;
     if ((type === 'zoom' || type === 'voiceover') && span > 0) return { left: start, width: span };
+    if (type === 'click') return { left: start - diamondMarkerWidth / 2, width: diamondMarkerWidth };
     const padding = 7;
-    const minWidth = type === 'click' ? diamondMarkerWidth : ['slowdown', 'freeze'].includes(type) && span > 0 ? 0 : 42;
+    const minWidth = ['slowdown', 'freeze'].includes(type) && span > 0 ? 0 : 42;
     const width = Math.min(trackWidth, Math.max(minWidth, span + padding * 2));
     const left = Math.max(0, Math.min(trackWidth - width, start - (span ? padding : width / 2)));
     const hitLeft = compactStart ? start : left;
@@ -103,6 +104,23 @@ export function eventEndTime(event, clock, start, voiceoverDuration) {
         return clock.eventEnd?.(event) ?? clock.boundary(event.frame + sourceSpan(event));
     }
     return start;
+}
+
+export function nextEventAtPlayhead(events, clock, frame, retimeOffset, voiceoverDurations, selected) {
+    if (!clock) return;
+    // Keep the cycle stable when selecting a cut expands its seam.
+    if (clock.playback && !projectEvents.containsFrame(selected, frame)) clock = clock.playback;
+    const time = clock.position(frame, retimeOffset);
+    const matches = events.filter((event) => {
+        if (event.frame >= clock.count || (isRetime(event) && !clock.picture?.ranges.has(event.id))) return false;
+        const start = clock.eventPosition(event);
+        const end = eventEndTime(event, clock, start, voiceoverDurations?.get(event.id));
+        if (end > start) return start <= time && time < end;
+        const anchor = clock.nearestAnchor(start);
+        return time === clock.position(anchor.frame, anchor.retimeOffset);
+    }).sort((a, b) => trackOrder.indexOf(trackOf(a)) - trackOrder.indexOf(trackOf(b)) || compareEvents(a, b));
+    const index = matches.findIndex(({ id }) => id === selected?.id);
+    return matches[index + 1] ?? matches[0];
 }
 
 export function eventJumpAnchor(event, clock, frame, retimeOffset, voiceoverDuration) {
